@@ -9,6 +9,49 @@ import type { GameDefinition } from "./types";
  * React component in apps/web/src/games/registry.ts.
  */
 export const GAME_DEFINITIONS = {
+  bowling: {
+    slug: "bowling",
+    name: "Bowling",
+    tagline: "Line it up. Let it roll.",
+    description:
+      "A low-poly ten-pin bowling showdown with friends in a shared 3D lane.",
+    accent: "#f4ae50",
+    playTime: "10-20 min",
+    minPlayers: 2,
+    maxPlayers: 4,
+    requirements: { allPlayersReady: true, allPlayersConnected: true },
+    genre: ["Sports", "3D", "Turn-Based", "Multiplayer"],
+    difficulty: "Easy to learn",
+    overview: [
+      "Take turns on a warm wooden lane and compete over ten frames. Aim, set your power and curve, then watch the pins fall together in real time.",
+    ],
+    howToPlay: [
+      {
+        step: 1,
+        title: "Aim the ball",
+        description: "Move the aim slider to line up your shot.",
+      },
+      {
+        step: 2,
+        title: "Set power and curve",
+        description: "Adjust speed and hook before you roll.",
+      },
+      {
+        step: 3,
+        title: "Score ten frames",
+        description:
+          "A strike clears all ten pins; a spare clears the rest on your second roll. Bonus rolls count toward your score.",
+      },
+    ],
+    rulesSummary: [
+      "Each player gets two rolls per frame, unless the first roll is a strike.",
+      "Strikes add the next two rolls; spares add the next roll.",
+      "The tenth frame grants bonus rolls after a strike or spare.",
+    ],
+    controls: [
+      { key: "Sliders / Space", action: "Aim, set power and curve, then bowl" },
+    ],
+  },
   fatebyai: {
     slug: "fatebyai",
     name: "Fate by AI",

@@ -21,6 +21,7 @@ import type {
   PocketWarActionPayload,
   PocketWarState,
 } from "./games/pocket-war";
+import type { BowlingState } from "./games/bowling";
 
 export const createRoomSchema = z.object({
   gameSlug: z.string().min(1).max(40),
@@ -32,6 +33,13 @@ export const joinPublicSchema = z.object({
   gameSlug: z.string().min(1).max(40),
 });
 export const emptySchema = z.object({});
+export const bowlingRollSchema = z.object({
+  previousThrowAt: z.number().int().nonnegative(),
+  aim: z.number().finite().min(-1).max(1),
+  power: z.number().finite().min(0.35).max(1),
+  curve: z.number().finite().min(-1).max(1),
+});
+export type BowlingRollPayload = z.input<typeof bowlingRollSchema>;
 export const setVisibilitySchema = z.object({
   visibility: z.enum(["private", "public"]),
 });
@@ -192,6 +200,18 @@ export type PocketWarUpdateSettingsPayload = z.input<
 export type EmptyPayload = z.input<typeof emptySchema>;
 
 export interface ClientToServerEvents {
+  "bowling:get-state": (
+    payload: EmptyPayload,
+    ack: AckFn<BowlingState>,
+  ) => void;
+  "bowling:start-match": (
+    payload: EmptyPayload,
+    ack: AckFn<BowlingState>,
+  ) => void;
+  "bowling:roll": (
+    payload: BowlingRollPayload,
+    ack: AckFn<BowlingState>,
+  ) => void;
   "room:create": (payload: CreateRoomPayload, ack: AckFn<RoomSnapshot>) => void;
   "room:join": (payload: JoinRoomPayload, ack: AckFn<RoomSnapshot>) => void;
   "room:join-public": (
@@ -323,6 +343,7 @@ export interface ClientToServerEvents {
 export type ClientToServerEventName = keyof ClientToServerEvents;
 
 export interface ServerToClientEvents {
+  "bowling:state": (state: BowlingState) => void;
   /** Full room state. Sent after every change and when a socket (re)connects while the user is in a room. */
   "room:state": (room: RoomSnapshot) => void;
   /** The room no longer exists (everyone was offline for too long). */

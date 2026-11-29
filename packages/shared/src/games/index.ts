@@ -51,5 +51,6 @@ export * from "./ludo";
 export * from "./truth-and-dare";
 export * from "./business";
 export * from "./pocket-war";
+export * from "./bowling";
 export { developmentGames } from "./config.development";
 export { productionGames } from "./config.production";
