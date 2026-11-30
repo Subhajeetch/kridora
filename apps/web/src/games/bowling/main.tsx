@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, CircleHelp, LogOut, RotateCcw } from "lucide-react";
+import { ArrowLeft, CircleHelp, LogOut, Users, Volume2, VolumeX } from "lucide-react";
 import {
   bowlingFrameScores,
-  bowlingTotal,
+  bowlingStandings,
   bowlingMarks,
   bowlingTravelSeconds,
   type BowlingState,
@@ -10,17 +10,19 @@ import {
 import { useInGameRoom } from "@/games/hooks";
 import { describeError, request, socket } from "@/lib/socket";
 import type { GameComponentProps } from "../types";
+import { ShotConsole } from "./shot-console";
+import { useBowlingSound } from "./sound";
 import { BowlingArena } from "./arena";
 import styles from "./bowling.module.css";
 
 export default function BowlingGame({ room, userId }: GameComponentProps) {
-  const { onBackToRoom, onLeaveRoom, isLeaving, roomCode, owner } =
+  const { onBackToRoom, onLeaveRoom, isLeaving, roomCode, owner, playerCount, maxPlayers } =
     useInGameRoom();
   const [state, setState] = useState<
     (BowlingState & { serverThrowAt: number }) | null
   >(null);
   const [aim, setAim] = useState(0);
-  const [power, setPower] = useState(0.85);
+  const sound = useBowlingSound(state?.lastThrow ?? null);
   const [curve, setCurve] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -59,6 +61,10 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
       socket.off("connect", refresh);
     };
   }, [refresh, receive]);
+  useEffect(() => {
+    if (state?.completionPending) refresh();
+  }, [state?.completionPending, refresh]);
+
   const startedAt = state?.lastThrow?.startedAt;
   useEffect(() => {
     if (startedAt === undefined) return;
@@ -83,7 +89,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
   }, [startedAt, state?.lastThrow?.power]);
 
   const act = useCallback(
-    async (event: "start" | "roll") => {
+    async (event: "start" | "roll", power = 0.85) => {
       if (busy) return;
       setBusy(true);
       setError("");
@@ -105,7 +111,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
         setBusy(false);
       }
     },
-    [aim, power, curve, busy, refresh, receive, state?.serverThrowAt],
+    [aim, curve, busy, refresh, receive, state?.serverThrowAt],
   );
 
   const isHost = room.ownerId === userId || owner?.userId === userId;
@@ -127,30 +133,9 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
   const myTurn = state?.phase === "playing" && active?.userId === userId;
   const animating =
     !!state?.lastThrow && clock - state.lastThrow.startedAt < 2200;
-  useEffect(() => {
-    const keydown = (event: KeyboardEvent) => {
-      if (
-        event.code !== "Space" ||
-        event.repeat ||
-        !myTurn ||
-        animating ||
-        busy ||
-        event.target instanceof HTMLInputElement ||
-        event.target instanceof HTMLButtonElement
-      )
-        return;
-      event.preventDefault();
-      void act("roll");
-    };
-    window.addEventListener("keydown", keydown);
-    return () => window.removeEventListener("keydown", keydown);
-  }, [act, myTurn, animating, busy]);
-
   if (!state)
     return <div className={styles.loading}>Setting up the lane… {error}</div>;
-  const sorted = [...state.players].sort(
-    (a, b) => bowlingTotal(b.frames) - bowlingTotal(a.frames),
-  );
+  const standings = bowlingStandings(state.players);
   const canAim = !!myTurn && !animating && !busy;
   const shot = state.lastThrow;
   const shotAge = shot ? (clock - shot.startedAt) / 1000 : 0;
@@ -180,34 +165,34 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
     );
   };
   return (
-    <div className={styles.game}>
-      <header className={styles.header}>
-        <button className={styles.headerButton} onClick={onBackToRoom}>
-          <ArrowLeft size={17} /> Room
-        </button>
-        <div className={styles.brand}>
-          <span className={styles.brandIcon}>●</span> KRIDORA{" "}
-          <span>BOWLING</span>
-        </div>
-        <div className={styles.headerActions}>
-          <span className={styles.roomCode}>ROOM {roomCode}</span>
-          <button
-            className={styles.iconButton}
-            onClick={() => setShowHelp((value) => !value)}
-            aria-label="How to play"
-          >
-            <CircleHelp size={19} />
+    <div
+      className={styles.game}
+      onPointerDownCapture={sound.unlock}
+      onKeyDownCapture={sound.unlock}
+    >
+      <nav className={styles.inGameNav} aria-label="Game navigation">
+        <div className={styles.navLeft}>
+          <button type="button" className={styles.navBtn} onClick={onBackToRoom} title="Return to room overview">
+            <ArrowLeft size={14} /> Room
           </button>
-          <button
-            className={styles.iconButton}
-            onClick={onLeaveRoom}
-            disabled={isLeaving}
-            aria-label="Leave room"
-          >
-            <LogOut size={19} />
+          <span className={`${styles.navPill} ${styles.navPillCode}`}>ROOM: {roomCode}</span>
+        </div>
+        <div className={styles.navRight}>
+          <span className={styles.navPill} aria-label={`${playerCount} of ${maxPlayers} players`}>
+            <Users size={14} /> {playerCount}/{maxPlayers}
+          </span>
+          <button type="button" className={styles.navBtn} onClick={sound.toggle}
+            aria-pressed={!sound.muted} aria-label={sound.muted ? "Unmute bowling sounds" : "Mute bowling sounds"}>
+            {sound.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+          </button>
+          <button type="button" className={styles.navBtn} onClick={() => setShowHelp(true)} aria-label="How to play">
+            <CircleHelp size={14} />
+          </button>
+          <button type="button" className={`${styles.navBtn} ${styles.navBtnDanger}`} onClick={onLeaveRoom}
+            disabled={isLeaving} aria-label="Leave room"><LogOut size={14} /><span>{isLeaving ? "Leaving…" : "Leave"}</span>
           </button>
         </div>
-      </header>
+      </nav>
 
       <div className={styles.content}>
         <section className={styles.arenaPanel} aria-label="Bowling arena">
@@ -269,10 +254,10 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
 
         <aside className={styles.sidebar}>
           <div className={styles.panel}>
-            <div className={styles.eyebrow}>THE MATCH</div>
+            <div className={styles.eyebrow}>SHOT CONSOLE</div>
             <h1>
               {state.phase === "setup"
-                ? "Welcome to the lanes"
+                ? "Comet Lanes"
                 : state.phase === "finished"
                   ? "Final scores"
                   : myTurn
@@ -281,7 +266,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
             </h1>
             <p className={styles.subheading}>
               {state.phase === "setup"
-                ? "Ten frames. One winner. Take your best shot."
+                ? "Ten frames of ten-pin bowling. Highest score wins."
                 : state.phase === "finished"
                   ? state.winnerId
                     ? `${state.players.find((player) => player.userId === state.winnerId)?.name ?? "Player"} takes the win!`
@@ -289,7 +274,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
                   : state.lastThrow && showResult
                     ? `${state.players.find((player) => player.userId === state.lastThrow?.userId)?.name ?? "Player"} knocked down ${state.lastThrow.knocked.length} pin${state.lastThrow.knocked.length === 1 ? "" : "s"}!`
                     : myTurn
-                      ? "Adjust your shot and send it down the lane."
+                      ? "Pick a board and hook, then time your release."
                       : "Watch the shot, then get ready for yours."}
             </p>
             {state.phase === "setup" &&
@@ -307,78 +292,21 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
                 </div>
               ))}
             {state.phase === "playing" && (
-              <>
-                <div className={styles.controls}>
-                  <label>
-                    AIM{" "}
-                    <output>
-                      {aim < -0.08 ? "LEFT" : aim > 0.08 ? "RIGHT" : "CENTER"}
-                    </output>
-                    <input
-                      type="range"
-                      min="-1"
-                      max="1"
-                      step="0.01"
-                      value={aim}
-                      onChange={(e) => setAim(Number(e.target.value))}
-                      disabled={!myTurn || animating}
-                    />
-                  </label>
-                  <label>
-                    POWER <output>{Math.round(power * 100)}%</output>
-                    <input
-                      type="range"
-                      min="0.35"
-                      max="1"
-                      step="0.01"
-                      value={power}
-                      onChange={(e) => setPower(Number(e.target.value))}
-                      disabled={!myTurn || animating}
-                    />
-                  </label>
-                  <label>
-                    CURVE{" "}
-                    <output>
-                      {curve < -0.08
-                        ? "LEFT"
-                        : curve > 0.08
-                          ? "RIGHT"
-                          : "STRAIGHT"}
-                    </output>
-                    <input
-                      type="range"
-                      min="-1"
-                      max="1"
-                      step="0.01"
-                      value={curve}
-                      onChange={(e) => setCurve(Number(e.target.value))}
-                      disabled={!myTurn || animating}
-                    />
-                  </label>
-                </div>
-                <button
-                  className={styles.primary}
-                  disabled={!myTurn || busy || animating}
-                  onClick={() => void act("roll")}
-                >
-                  {" "}
-                  {animating
-                    ? "Pins settling…"
-                    : myTurn
-                      ? "Bowl now"
-                      : "Waiting for your turn"}{" "}
-                  <span>→</span>
-                </button>
-                <p className={styles.hint}>
-                  Drag on the lane or use the sliders. Space or Bowl now
-                  releases your shot.
-                </p>
-              </>
+              <ShotConsole
+                key={state.serverThrowAt + ":" + String(canAim)}
+                aim={aim}
+                curve={curve}
+                enabled={canAim && !showHelp}
+                waiting={animating ? "Pins settling…" : "Lane in use"}
+                onAim={setAim}
+                onCurve={setCurve}
+                onRoll={(power) => void act("roll", power)}
+              />
             )}
             {state.phase === "finished" && (
               <button
                 className={styles.primary}
-                disabled={busy}
+                disabled={busy || state.completionPending}
                 onClick={() => void returnAfterMatch()}
               >
                 Back to room <span>→</span>
@@ -396,7 +324,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
               <span>{state.players.length} PLAYERS</span>
             </div>
             <div className={styles.scoreList}>
-              {sorted.map((player, index) => {
+              {standings.map(({ player, score, placement }) => {
                 let subtotal = 0;
                 const frameScores = bowlingFrameScores(player.frames).map(
                   (score) => (score === null ? null : (subtotal += score)),
@@ -408,13 +336,13 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
                   >
                     <div className={styles.scoreIdentity}>
                       <span className={styles.rank}>
-                        {String(index + 1).padStart(2, "0")}
+                        {String(placement).padStart(2, "0")}
                       </span>
                       <span className={styles.playerName}>
                         {player.name}
                         {player.userId === userId ? " · YOU" : ""}
                       </span>
-                      <strong>{bowlingTotal(player.frames)}</strong>
+                      <strong>{score}</strong>
                     </div>
                     <div className={styles.frames}>
                       {Array.from({ length: 10 }, (_, i) => (
@@ -444,19 +372,14 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
           </button>
           <h2>How to play</h2>
           <p>
-            Aim with the first slider, set your power and curve, then bowl. Each
-            player gets two rolls per frame unless the first clears all ten
-            pins.
+            Drag on the lane or use the arrows to aim. Pick your hook and start
+            your swing. Press Release ball to lock in the power. Each player
+            gets two rolls per frame unless the first clears all ten pins.
           </p>
           <p>
             A strike adds your next two rolls to that frame. A spare adds the
             next roll. The tenth frame has bonus rolls after a strike or spare.
           </p>
-        </div>
-      )}
-      {state.phase === "finished" && (
-        <div className={styles.finishBadge}>
-          <RotateCcw size={15} /> Final frame complete
         </div>
       )}
     </div>

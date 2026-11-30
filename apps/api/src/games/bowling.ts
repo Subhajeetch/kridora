@@ -1,12 +1,12 @@
 import {
   bowlingRollSchema,
   bowlingBallX,
-  bowlingTotal,
+  bowlingStandings,
   emptySchema,
   type BowlingState,
 } from "@kridora/shared";
 import { ApiError } from "../lib/errors";
-import type { ServerGameModule } from "./types";
+import type { GameActionContext, ServerGameModule } from "./types";
 
 const ALL_PINS = Array.from({ length: 10 }, (_, index) => index);
 const PIN_X = [0, -0.19, 0.19, -0.38, 0, 0.38, -0.57, -0.19, 0.19, 0.57];
@@ -33,14 +33,9 @@ function checkMatchFinished(state: BowlingState): boolean {
     })
   ) {
     state.phase = "finished";
-    const ranked = [...state.players].sort(
-      (a, b) => bowlingTotal(b.frames) - bowlingTotal(a.frames),
-    );
+    const ranked = bowlingStandings(state.players);
     state.winnerId =
-      ranked.length > 1 &&
-      bowlingTotal(ranked[0]!.frames) === bowlingTotal(ranked[1]!.frames)
-        ? null
-        : (ranked[0]?.userId ?? null);
+      ranked[1]?.placement === 1 ? null : (ranked[0]?.player.userId ?? null);
     return true;
   }
   return false;
@@ -48,6 +43,19 @@ function checkMatchFinished(state: BowlingState): boolean {
 
 function snapshot(state: BowlingState) {
   return { ...state, serverTime: Date.now() };
+}
+
+async function recordResult(ctx: GameActionContext<BowlingState>) {
+  const { winnerId, players } = ctx.state;
+  await ctx.completeMatch({
+    winnerUserId: winnerId,
+    placements: bowlingStandings(players).map(({ player, placement }) => ({
+      userId: player.userId,
+      placement,
+      xpReward: player.userId === winnerId ? 120 : 40,
+      ringsReward: player.userId === winnerId ? 25 : 5,
+    })),
+  });
 }
 
 export const bowlingGameModule: ServerGameModule<BowlingState> = {
@@ -83,6 +91,7 @@ export const bowlingGameModule: ServerGameModule<BowlingState> = {
   },
 
   onPlayerLeft(state, userId) {
+    if (state.phase === "finished") return false;
     const index = state.players.findIndex((player) => player.userId === userId);
     if (index < 0) return false;
     const activeLeft = index === state.turnIndex;
@@ -96,7 +105,7 @@ export const bowlingGameModule: ServerGameModule<BowlingState> = {
     }
     state.updatedAt = Date.now();
     if (state.phase === "playing" && state.players.length >= 2)
-      checkMatchFinished(state);
+      if (checkMatchFinished(state)) state.completionPending = true;
     if (state.players.length <= 1 && state.phase === "playing") {
       state.phase = "finished";
       state.winnerId = state.players[0]?.userId ?? null;
@@ -108,6 +117,12 @@ export const bowlingGameModule: ServerGameModule<BowlingState> = {
     const { state } = ctx;
     if (action === "get-state") {
       emptySchema.parse(rawPayload);
+      if (state.completionPending) {
+        await recordResult(ctx);
+        delete state.completionPending;
+        ctx.setState(state);
+        ctx.broadcastState();
+      }
       return snapshot(state);
     }
     if (action === "start-match") {
@@ -199,7 +214,7 @@ export const bowlingGameModule: ServerGameModule<BowlingState> = {
     ctx.setState(state);
     ctx.broadcastState();
     if (finished) {
-      await ctx.completeMatch({ winnerUserId: state.winnerId });
+      await recordResult(ctx);
     }
     return snapshot(state);
   },

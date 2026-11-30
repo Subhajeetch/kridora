@@ -42,6 +42,8 @@ export interface BowlingState {
   standing: number[];
   lastThrow: BowlingThrow | null;
   winnerId: string | null;
+  /** Set if the last unfinished player leaves after the others finish. */
+  completionPending?: boolean;
   updatedAt: number;
   serverTime?: number;
 }
@@ -77,6 +79,17 @@ export function bowlingTotal(frames: BowlingFrame[]): number {
     (total, score) => total + (score ?? 0),
     0,
   );
+}
+
+export function bowlingStandings(players: readonly BowlingPlayer[]) {
+  const ranked = players
+    .map((player) => ({ player, score: bowlingTotal(player.frames) }))
+    .sort((a, b) => b.score - a.score);
+  let placement = 0;
+  return ranked.map(({ player, score }, index) => {
+    if (ranked[index - 1]?.score !== score) placement = index + 1;
+    return { player, score, placement };
+  });
 }
 
 /** A fresh rack is the only place a ten can be marked X. */

@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { FlatArena } from "./flat-arena";
 import * as THREE from "three";
 import {
   bowlingBallX,
@@ -6,6 +7,7 @@ import {
   type BowlingState,
 } from "@kridora/shared";
 
+import { cometMural } from "./mural";
 import meshes from "./assets/meshes.json";
 import atlasUrl from "./assets/bowling-atlas.png";
 
@@ -74,6 +76,13 @@ function box(
   mesh.position.set(x, y, z);
   mesh.receiveShadow = true;
   mesh.castShadow = true;
+  if (height > 0.06) {
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(mesh.geometry, 35),
+      new THREE.LineBasicMaterial({ color: 0x292434 }),
+    );
+    mesh.add(edges);
+  }
   scene.add(mesh);
   return mesh;
 }
@@ -102,6 +111,7 @@ export function BowlingArena({
   canAim: boolean;
 }) {
   const mount = useRef<HTMLDivElement>(null);
+  const [flat, setFlat] = useState(false);
   const redraw = useRef<(() => void) | null>(null);
   const live = useRef({ state, aim, curve, canAim });
   useEffect(() => {
@@ -120,31 +130,30 @@ export function BowlingArena({
         powerPreference: "high-performance",
       });
     } catch {
-      root.textContent = "3D graphics are unavailable in this browser.";
-      return () => {
-        root.textContent = "";
-      };
+      queueMicrotask(() => setFlat(true));
+      return;
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.65;
+    renderer.toneMappingExposure = 1.08;
     renderer.domElement.setAttribute(
       "aria-label",
       "Three-dimensional bowling lane with ball and ten pins",
     );
     renderer.domElement.setAttribute("role", "img");
     root.appendChild(renderer.domElement);
+    renderer.domElement.style.cssText = "display:block;width:100%;height:100%";
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xa6a5ab);
-    scene.fog = new THREE.Fog(0xa6a5ab, 18, 38);
+    scene.background = new THREE.Color(0x294956);
+    scene.fog = new THREE.Fog(0x294956, 26, 61);
     const camera = new THREE.PerspectiveCamera(44, 1, 0.1, 80);
     camera.position.set(0, 5.3, 12.6);
     camera.lookAt(0, 0.1, -5.2);
-    scene.add(new THREE.HemisphereLight(0xffe2b6, 0x374c5e, 2.4));
-    const sun = new THREE.DirectionalLight(0xffe4b7, 3.3);
+    scene.add(new THREE.HemisphereLight(0xffeed6, 0x6a667a, 1.6));
+    const sun = new THREE.DirectionalLight(0xffefd8, 2.1);
     sun.position.set(-3, 9, 4);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
@@ -156,8 +165,16 @@ export function BowlingArena({
     scene.add(sun);
     const stage = new THREE.Group();
     scene.add(stage);
-    box(stage, 24, 0.16, 39, 0x8c8c96, 0, -0.26, -4);
+    box(stage, 24, 0.16, 39, 0x466a69, 0, -0.26, -4);
     box(stage, 4.2, 0.15, 22, 0x181e2a, 0, -0.14, -4.6);
+    const mural = new THREE.CanvasTexture(cometMural());
+    mural.colorSpace = THREE.SRGBColorSpace;
+    const wall = new THREE.Mesh(
+      new THREE.PlaneGeometry(44, 14),
+      new THREE.MeshBasicMaterial({ map: mural, toneMapped: false }),
+    );
+    wall.position.set(0, 5.6, -20);
+    stage.add(wall);
     const wood = woodTexture();
     box(
       stage,
@@ -205,6 +222,8 @@ export function BowlingArena({
       redraw.current?.(),
     );
     atlas.colorSpace = THREE.SRGBColorSpace;
+    atlas.minFilter = THREE.NearestFilter;
+    atlas.generateMipmaps = false;
     atlas.magFilter = THREE.NearestFilter;
     const pinGeometry = modelGeometry(meshes.pin);
     const pinMaterial = new THREE.MeshStandardMaterial({
@@ -212,8 +231,23 @@ export function BowlingArena({
       flatShading: true,
       roughness: 0.48,
     });
+    const graphite = new THREE.MeshBasicMaterial({
+      color: 0x241d2f,
+      toneMapped: false,
+    });
+    function shell(model: typeof meshes.ball) {
+      const g = new THREE.BufferGeometry();
+      g.setIndex(model.outline.indices);
+      g.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(model.outline.positions, 3),
+      );
+      return new THREE.Mesh(g, graphite);
+    }
+    const pinShell = shell(meshes.pin);
     const pins = PIN_POSITIONS.map(([x, z]) => {
       const pin = new THREE.Mesh(pinGeometry, pinMaterial);
+      pin.add(pinShell.clone());
       pin.castShadow = true;
       pin.position.set(x, 0.06, z);
       stage.add(pin);
@@ -228,6 +262,7 @@ export function BowlingArena({
         flatShading: true,
       }),
     );
+    ball.add(shell(meshes.ball));
     ball.castShadow = true;
     stage.add(ball);
     const guidePositions = new Float32Array(48 * 3);
@@ -341,7 +376,10 @@ export function BowlingArena({
       cancelAnimationFrame(frame);
       observer.disconnect();
       scene.traverse((object) => {
-        if (object instanceof THREE.Mesh) {
+        if (
+          object instanceof THREE.Mesh ||
+          object instanceof THREE.LineSegments
+        ) {
           object.geometry.dispose();
           const materials = Array.isArray(object.material)
             ? object.material
@@ -349,6 +387,7 @@ export function BowlingArena({
           materials.forEach((material) => material.dispose());
         }
       });
+      mural.dispose();
       wood.dispose();
       atlas.dispose();
       guideGeometry.dispose();
@@ -357,5 +396,9 @@ export function BowlingArena({
       root.removeChild(renderer.domElement);
     };
   }, []);
-  return <div ref={mount} className="h-full w-full" />;
+  return flat ? (
+    <FlatArena state={state} aim={aim} curve={curve} canAim={canAim} />
+  ) : (
+    <div ref={mount} className="h-full w-full" />
+  );
 }

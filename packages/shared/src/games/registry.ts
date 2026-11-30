@@ -29,12 +29,14 @@ export const GAME_DEFINITIONS = {
       {
         step: 1,
         title: "Aim the ball",
-        description: "Move the aim slider to line up your shot.",
+        description:
+          "Drag on the lane or tap the board arrows to line up your shot.",
       },
       {
         step: 2,
-        title: "Set power and curve",
-        description: "Adjust speed and hook before you roll.",
+        title: "Time your swing",
+        description:
+          "Pick a hook, start the swing, and release as the needle reaches your chosen power.",
       },
       {
         step: 3,
@@ -49,7 +51,14 @@ export const GAME_DEFINITIONS = {
       "The tenth frame grants bonus rolls after a strike or spare.",
     ],
     controls: [
-      { key: "Sliders / Space", action: "Aim, set power and curve, then bowl" },
+      {
+        key: "Drag / Arrows",
+        action: "Move the ball across the release boards",
+      },
+      {
+        key: "Swing button / Space",
+        action: "Start your swing, then press again to release",
+      },
     ],
   },
   fatebyai: {
