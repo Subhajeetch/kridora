@@ -361,7 +361,6 @@ export const ludoGameModule: ServerGameModule<LudoGameState> = {
           return toClientState(state);
         }
 
-        const reachedHome = nextProgress === LUDO_HOME_STEP;
         const bonusTurn = dice === 6;
 
         if (bonusTurn) {

@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, CircleHelp, LogOut, Users, Volume2, VolumeX } from "lucide-react";
+import {
+  ArrowLeft,
+  CircleHelp,
+  LogOut,
+  Users,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import {
   bowlingFrameScores,
   bowlingStandings,
@@ -16,8 +23,15 @@ import { BowlingArena } from "./arena";
 import styles from "./bowling.module.css";
 
 export default function BowlingGame({ room, userId }: GameComponentProps) {
-  const { onBackToRoom, onLeaveRoom, isLeaving, roomCode, owner, playerCount, maxPlayers } =
-    useInGameRoom();
+  const {
+    onBackToRoom,
+    onLeaveRoom,
+    isLeaving,
+    roomCode,
+    owner,
+    playerCount,
+    maxPlayers,
+  } = useInGameRoom();
   const [state, setState] = useState<
     (BowlingState & { serverThrowAt: number }) | null
   >(null);
@@ -66,6 +80,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
   }, [state?.completionPending, refresh]);
 
   const startedAt = state?.lastThrow?.startedAt;
+  const lastThrowPower = state?.lastThrow?.power ?? 1;
   useEffect(() => {
     if (startedAt === undefined) return;
     const update = () => setClock(Date.now());
@@ -73,12 +88,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
     const first = window.setTimeout(update, 0);
     const impact = window.setTimeout(
       update,
-      Math.max(
-        0,
-        1000 * bowlingTravelSeconds(state?.lastThrow?.power ?? 1) +
-          160 -
-          elapsed,
-      ),
+      Math.max(0, 1000 * bowlingTravelSeconds(lastThrowPower) + 160 - elapsed),
     );
     const settled = window.setTimeout(update, Math.max(0, 2201 - elapsed));
     return () => {
@@ -86,8 +96,9 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
       window.clearTimeout(impact);
       window.clearTimeout(settled);
     };
-  }, [startedAt, state?.lastThrow?.power]);
+  }, [startedAt, lastThrowPower]);
 
+  const serverThrowAt = state?.serverThrowAt ?? 0;
   const act = useCallback(
     async (event: "start" | "roll", power = 0.85) => {
       if (busy) return;
@@ -101,7 +112,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
                 aim,
                 power,
                 curve,
-                previousThrowAt: state?.serverThrowAt ?? 0,
+                previousThrowAt: serverThrowAt,
               });
         receive(next);
       } catch (cause) {
@@ -111,7 +122,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
         setBusy(false);
       }
     },
-    [aim, curve, busy, refresh, receive, state?.serverThrowAt],
+    [aim, curve, busy, refresh, receive, serverThrowAt],
   );
 
   const isHost = room.ownerId === userId || owner?.userId === userId;
@@ -123,8 +134,9 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
         await request("room:end-game", {});
       } catch (cause) {
         setError(describeError(cause));
-        setBusy(false);
         return;
+      } finally {
+        setBusy(false);
       }
     }
     onBackToRoom();
@@ -157,6 +169,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
         : `${shot?.knocked.length ?? 0} PINS`;
   const aimAt = (clientX: number, target: HTMLDivElement) => {
     const bounds = target.getBoundingClientRect();
+    if (bounds.width <= 0) return;
     setAim(
       Math.max(
         -1,
@@ -172,24 +185,53 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
     >
       <nav className={styles.inGameNav} aria-label="Game navigation">
         <div className={styles.navLeft}>
-          <button type="button" className={styles.navBtn} onClick={onBackToRoom} title="Return to room overview">
+          <button
+            type="button"
+            className={styles.navBtn}
+            onClick={onBackToRoom}
+            title="Return to room overview"
+          >
             <ArrowLeft size={14} /> Room
           </button>
-          <span className={`${styles.navPill} ${styles.navPillCode}`}>ROOM: {roomCode}</span>
+          <span className={`${styles.navPill} ${styles.navPillCode}`}>
+            ROOM: {roomCode}
+          </span>
         </div>
         <div className={styles.navRight}>
-          <span className={styles.navPill} aria-label={`${playerCount} of ${maxPlayers} players`}>
+          <span
+            className={styles.navPill}
+            aria-label={`${playerCount} of ${maxPlayers} players`}
+          >
             <Users size={14} /> {playerCount}/{maxPlayers}
           </span>
-          <button type="button" className={styles.navBtn} onClick={sound.toggle}
-            aria-pressed={!sound.muted} aria-label={sound.muted ? "Unmute bowling sounds" : "Mute bowling sounds"}>
+          <button
+            type="button"
+            className={styles.navBtn}
+            onClick={sound.toggle}
+            aria-pressed={!sound.muted}
+            aria-label={
+              sound.muted ? "Unmute bowling sounds" : "Mute bowling sounds"
+            }
+          >
             {sound.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
           </button>
-          <button type="button" className={styles.navBtn} onClick={() => setShowHelp(true)} aria-label="How to play">
+          <button
+            type="button"
+            className={styles.navBtn}
+            onClick={() => setShowHelp(true)}
+            aria-label="How to play"
+          >
             <CircleHelp size={14} />
           </button>
-          <button type="button" className={`${styles.navBtn} ${styles.navBtnDanger}`} onClick={onLeaveRoom}
-            disabled={isLeaving} aria-label="Leave room"><LogOut size={14} /><span>{isLeaving ? "Leaving…" : "Leave"}</span>
+          <button
+            type="button"
+            className={`${styles.navBtn} ${styles.navBtnDanger}`}
+            onClick={onLeaveRoom}
+            disabled={isLeaving}
+            aria-label="Leave room"
+          >
+            <LogOut size={14} />
+            <span>{isLeaving ? "Leaving…" : "Leave"}</span>
           </button>
         </div>
       </nav>
@@ -280,6 +322,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
             {state.phase === "setup" &&
               (isHost ? (
                 <button
+                  type="button"
                   className={styles.primary}
                   onClick={() => void act("start")}
                   disabled={busy}
@@ -305,6 +348,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
             )}
             {state.phase === "finished" && (
               <button
+                type="button"
                 className={styles.primary}
                 disabled={busy || state.completionPending}
                 onClick={() => void returnAfterMatch()}
@@ -367,7 +411,11 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
       </div>
       {showHelp && (
         <div className={styles.help} role="dialog" aria-label="Bowling rules">
-          <button onClick={() => setShowHelp(false)} aria-label="Close rules">
+          <button
+            type="button"
+            onClick={() => setShowHelp(false)}
+            aria-label="Close rules"
+          >
             ×
           </button>
           <h2>How to play</h2>

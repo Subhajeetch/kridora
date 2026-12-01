@@ -86,6 +86,7 @@ export function ShotConsole({
         <div className={styles.instrumentTitle}>Release board</div>
         <div className={styles.boardControl}>
           <button
+            type="button"
             disabled={!enabled}
             aria-label="Aim left"
             onClick={() => onAim(Math.max(-1, aim - 0.1))}
@@ -99,6 +100,7 @@ export function ShotConsole({
             <i style={{ left: 50 + aim * 47 + "%" }} />
           </div>
           <button
+            type="button"
             disabled={!enabled}
             aria-label="Aim right"
             onClick={() => onAim(Math.min(1, aim + 0.1))}
@@ -144,7 +146,12 @@ export function ShotConsole({
           />
         </div>
       </div>
-      <button className={styles.launch} disabled={!enabled} onClick={trigger}>
+      <button
+        type="button"
+        className={styles.launch}
+        disabled={!enabled}
+        onClick={trigger}
+      >
         {!enabled ? waiting : swing === null ? "Start swing" : "Release ball"}
         <span aria-hidden="true">▶</span>
       </button>
