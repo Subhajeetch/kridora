@@ -1,3 +1,5 @@
+import "@fontsource-variable/fredoka";
+import "@fontsource-variable/inter";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
@@ -10,8 +12,9 @@ import { initChunkErrorRecovery } from "@/lib/chunk-reload";
 // Automatically recover from stale chunk hashes across deployments
 initChunkErrorRecovery();
 
-// The design is dark-first; the `dark` class switches on the dark colour tokens in index.css.
-document.documentElement.classList.add("dark");
+// Platform UI uses the warm cozy light palette by default.
+// Active gameplay scopes `.dark` locally on InGameContainer.
+document.documentElement.classList.remove("dark");
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

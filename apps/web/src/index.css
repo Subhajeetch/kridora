@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Press+Start+2P&family=Russo+One&family=Silkscreen:wght@400;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap');
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -6,40 +6,45 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: #facc15;
-  --primary-foreground: #0a0b10;
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: #facc15;
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  /* Warm cozy cream & tangerine palette */
+  --background: #fff6ee;
+  --foreground: #1f1916;
+  --card: #ffffff;
+  --card-foreground: #1f1916;
+  --popover: #ffffff;
+  --popover-foreground: #1f1916;
+  --primary: #ec561a;
+  --primary-foreground: #ffffff;
+  --secondary: #f4eae1;
+  --secondary-foreground: #3a2e27;
+  --muted: #f7efe7;
+  --muted-foreground: #7d7068;
+  --accent: #fde5cf;
+  --accent-foreground: #382012;
+  --destructive: #dc3545;
+  --border: rgba(124, 78, 46, 0.11);
+  --input: rgba(124, 78, 46, 0.14);
+  --ring: #ec561a;
+
+  --chart-1: #ec561a;
+  --chart-2: #f59e0b;
+  --chart-3: #22c55e;
+  --chart-4: #fb923c;
+  --chart-5: #14b8a6;
+
+  --radius: 1rem;
+
+  --sidebar: #fff9f3;
+  --sidebar-foreground: #1f1916;
+  --sidebar-primary: #ec561a;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f4eae1;
+  --sidebar-accent-foreground: #3a2e27;
+  --sidebar-border: rgba(124, 78, 46, 0.11);
+  --sidebar-ring: #ec561a;
 }
 
+/* Preserved dark token scope for active in-game modules (InGameContainer) */
 .dark {
   --background: #0a0b10;
   --foreground: #f4f1ff;
@@ -56,7 +61,7 @@
   --accent: #222330;
   --accent-foreground: #f4f1ff;
   --destructive: #ff4d6d;
-  --border: rgba(250, 204, 21, 0.22);
+  --border: rgba(255, 255, 255, 0.12);
   --input: rgba(255, 255, 255, 0.15);
   --ring: #facc15;
   --chart-1: #facc15;
@@ -70,14 +75,30 @@
   --sidebar-primary-foreground: #0a0b10;
   --sidebar-accent: #1a1b24;
   --sidebar-accent-foreground: #f4f1ff;
-  --sidebar-border: rgba(250, 204, 21, 0.2);
+  --sidebar-border: rgba(255, 255, 255, 0.12);
   --sidebar-ring: #facc15;
 }
 
 @theme inline {
-  --font-sans: "Chakra Petch", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Russo One", "Chakra Petch", ui-sans-serif, system-ui, sans-serif;
-  --font-retro: "Silkscreen", "Press Start 2P", monospace;
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: "Fredoka Variable", "Fredoka", ui-rounded, system-ui, sans-serif;
+  --font-retro: "Silkscreen", "Fredoka Variable", ui-monospace, monospace;
+  --font-heading: var(--font-display);
+
+  /* Cozy platform semantic palette */
+  --color-cream: #fff6ee;
+  --color-cream-deep: #f8ece0;
+  --color-apricot: #fcd8b8;
+  --color-apricot-soft: #fde9d6;
+  --color-oatmeal: #f4eae1;
+  --color-tangerine: #ec561a;
+  --color-tangerine-dark: #d6460e;
+  --color-espresso: #1f1916;
+  --color-taupe: #7d7068;
+  --color-mint-bg: #dcf5e4;
+  --color-mint-text: #1b6b3a;
+
+  /* Preserved tokens for in-game modules */
   --color-void: #0a0b10;
   --color-night: #0e0f16;
   --color-panel: #12131a;
@@ -85,9 +106,10 @@
   --color-neon-cyan: #22e4ff;
   --color-neon-pink: #ff3db8;
   --color-neon-violet: #8b5cf6;
-  --color-coin: #facc15;
+  --color-coin: #f59e0b;
   --color-coin-edge: #b45309;
-  --color-ok: #5dff9a;
+  --color-ok: #22c55e;
+
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -119,14 +141,14 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
-  --font-heading: var(--font-sans);
+  --radius-xl: calc(var(--radius) * 1.25);
+  --radius-2xl: calc(var(--radius) * 1.5);
+  --radius-3xl: calc(var(--radius) * 1.85);
+  --radius-4xl: calc(var(--radius) * 2.25);
 }
 
 @layer base {
@@ -145,46 +167,19 @@
   }
 
   body {
-    @apply font-sans bg-background text-foreground antialiased selection:bg-amber-400/30 selection:text-amber-200;
+    @apply font-sans bg-background text-foreground antialiased selection:bg-[#ec561a]/15 selection:text-[#b83b0a];
   }
 }
 
-@keyframes star-claude-bloom {
-  0%, 100% {
-    transform: scale(0.12);
-    opacity: 0.15;
-    filter: drop-shadow(0 0 0px transparent);
-  }
-  20% {
-    transform: scale(0.45);
-    opacity: 0.6;
-  }
-  45% {
-    transform: scale(1.18);
-    opacity: 1;
-    filter: drop-shadow(0 0 10px rgba(250, 204, 21, 0.95)) drop-shadow(0 0 22px rgba(250, 204, 21, 0.45));
-  }
-  55% {
-    transform: scale(1);
-    opacity: 1;
-    filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.7));
-  }
-  75% {
-    transform: scale(0.7);
-    opacity: 0.7;
-  }
-  90% {
-    transform: scale(0.25);
-    opacity: 0.3;
-  }
-}
+@keyframes gentle-float {
 
-@keyframes star-twinkle-subtle {
-  0%, 100% {
-    opacity: 0.25;
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
   }
+
   50% {
-    opacity: 0.8;
+    transform: translate3d(0, -10px, 0) scale(1.03);
   }
 }
 
@@ -199,170 +194,123 @@
     font-family: var(--font-retro);
   }
 
-  .scanlines {
-    background-image: repeating-linear-gradient(
-      to bottom,
-      rgba(255, 255, 255, 0.015) 0px,
-      rgba(255, 255, 255, 0.015) 1px,
-      transparent 1px,
-      transparent 3px
-    );
+  /* Cozy tactile cards */
+  .cozy-card {
+    background-color: #ffffff;
+    border: 1px solid rgba(124, 78, 46, 0.09);
+    box-shadow:
+      0 1px 2px rgba(96, 52, 24, 0.04),
+      0 10px 28px -12px rgba(124, 68, 32, 0.1);
   }
 
-  /* Stepped pixel corner polygons matching authentic retro pixel-art */
-  .pixel-corners-sm {
-    clip-path: polygon(
-      0 4px,
-      2px 4px,
-      2px 2px,
-      4px 2px,
-      4px 0,
-      calc(100% - 4px) 0,
-      calc(100% - 4px) 2px,
-      calc(100% - 2px) 2px,
-      calc(100% - 2px) 4px,
-      100% 4px,
-      100% calc(100% - 4px),
-      calc(100% - 2px) calc(100% - 4px),
-      calc(100% - 2px) calc(100% - 2px),
-      calc(100% - 4px) calc(100% - 2px),
-      calc(100% - 4px) 100%,
-      4px 100%,
-      4px calc(100% - 2px),
-      2px calc(100% - 2px),
-      2px calc(100% - 4px),
-      0 calc(100% - 4px)
-    );
+  .cozy-card-hover {
+    transition:
+      transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.22s ease;
   }
 
-  .pixel-corners-md {
-    clip-path: polygon(
-      0 6px,
-      2px 6px,
-      2px 4px,
-      4px 4px,
-      4px 2px,
-      6px 2px,
-      6px 0,
-      calc(100% - 6px) 0,
-      calc(100% - 6px) 2px,
-      calc(100% - 4px) 2px,
-      calc(100% - 4px) 4px,
-      calc(100% - 2px) 4px,
-      calc(100% - 2px) 6px,
-      100% 6px,
-      100% calc(100% - 6px),
-      calc(100% - 2px) calc(100% - 6px),
-      calc(100% - 2px) calc(100% - 4px),
-      calc(100% - 4px) calc(100% - 4px),
-      calc(100% - 4px) calc(100% - 2px),
-      calc(100% - 6px) calc(100% - 2px),
-      calc(100% - 6px) 100%,
-      6px 100%,
-      6px calc(100% - 2px),
-      4px calc(100% - 2px),
-      4px calc(100% - 4px),
-      2px calc(100% - 4px),
-      2px calc(100% - 6px),
-      0 calc(100% - 6px)
-    );
-  }
-
-  .pixel-corners-lg {
-    clip-path: polygon(
-      0 8px,
-      2px 8px,
-      2px 6px,
-      4px 6px,
-      4px 4px,
-      6px 4px,
-      6px 2px,
-      8px 2px,
-      8px 0,
-      calc(100% - 8px) 0,
-      calc(100% - 8px) 2px,
-      calc(100% - 6px) 2px,
-      calc(100% - 6px) 4px,
-      calc(100% - 4px) 4px,
-      calc(100% - 4px) 6px,
-      calc(100% - 2px) 6px,
-      calc(100% - 2px) 8px,
-      100% 8px,
-      100% calc(100% - 8px),
-      calc(100% - 2px) calc(100% - 8px),
-      calc(100% - 2px) calc(100% - 6px),
-      calc(100% - 4px) calc(100% - 6px),
-      calc(100% - 4px) calc(100% - 4px),
-      calc(100% - 6px) calc(100% - 4px),
-      calc(100% - 6px) calc(100% - 2px),
-      calc(100% - 8px) calc(100% - 2px),
-      calc(100% - 8px) 100%,
-      8px 100%,
-      8px calc(100% - 2px),
-      6px calc(100% - 2px),
-      6px calc(100% - 4px),
-      4px calc(100% - 4px),
-      4px calc(100% - 6px),
-      2px calc(100% - 6px),
-      2px calc(100% - 8px),
-      0 calc(100% - 8px)
-    );
-  }
-
-  .retro-btn-yellow {
-    background-color: #facc15;
-    color: #000000;
-    border: 2px solid #000000;
-    box-shadow: 0 4px 0 #b45309;
-    transition: all 0.12s ease-in-out;
-  }
-
-  .retro-btn-yellow:hover {
-    background-color: #fbbf24;
-    box-shadow: 0 5px 0 #b45309;
-  }
-
-  .retro-btn-yellow:active {
-    transform: translateY(2px);
-    box-shadow: 0 2px 0 #b45309;
-  }
-
-  .retro-btn-dark {
-    background-color: #12131a;
-    color: #facc15;
-    border: 2px solid #facc15;
-    box-shadow: 0 4px 0 #b45309;
-    transition: all 0.12s ease-in-out;
-  }
-
-  .retro-btn-dark:hover {
-    background-color: #1a1b24;
-    box-shadow: 0 5px 0 #b45309;
-  }
-
-  .retro-btn-dark:active {
-    transform: translateY(2px);
-    box-shadow: 0 2px 0 #b45309;
-  }
-
-  .retro-card {
-    border: 3px solid #facc15;
-    background-color: #12131a;
-    border-radius: 1.25rem;
-    box-shadow: 0 4px 0 #b45309;
-    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
-  }
-
-  .retro-card:hover {
+  .cozy-card-hover:hover {
     transform: translateY(-3px);
-    box-shadow: 0 8px 0 #b45309, 0 12px 24px -8px rgba(0, 0, 0, 0.8);
-    border-color: #fde047;
+    border-color: rgba(236, 86, 26, 0.24);
+    box-shadow:
+      0 2px 6px rgba(96, 52, 24, 0.05),
+      0 18px 36px -14px rgba(190, 82, 26, 0.18);
+  }
+
+  /* Warm apricot callout banner (inspired by "Future availability") */
+  .cozy-apricot-strip {
+    background: linear-gradient(180deg, #fde2c6 0%, #fbd3ad 100%);
+    border: 1px solid rgba(212, 122, 54, 0.22);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.65),
+      0 8px 22px -12px rgba(180, 92, 34, 0.2);
+  }
+
+  /* Brand wordmark warm gradient */
+  .brand-wordmark {
+    background: linear-gradient(180deg, #f77832 0%, #ea5014 62%, #d83f08 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.55));
+  }
+
+  /* ========================================================================
+     Apple Liquid Glass Material System
+     Multi-layered frosted refraction, specular rim highlights, ambient depth
+     ======================================================================== */
+  .liquid-glass-surface {
+    position: relative;
+    background: linear-gradient(165deg,
+        rgba(255, 252, 248, 0.72) 0%,
+        rgba(255, 246, 238, 0.56) 52%,
+        rgba(255, 249, 243, 0.68) 100%);
+    backdrop-filter: blur(30px) saturate(200%) brightness(1.06);
+    -webkit-backdrop-filter: blur(30px) saturate(200%) brightness(1.06);
+    border: 1px solid rgba(255, 255, 255, 0.78);
+    box-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.94),
+      inset 0 -1px 1.5px rgba(180, 94, 42, 0.09),
+      inset 1px 0 1px rgba(255, 255, 255, 0.55),
+      inset -1px 0 1px rgba(255, 255, 255, 0.55),
+      0 14px 38px -10px rgba(92, 46, 18, 0.18),
+      0 4px 12px -3px rgba(92, 46, 18, 0.08),
+      0 0 0 0.5px rgba(132, 82, 48, 0.12);
+  }
+
+  .liquid-glass-surface::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(125deg,
+        rgba(255, 255, 255, 0.62) 0%,
+        rgba(255, 255, 255, 0.14) 36%,
+        rgba(255, 255, 255, 0) 58%,
+        rgba(255, 236, 220, 0.24) 100%);
+  }
+
+  /* Active liquid glass lens bubble inside the dock */
+  .liquid-glass-lens {
+    background: linear-gradient(180deg,
+        rgba(245, 108, 44, 0.18) 0%,
+        rgba(236, 86, 26, 0.11) 100%);
+    border: 1px solid rgba(236, 86, 26, 0.2);
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.85),
+      inset 0 -1px 2px rgba(236, 86, 26, 0.12),
+      0 4px 12px -4px rgba(236, 86, 26, 0.24);
+  }
+
+  /* Subtle floating glass pill for top header items & toasts */
+  .liquid-glass-chip {
+    background: rgba(255, 253, 250, 0.76);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.9),
+      0 6px 18px -8px rgba(102, 54, 24, 0.14),
+      0 0 0 0.5px rgba(124, 78, 46, 0.1);
+  }
+}
+
+@layer utilities {
+  /* Hide native scrollbars while preserving smooth touch, trackpad, and wheel scrolling */
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-claude-bloom,
-  .animate-twinkle {
+  .animate-gentle-float {
     animation: none !important;
   }
 }

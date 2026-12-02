@@ -20,14 +20,13 @@ export function SplashScreen({
   const completedRef = useRef(false);
 
   useEffect(() => {
-    // If reduced motion is preferred, complete smoothly
     if (reduce) {
       const timer = setTimeout(() => {
         if (!completedRef.current) {
           completedRef.current = true;
           onComplete?.();
         }
-      }, 300);
+      }, 260);
       return () => clearTimeout(timer);
     }
 
@@ -64,35 +63,33 @@ export function SplashScreen({
   }, [isReady, onComplete, reduce]);
 
   return (
-    <div className="relative grid min-h-dvh place-items-center px-4 overflow-hidden">
+    <div className="relative grid min-h-dvh place-items-center overflow-hidden px-4">
       <Background />
 
       <motion.div
-        className="relative z-10 flex flex-col items-center text-center max-w-xs sm:max-w-sm w-full"
-        initial={reduce ? false : { opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
+        className="relative z-10 flex w-full max-w-xs flex-col items-center text-center sm:max-w-sm"
+        initial={reduce ? false : { opacity: 0, scale: 0.96, y: 8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.98 }}
-        transition={{ duration: 0.22, ease: "easeOut" }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
       >
-        {/* Logo */}
-        <LogoMark className="size-16 sm:size-20 object-contain drop-shadow-[0_0_24px_rgba(250,204,21,0.45)]" />
+        <div className="cozy-card grid size-20 place-items-center rounded-[28px] sm:size-22">
+          <LogoMark className="size-12 sm:size-13" />
+        </div>
 
-        {/* App Name */}
-        <h1 className="mt-4 font-retro text-2xl sm:text-3xl font-bold uppercase tracking-wider text-[#facc15] drop-shadow-[0_2px_0_#b45309]">
-          KRIDORA
+        <h1 className="brand-wordmark mt-5 font-display text-3xl font-bold tracking-tight sm:text-4xl">
+          kridora
         </h1>
 
-        {/* Subtitle text */}
-        <p className="mt-1.5 font-retro text-xs sm:text-sm text-gray-300 font-medium tracking-wide">
-          Play games together
+        <p className="mt-1.5 text-sm font-medium text-muted-foreground">
+          Play cozy games together
         </p>
 
-        {/* Minimal retro progress bar below */}
-        <div className="mt-6 w-56 sm:w-64">
+        <div className="mt-7 w-52 sm:w-60">
           <RetroProgressBar
             progress={progress}
             showPercent={false}
-            heightClass="h-2 sm:h-2.5"
+            heightClass="h-2"
           />
         </div>
       </motion.div>

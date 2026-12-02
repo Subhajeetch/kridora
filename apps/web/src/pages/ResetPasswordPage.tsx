@@ -1,4 +1,5 @@
 import { passwordSchema } from "@kridora/shared";
+import { AlertCircle, CheckCircle2, KeyRound, Loader2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -21,7 +22,7 @@ export default function ResetPasswordPage() {
     if (busy || !token) return;
     const parsed = passwordSchema.safeParse(password);
     if (!parsed.success) return setError(parsed.error.issues[0]?.message);
-    if (password !== confirm) return setError("The passwords do not match");
+    if (password !== confirm) return setError("The passwords do not match.");
 
     setBusy(true);
     setError(undefined);
@@ -30,20 +31,47 @@ export default function ResetPasswordPage() {
       token,
     });
     setBusy(false);
-    if (res.error)
+    if (res.error) {
       setError(res.error.message || "This link is invalid or has expired.");
-    else setDone(true);
+    } else {
+      setDone(true);
+    }
   }
 
   return (
-    <section className="mx-auto max-w-sm py-16">
-      <div className="rounded-3xl border border-white/10 bg-card p-6">
-        <h1 className="text-xl font-semibold">Choose a new password</h1>
+    <section className="mx-auto flex min-h-[60vh] max-w-md flex-col justify-center py-8 sm:py-14">
+      <div className="cozy-card rounded-[32px] p-6 sm:p-8">
+        <div
+          className={
+            done
+              ? "grid size-12 place-items-center rounded-2xl bg-[#dcf5e4] text-[#1b6b3a]"
+              : linkInvalid
+                ? "grid size-12 place-items-center rounded-2xl bg-rose-100 text-rose-600"
+                : "grid size-12 place-items-center rounded-2xl bg-[#fde5cf] text-primary"
+          }
+        >
+          {done ? (
+            <CheckCircle2 className="size-6" />
+          ) : linkInvalid ? (
+            <AlertCircle className="size-6" />
+          ) : (
+            <KeyRound className="size-6" />
+          )}
+        </div>
+
+        <h1 className="mt-4 font-display text-2xl font-bold tracking-tight text-foreground">
+          {done
+            ? "Password updated"
+            : linkInvalid
+              ? "Reset link expired"
+              : "Choose a new password"}
+        </h1>
 
         {done ? (
           <>
-            <p className="mt-3 text-muted-foreground">
-              Your password was changed. You can log in with it now.
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              Your password has been changed. You can sign in with your new
+              password right away.
             </p>
             <Link
               to="/"
@@ -57,9 +85,9 @@ export default function ResetPasswordPage() {
           </>
         ) : linkInvalid ? (
           <>
-            <p className="mt-3 text-muted-foreground">
-              This reset link is invalid or has expired. Request a new one from
-              the log in screen.
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              This reset link is invalid or has expired. Request a fresh link
+              from the sign-in screen.
             </p>
             <Link
               to="/"
@@ -72,37 +100,72 @@ export default function ResetPasswordPage() {
             </Link>
           </>
         ) : (
-          <form
-            onSubmit={(e) => void onSubmit(e)}
-            className="mt-5 space-y-4"
-            noValidate
-          >
-            <Field label="New password">
-              <Input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="new-password"
-                autoFocus
-              />
-            </Field>
-            <Field label="Repeat password">
-              <Input
-                type="password"
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-                autoComplete="new-password"
-              />
-            </Field>
-            {error && (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            )}
-            <Button type="submit" size="lg" className="w-full" disabled={busy}>
-              {busy ? "Saving..." : "Change password"}
-            </Button>
-          </form>
+          <>
+            <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+              Enter a new password of at least 8 characters for your account.
+            </p>
+
+            <form
+              onSubmit={(e) => void onSubmit(e)}
+              className="mt-6 space-y-4"
+              noValidate
+            >
+              <Field label="New password">
+                <Input
+                  type="password"
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (error) setError(undefined);
+                  }}
+                  placeholder="At least 8 characters"
+                  autoComplete="new-password"
+                  autoFocus
+                  disabled={busy}
+                />
+              </Field>
+
+              <Field label="Confirm password">
+                <Input
+                  type="password"
+                  value={confirm}
+                  onChange={(e) => {
+                    setConfirm(e.target.value);
+                    if (error) setError(undefined);
+                  }}
+                  placeholder="Repeat your new password"
+                  autoComplete="new-password"
+                  disabled={busy}
+                />
+              </Field>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700"
+                >
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                  <span className="leading-relaxed">{error}</span>
+                </div>
+              )}
+
+              <Button
+                type="submit"
+                size="lg"
+                className="w-full"
+                disabled={busy}
+              >
+                {busy ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  "Change password"
+                )}
+              </Button>
+            </form>
+          </>
         )}
       </div>
     </section>

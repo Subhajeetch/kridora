@@ -20,6 +20,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { AuthDialog } from "@/components/AuthDialog";
 import { BetaBadge } from "@/components/games/BetaBadge";
 import { JoinRoomDialog } from "@/components/JoinRoomDialog";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogCloseButton,
@@ -216,231 +217,205 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
   const actionsDisabled = busy !== null || (session ? !connected : false);
 
   return (
-    <section className="w-full pt-3 sm:pt-6 pb-20 space-y-10 sm:space-y-12">
-      {/* Back navigation */}
+    <section className="w-full space-y-6 pt-2 sm:space-y-8 sm:pt-4">
+      {/* Back Navigation */}
       <div>
         <Link
           to="/games"
-          className="inline-flex items-center gap-2 font-retro text-[11px] uppercase tracking-wider text-gray-400 hover:text-[#facc15] transition-colors"
+          className="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-3.5 py-1.5 text-xs font-semibold text-muted-foreground ring-1 ring-[#7c4e2e]/10 transition-colors hover:bg-white hover:text-foreground"
         >
           <ArrowLeft className="size-3.5" />
-          <span>All Games</span>
+          <span>All games</span>
         </Link>
       </div>
 
-      {/* Hero: Game Logo + Name + Basic Details + Actions */}
-      <div className="space-y-7">
-        <div className="flex items-start sm:items-center gap-4 sm:gap-6">
-          <div className="pixel-corners-sm bg-white/15 p-[1.5px] shrink-0">
-            <div className="pixel-corners-sm size-16 sm:size-20 bg-[#12131a] overflow-hidden flex items-center justify-center">
-              {!logoError ? (
-                <img
-                  src={getGameThumbnailSrc(slug)}
-                  alt={game.name}
-                  onError={() => setLogoError(true)}
-                  className="size-full object-cover"
-                />
-              ) : (
-                <span className="font-retro text-lg font-bold text-[#facc15] uppercase">
-                  {game.name.slice(0, 2)}
-                </span>
-              )}
-            </div>
+      {/* Main Game Hero Card */}
+      <div className="cozy-card rounded-[32px] p-5 sm:p-8">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:gap-6">
+          {/* 1:1 Square Game Artwork */}
+          <div className="size-22 shrink-0 overflow-hidden rounded-[24px] bg-[#f7efe7] ring-1 ring-[#7c4e2e]/10 shadow-sm sm:size-26">
+            {!logoError ? (
+              <img
+                src={getGameThumbnailSrc(slug)}
+                alt={game.name}
+                onError={() => setLogoError(true)}
+                className="size-full object-cover"
+              />
+            ) : (
+              <div className="grid size-full place-items-center bg-[#fde9d6] font-display text-2xl font-bold uppercase text-primary">
+                {game.name.slice(0, 2)}
+              </div>
+            )}
           </div>
 
-          <div className="min-w-0 space-y-2">
-            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-              <h1 className="font-retro text-2xl sm:text-4xl font-bold uppercase tracking-tight text-white">
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-4xl">
                 {game.name}
               </h1>
               {game.isBeta && <BetaBadge size="md" />}
             </div>
 
-            <p className="max-w-2xl text-sm sm:text-base text-gray-400 leading-relaxed">
+            <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
               {game.tagline}
             </p>
 
-            <div className="pt-0.5 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-xs text-gray-300">
-              <span className="inline-flex items-center gap-1.5">
-                <Users className="size-3.5 text-[#facc15]" />
-                {game.minPlayers}–{game.maxPlayers} Players
+            {/* Warm Oatmeal Metadata Pills */}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f4eae1] px-3 py-1 text-xs font-medium text-[#5a4c43]">
+                <Users className="size-3.5 text-primary" />
+                <span>
+                  {game.minPlayers}–{game.maxPlayers} players
+                </span>
               </span>
 
-              <span className="text-white/20">•</span>
-
-              <span className="inline-flex items-center gap-1.5">
-                <Clock className="size-3.5 text-[#facc15]" />
-                {game.playTime}
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f4eae1] px-3 py-1 text-xs font-medium text-[#5a4c43]">
+                <Clock className="size-3.5 text-primary" />
+                <span>{game.playTime}</span>
               </span>
 
               {game.difficulty && (
-                <>
-                  <span className="text-white/20">•</span>
-                  <span>{game.difficulty}</span>
-                </>
+                <span className="rounded-full bg-[#f4eae1] px-3 py-1 text-xs font-medium text-[#5a4c43]">
+                  {game.difficulty}
+                </span>
               )}
 
               {game.genre?.[0] && (
-                <>
-                  <span className="text-white/20">•</span>
-                  <span className="text-gray-400">{game.genre[0]}</span>
-                </>
+                <span className="rounded-full bg-[#fde9d6] px-3 py-1 text-xs font-semibold text-[#a14718]">
+                  {game.genre[0]}
+                </span>
               )}
             </div>
           </div>
         </div>
 
-        {/* Active Room Banner */}
+        {/* Active Room Apricot Strip */}
         {activeRoom && activeRoom.gameSlug === slug && (
-          <div className="pixel-corners-sm bg-[#facc15]/40 p-[1.5px]">
-            <div className="pixel-corners-sm bg-[#12131a] px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-4">
-              <div className="text-sm text-gray-200">
-                Active room{" "}
-                <strong className="font-mono text-base font-bold tracking-widest text-[#facc15] ml-1">
-                  {activeRoom.code}
-                </strong>
-                <span className="text-gray-400 ml-2 text-xs">
-                  ({activeRoom.players.length}/{activeRoom.maxPlayers} players)
-                </span>
-              </div>
+          <div className="cozy-apricot-strip mt-6 flex flex-wrap items-center justify-between gap-4 rounded-[22px] px-4 py-3.5 sm:px-5">
+            <div className="text-sm text-[#382012]">
+              <span className="font-medium">Active room</span>{" "}
+              <strong className="ml-1 rounded-full bg-white/80 px-2.5 py-0.5 font-mono text-sm font-bold tracking-widest text-primary">
+                {activeRoom.code}
+              </strong>
+              <span className="ml-2 text-xs text-[#7c4928]">
+                ({activeRoom.players.length}/{activeRoom.maxPlayers} players)
+              </span>
+            </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => void navigate(`/${slug}/room`)}
-                  className="filter drop-shadow-[0_3px_0_#78350f] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#78350f] transition-all cursor-pointer inline-flex"
-                >
-                  <div className="pixel-corners-sm bg-black p-[1.5px]">
-                    <div className="pixel-corners-sm bg-[#facc15] hover:bg-[#fbbf24] text-black font-retro text-[11px] font-bold uppercase tracking-wider px-3.5 py-2 flex items-center gap-1.5">
-                      <DoorOpen className="size-3.5" />
-                      <span>Return to Room</span>
-                    </div>
-                  </div>
-                </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void navigate(`/${slug}/room`)}
+              >
+                <DoorOpen className="size-3.5" />
+                <span>Return to Room</span>
+              </Button>
 
-                <button
-                  type="button"
-                  onClick={() => void handleCopyInvite()}
-                  className="active:translate-y-0.5 transition-all cursor-pointer inline-flex"
-                >
-                  <div className="pixel-corners-sm bg-white/15 p-[1.5px]">
-                    <div className="pixel-corners-sm bg-[#181922] hover:bg-[#222432] text-gray-200 font-retro text-[11px] font-bold uppercase tracking-wider px-3.5 py-2 flex items-center gap-1.5">
-                      {copiedLink ? (
-                        <Check className="size-3.5 text-emerald-400" />
-                      ) : (
-                        <Copy className="size-3.5" />
-                      )}
-                      <span>{copiedLink ? "Copied" : "Copy Invite"}</span>
-                    </div>
-                  </div>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopyInvite()}
+                className="inline-flex h-8.5 items-center gap-1.5 rounded-full bg-white/90 px-3.5 text-xs font-semibold text-foreground shadow-xs ring-1 ring-[#7c4e2e]/10 transition-colors hover:bg-white cursor-pointer"
+              >
+                {copiedLink ? (
+                  <>
+                    <Check className="size-3.5 text-[#1b6b3a]" />
+                    <span className="text-[#1b6b3a]">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="size-3.5 text-primary" />
+                    <span>Copy Invite</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
         )}
 
-        {/* Conflict Alert: Already in another game's room */}
+        {/* Conflict Banner: Already in another game's room */}
         {existingRoom && existingCode && (
           <div
             role="alert"
-            className="pixel-corners-sm bg-amber-400/40 p-[1.5px]"
+            className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-amber-300/70 bg-amber-50 px-4 py-3.5 sm:px-5"
           >
-            <div className="pixel-corners-sm bg-[#12131a] px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-4">
-              <p className="text-xs sm:text-sm text-amber-200">
-                You are currently in room{" "}
-                <strong className="font-mono tracking-widest text-white">
-                  {existingCode}
-                </strong>
-                . Leave it first to start a new match.
-              </p>
+            <p className="text-xs leading-relaxed text-amber-900 sm:text-sm">
+              You are currently in room{" "}
+              <strong className="font-mono font-bold tracking-widest">
+                {existingCode}
+              </strong>
+              . Leave it first to start a new match.
+            </p>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => void navigate(`/${existingSlug}/room`)}
-                  className="filter drop-shadow-[0_3px_0_#78350f] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#78350f] transition-all cursor-pointer inline-flex"
-                >
-                  <div className="pixel-corners-sm bg-black p-[1.5px]">
-                    <div className="pixel-corners-sm bg-[#facc15] hover:bg-[#fbbf24] text-black font-retro text-[11px] font-bold uppercase tracking-wider px-3.5 py-1.5">
-                      Go to Room
-                    </div>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void leaveCurrentRoom()}
-                  className="active:translate-y-0.5 transition-all cursor-pointer inline-flex"
-                >
-                  <div className="pixel-corners-sm bg-white/15 p-[1.5px]">
-                    <div className="pixel-corners-sm bg-[#181922] hover:bg-[#222432] text-gray-200 font-retro text-[11px] font-bold uppercase tracking-wider px-3.5 py-1.5">
-                      Leave Room
-                    </div>
-                  </div>
-                </button>
-              </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void navigate(`/${existingSlug}/room`)}
+              >
+                Go to Room
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void leaveCurrentRoom()}
+              >
+                Leave Room
+              </Button>
             </div>
           </div>
         )}
 
         {/* Primary Action Bar */}
-        <div className="space-y-3">
-          <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3">
-            {/* Create Room */}
-            <button
+        <div className="mt-6 space-y-3 border-t border-[#7c4e2e]/10 pt-6">
+          <div className="flex flex-col flex-wrap items-stretch gap-2.5 sm:flex-row sm:items-center sm:gap-3">
+            <Button
               type="button"
+              size="lg"
               disabled={actionsDisabled}
               onClick={handleCreateRoom}
-              className="filter drop-shadow-[0_4px_0_#78350f] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#78350f] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed inline-flex"
+              className="px-6"
             >
-              <div className="pixel-corners-sm bg-black p-[2px] w-full">
-                <div className="pixel-corners-sm bg-[#facc15] hover:bg-[#fbbf24] text-black font-retro text-xs sm:text-sm font-bold uppercase tracking-wider px-6 py-3 flex items-center justify-center gap-2 transition-colors">
-                  <Plus className="size-4" />
-                  <span>
-                    {busy === "create" ? "Creating..." : "Create Room"}
-                  </span>
-                </div>
-              </div>
-            </button>
+              <Plus className="size-4.5" />
+              <span>{busy === "create" ? "Creating..." : "Create room"}</span>
+            </Button>
 
-            {/* Join Public */}
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="lg"
               disabled={actionsDisabled}
               onClick={handleJoinPublic}
-              className="filter drop-shadow-[0_4px_0_#000000] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#000000] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed inline-flex"
+              className="px-5"
             >
-              <div className="pixel-corners-sm bg-white/20 hover:bg-white/35 p-[1.5px] w-full transition-colors">
-                <div className="pixel-corners-sm bg-[#12131a] hover:bg-[#1a1c26] text-white font-retro text-xs sm:text-sm font-bold uppercase tracking-wider px-5 py-3 flex items-center justify-center gap-2 transition-colors">
-                  <Users className="size-4 text-[#facc15]" />
-                  <span>
-                    {busy === "public" ? "Searching..." : "Join Public"}
-                  </span>
-                </div>
-              </div>
-            </button>
+              <Users className="size-4 text-primary" />
+              <span>{busy === "public" ? "Searching..." : "Join public"}</span>
+            </Button>
 
-            {/* Join with Code */}
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="lg"
               onClick={() => setUserOpenedJoin(true)}
-              className="filter drop-shadow-[0_4px_0_#000000] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#000000] transition-all cursor-pointer inline-flex"
+              className="px-5"
             >
-              <div className="pixel-corners-sm bg-white/20 hover:bg-white/35 p-[1.5px] w-full transition-colors">
-                <div className="pixel-corners-sm bg-[#12131a] hover:bg-[#1a1c26] text-gray-200 font-retro text-xs sm:text-sm font-bold uppercase tracking-wider px-5 py-3 flex items-center justify-center gap-2 transition-colors">
-                  <Hash className="size-4 text-gray-400" />
-                  <span>Enter Code</span>
-                </div>
-              </div>
-            </button>
+              <Hash className="size-4 text-[#7d7068]" />
+              <span>Enter code</span>
+            </Button>
           </div>
 
           {session && !connected && (
-            <p className="text-xs text-gray-400">Connecting to server...</p>
+            <p className="text-xs font-medium text-muted-foreground">
+              Connecting to game server...
+            </p>
           )}
 
           {error && !existingRoom && (
-            <p role="alert" className="text-xs sm:text-sm text-red-400">
+            <p
+              role="alert"
+              className="rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 sm:text-sm"
+            >
               {error.message}
               {error instanceof RequestError &&
                 error.code === "NO_PUBLIC_ROOM" &&
@@ -450,30 +425,28 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
         </div>
       </div>
 
-      {/* Compact Screenshots Strip */}
+      {/* Screenshots Strip */}
       {screenshots.length > 0 && (
         <div className="space-y-3">
-          <h2 className="font-retro text-[11px] font-bold uppercase tracking-widest text-gray-400">
+          <h2 className="px-1 font-display text-lg font-bold tracking-tight text-foreground">
             Screenshots
           </h2>
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:gap-4">
             {screenshots.map((shot, idx) => (
               <button
                 key={shot.url}
                 type="button"
                 onClick={() => setPreviewIndex(idx)}
-                className="group sm:w-56 text-left cursor-pointer focus:outline-none"
+                className="cozy-card cozy-card-hover group overflow-hidden rounded-[22px] p-1.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-primary/35 cursor-pointer sm:w-56"
               >
-                <div className="pixel-corners-sm bg-white/15 group-hover:bg-[#facc15] p-[1.5px] transition-colors">
-                  <div className="pixel-corners-sm aspect-video w-full overflow-hidden bg-[#0a0b10]">
-                    <img
-                      src={shot.url}
-                      alt={shot.title}
-                      loading="lazy"
-                      className="size-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
-                    />
-                  </div>
+                <div className="aspect-video w-full overflow-hidden rounded-[16px] bg-[#f4eae1]">
+                  <img
+                    src={shot.url}
+                    alt={shot.title}
+                    loading="lazy"
+                    className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                  />
                 </div>
               </button>
             ))}
@@ -481,15 +454,15 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
         </div>
       )}
 
-      {/* Game Info: Spacious 2-Column Details */}
-      <div className="border-t border-white/10 pt-10 grid gap-10 lg:grid-cols-12">
+      {/* Game Details: 2-Column Cozy Cards */}
+      <div className="grid gap-5 lg:grid-cols-12">
         {/* Left Column: About & How to Play */}
-        <div className="lg:col-span-7 space-y-10">
-          <div className="space-y-3">
-            <h2 className="font-retro text-xs font-bold uppercase tracking-widest text-gray-400">
+        <div className="space-y-5 lg:col-span-7">
+          <div className="cozy-card rounded-[28px] p-6 space-y-3">
+            <h2 className="font-display text-lg font-bold tracking-tight text-foreground">
               About
             </h2>
-            <div className="space-y-3 text-sm sm:text-base text-gray-300 leading-relaxed">
+            <div className="space-y-3 text-sm leading-relaxed text-[#4f433b] sm:text-[15px]">
               {game.overview && game.overview.length > 0 ? (
                 game.overview.map((paragraph, idx) => (
                   <p key={idx}>{paragraph}</p>
@@ -501,21 +474,21 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
           </div>
 
           {game.howToPlay && game.howToPlay.length > 0 && (
-            <div className="space-y-4">
-              <h2 className="font-retro text-xs font-bold uppercase tracking-widest text-gray-400">
+            <div className="cozy-card rounded-[28px] p-6 space-y-4">
+              <h2 className="font-display text-lg font-bold tracking-tight text-foreground">
                 How to Play
               </h2>
               <ol className="space-y-4">
                 {game.howToPlay.map((item) => (
-                  <li key={item.step} className="flex items-baseline gap-3.5">
-                    <span className="font-retro text-xs font-bold text-[#facc15] shrink-0">
-                      0{item.step}
+                  <li key={item.step} className="flex items-start gap-3.5">
+                    <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-[#fde5cf] font-display text-xs font-bold text-[#c24612]">
+                      {item.step}
                     </span>
-                    <div className="space-y-1">
-                      <h3 className="text-sm font-semibold text-white">
+                    <div className="space-y-0.5">
+                      <h3 className="text-sm font-semibold text-foreground">
                         {item.title}
                       </h3>
-                      <p className="text-sm text-gray-400 leading-relaxed">
+                      <p className="text-sm leading-relaxed text-muted-foreground">
                         {item.description}
                       </p>
                     </div>
@@ -527,19 +500,19 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
         </div>
 
         {/* Right Column: Rules & Controls */}
-        <div className="lg:col-span-5 space-y-10">
+        <div className="space-y-5 lg:col-span-5">
           {game.rulesSummary && game.rulesSummary.length > 0 && (
-            <div className="space-y-3.5">
-              <h2 className="font-retro text-xs font-bold uppercase tracking-widest text-gray-400">
+            <div className="cozy-card rounded-[28px] p-6 space-y-3.5">
+              <h2 className="font-display text-lg font-bold tracking-tight text-foreground">
                 Rules
               </h2>
               <ul className="space-y-2.5">
                 {game.rulesSummary.map((rule, idx) => (
                   <li
                     key={idx}
-                    className="flex items-start gap-2.5 text-sm text-gray-300 leading-relaxed"
+                    className="flex items-start gap-2.5 text-sm leading-relaxed text-[#4f433b]"
                   >
-                    <span className="text-[#facc15] select-none mt-0.5">•</span>
+                    <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" />
                     <span>{rule}</span>
                   </li>
                 ))}
@@ -548,18 +521,18 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
           )}
 
           {game.controls && game.controls.length > 0 && (
-            <div className="space-y-3">
-              <h2 className="font-retro text-xs font-bold uppercase tracking-widest text-gray-400">
+            <div className="cozy-card rounded-[28px] p-6 space-y-3.5">
+              <h2 className="font-display text-lg font-bold tracking-tight text-foreground">
                 Controls
               </h2>
-              <div className="divide-y divide-white/5 border-y border-white/10">
+              <div className="divide-y divide-[#7c4e2e]/10">
                 {game.controls.map((ctrl, idx) => (
                   <div
                     key={idx}
-                    className="py-2.5 flex items-center justify-between gap-4 text-xs sm:text-sm"
+                    className="flex items-center justify-between gap-4 py-2.5 first:pt-0 last:pb-0 text-sm"
                   >
-                    <span className="text-gray-400">{ctrl.action}</span>
-                    <kbd className="pixel-corners-sm bg-[#12131a] border border-white/15 px-2 py-0.5 font-mono text-xs text-gray-200">
+                    <span className="text-muted-foreground">{ctrl.action}</span>
+                    <kbd className="rounded-xl border border-[#7c4e2e]/14 bg-[#fcf7f2] px-2.5 py-1 font-mono text-xs font-semibold text-foreground shadow-[0_1px_0_rgba(124,78,46,0.12)]">
                       {ctrl.key}
                     </kbd>
                   </div>
@@ -577,36 +550,34 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
           if (!open) setPreviewIndex(null);
         }}
       >
-        {previewShot && (
-          <DialogContent className="max-w-4xl p-4 sm:p-6">
+        {previewShot && previewIndex !== null && (
+          <DialogContent className="max-w-4xl p-5 sm:p-6">
             <DialogCloseButton onClick={() => setPreviewIndex(null)} />
 
-            {/* Header: Title, index counter, caption */}
-            <div className="pr-10 space-y-1">
+            <div className="space-y-1 pr-10">
               <div className="flex items-center gap-2.5">
-                <DialogTitle className="font-retro text-xs sm:text-sm font-bold uppercase text-white truncate">
+                <DialogTitle className="truncate font-display text-lg font-semibold text-foreground">
                   {previewShot.title}
                 </DialogTitle>
                 {screenshots.length > 1 && (
-                  <span className="font-retro text-[10px] text-[#facc15] bg-[#12131a] px-2 py-0.5 pixel-corners-sm border border-[#facc15]/30 shrink-0">
-                    0{previewIndex! + 1} / 0{screenshots.length}
+                  <span className="shrink-0 rounded-full bg-[#fde9d6] px-2.5 py-0.5 text-xs font-semibold tabular-nums text-[#a14718]">
+                    {previewIndex + 1} / {screenshots.length}
                   </span>
                 )}
               </div>
 
               {previewShot.caption && (
-                <DialogDescription className="text-xs text-gray-400 mt-0.5">
+                <DialogDescription className="text-xs text-muted-foreground">
                   {previewShot.caption}
                 </DialogDescription>
               )}
             </div>
 
-            {/* Main Image Container */}
-            <div className="relative mt-3.5 w-full aspect-video max-h-[65vh] bg-[#090a0f] pixel-corners-sm overflow-hidden flex items-center justify-center border border-white/10 scanlines">
+            <div className="relative mt-4 flex aspect-video max-h-[64vh] w-full items-center justify-center overflow-hidden rounded-3xl bg-[#1f1916] ring-1 ring-[#7c4e2e]/12">
               <img
                 src={previewShot.url}
                 alt={previewShot.title}
-                className="size-full object-contain select-none"
+                className="size-full select-none object-contain"
               />
 
               {screenshots.length > 1 && (
@@ -615,33 +586,32 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
                     type="button"
                     onClick={() =>
                       setPreviewIndex(
-                        (previewIndex! - 1 + screenshots.length) %
+                        (previewIndex - 1 + screenshots.length) %
                           screenshots.length,
                       )
                     }
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 pixel-corners-sm bg-black/80 hover:bg-[#facc15] text-white hover:text-black p-2 transition-colors cursor-pointer filter drop-shadow-[0_2px_0_rgba(0,0,0,0.8)]"
+                    className="absolute top-1/2 left-3 -translate-y-1/2 rounded-full bg-white/90 p-2 text-foreground shadow-md transition-all hover:bg-white active:scale-95 cursor-pointer"
                     aria-label="Previous screenshot"
                   >
-                    <ChevronLeft className="size-4 sm:size-5" />
+                    <ChevronLeft className="size-5" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() =>
-                      setPreviewIndex((previewIndex! + 1) % screenshots.length)
+                      setPreviewIndex((previewIndex + 1) % screenshots.length)
                     }
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 pixel-corners-sm bg-black/80 hover:bg-[#facc15] text-white hover:text-black p-2 transition-colors cursor-pointer filter drop-shadow-[0_2px_0_rgba(0,0,0,0.8)]"
+                    className="absolute top-1/2 right-3 -translate-y-1/2 rounded-full bg-white/90 p-2 text-foreground shadow-md transition-all hover:bg-white active:scale-95 cursor-pointer"
                     aria-label="Next screenshot"
                   >
-                    <ChevronRight className="size-4 sm:size-5" />
+                    <ChevronRight className="size-5" />
                   </button>
                 </>
               )}
             </div>
 
-            {/* Thumbnail Navigation Strip */}
             {screenshots.length > 1 && (
-              <div className="mt-3 flex items-center gap-2.5 overflow-x-auto pb-1 pt-1">
+              <div className="mt-3.5 flex items-center gap-2.5 overflow-x-auto py-1">
                 {screenshots.map((shot, idx) => {
                   const active = idx === previewIndex;
                   return (
@@ -650,19 +620,17 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
                       type="button"
                       onClick={() => setPreviewIndex(idx)}
                       className={cn(
-                        "group relative aspect-video w-20 sm:w-24 shrink-0 cursor-pointer transition-all",
+                        "relative aspect-video w-20 shrink-0 overflow-hidden rounded-2xl transition-all cursor-pointer sm:w-24",
                         active
-                          ? "ring-2 ring-[#facc15] -translate-y-0.5 filter drop-shadow-[0_3px_0_#78350f]"
-                          : "opacity-60 hover:opacity-100",
+                          ? "ring-2.5 ring-primary ring-offset-2 ring-offset-white"
+                          : "opacity-55 hover:opacity-100",
                       )}
                     >
-                      <div className="pixel-corners-sm overflow-hidden bg-black size-full">
-                        <img
-                          src={shot.url}
-                          alt={shot.title}
-                          className="size-full object-cover"
-                        />
-                      </div>
+                      <img
+                        src={shot.url}
+                        alt={shot.title}
+                        className="size-full object-cover"
+                      />
                     </button>
                   );
                 })}

@@ -20,13 +20,14 @@ export function GameLaunchScreen({
   isReady = true,
   onComplete,
   onBackToRoom,
+  statusMessage,
 }: GameLaunchScreenProps) {
   const reduce = useReducedMotion();
   const [progress, setProgress] = useState(() => (reduce ? 100 : 0));
   const [slowLoading, setSlowLoading] = useState(false);
   const completedRef = useRef(false);
 
-  // Preload any key background assets (e.g. ludo board asset)
+  // Preload key background assets ahead of entering active gameplay
   useEffect(() => {
     if (room.gameSlug === "ludo") {
       const img = new Image();
@@ -34,7 +35,7 @@ export function GameLaunchScreen({
     }
   }, [room.gameSlug]);
 
-  // Alert after long connection delay
+  // Offer lobby escape hatch if loading takes unusually long
   useEffect(() => {
     const slowTimer = setTimeout(() => {
       setSlowLoading(true);
@@ -51,7 +52,7 @@ export function GameLaunchScreen({
           completedRef.current = true;
           onComplete?.();
         }
-      }, 300);
+      }, 260);
       return () => clearTimeout(timer);
     }
 
@@ -61,13 +62,11 @@ export function GameLaunchScreen({
 
         let increment: number;
         if (!isReady) {
-          // If the game module is not loaded yet, progress smoothly to 88% and hold
           if (prev < 30) increment = 3.2;
           else if (prev < 65) increment = 2.2;
           else if (prev < 88) increment = 1.0;
           else increment = 0; // Hold at 88% waiting for module resolution
         } else {
-          // Module is ready: smoothly advance to 100%
           if (prev < 88) increment = 4.0;
           else increment = 5.0;
         }
@@ -90,40 +89,41 @@ export function GameLaunchScreen({
   }, [isReady, onComplete, reduce]);
 
   return (
-    <div className="relative mx-auto flex w-full max-w-sm flex-col items-center justify-center py-10 px-4 text-center">
+    <div className="relative mx-auto flex w-full max-w-sm flex-col items-center justify-center px-4 py-10 text-center">
       <motion.div
-        initial={reduce ? false : { opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.22, ease: "easeOut" }}
-        className="flex flex-col items-center text-center w-full"
+        initial={reduce ? false : { opacity: 0, scale: 0.96, y: 8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+        className="flex w-full flex-col items-center text-center"
       >
-        {/* Game Thumbnail with Retro Frame */}
-        <div className="pixel-corners-sm bg-[#facc15] p-[2px] shadow-[0_0_20px_rgba(250,204,21,0.35)]">
-          <div className="pixel-corners-sm size-20 sm:size-24 bg-[#0a0b10] overflow-hidden flex items-center justify-center">
-            <GameThumbnail
-              slug={room.gameSlug}
-              name={gameName}
-              className="size-full object-cover"
-            />
-          </div>
+        {/* 1:1 Square Game Artwork */}
+        <div className="size-24 overflow-hidden rounded-[26px] border border-white/15 bg-white/5 shadow-[0_18px_40px_-12px_rgba(236,86,26,0.45)] sm:size-28">
+          <GameThumbnail
+            slug={room.gameSlug}
+            name={gameName}
+            className="size-full object-cover"
+          />
         </div>
 
-        {/* Game Name */}
-        <h2 className="mt-4 font-retro text-2xl sm:text-3xl font-bold uppercase tracking-wide text-white drop-shadow-[0_2px_0_#1f2937]">
+        {/* Game Title */}
+        <h2 className="mt-5 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
           {gameName}
         </h2>
 
-        {/* Minimal Subtext */}
-        <p className="mt-1.5 font-retro text-xs text-gray-400 tracking-wider">
-          ROOM: <span className="text-[#facc15] font-bold">{room.code}</span>
+        {/* Room Pill */}
+        <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/8 px-3 py-1 text-xs font-medium text-white/75">
+          <span>{statusMessage || "Launching room"}</span>
+          <span className="font-mono font-bold tracking-widest text-[#ff9c63]">
+            {room.code}
+          </span>
         </p>
 
-        {/* Clean Retro Progress Bar */}
+        {/* Smooth Progress Bar */}
         <div className="mt-6 w-56 sm:w-64">
           <RetroProgressBar
             progress={progress}
             showPercent={false}
-            heightClass="h-2 sm:h-2.5"
+            heightClass="h-2"
           />
         </div>
 
@@ -132,7 +132,7 @@ export function GameLaunchScreen({
           <button
             type="button"
             onClick={onBackToRoom}
-            className="mt-6 inline-flex items-center gap-1.5 font-retro text-xs text-gray-400 hover:text-white transition-colors underline cursor-pointer"
+            className="mt-6 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-4 py-2 text-xs font-semibold text-white/85 transition-colors hover:bg-white/14 hover:text-white cursor-pointer"
           >
             <ArrowLeft className="size-3.5" />
             <span>Back to Lobby</span>

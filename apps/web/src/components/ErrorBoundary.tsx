@@ -46,40 +46,39 @@ export class ErrorBoundary extends Component<Props, State> {
       return (
         <div className="relative grid min-h-dvh place-items-center px-4">
           <Background />
-          <div className="relative z-10 flex max-w-md flex-col items-center gap-4 rounded-3xl border border-white/10 bg-panel/85 p-8 text-center backdrop-blur-xl shadow-2xl">
-            <LogoMark className="size-14 object-contain" />
-            <h1 className="font-display text-2xl uppercase tracking-tight text-foreground">
-              {isChunkError ? "New Version Available" : "Something went wrong"}
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              {isChunkError
-                ? "A new update has been released. Please reload to fetch the latest assets and continue playing."
-                : "An unexpected error occurred while rendering the page."}
-            </p>
+          <div className="cozy-card relative z-10 flex w-full max-w-md flex-col items-center gap-4 rounded-[32px] p-8 text-center">
+            <div className="grid size-16 place-items-center rounded-2xl bg-[#fff3e6] ring-1 ring-[#7c4e2e]/10">
+              <LogoMark className="size-10 object-contain" />
+            </div>
+
+            <div className="space-y-1.5">
+              <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">
+                {isChunkError ? "New version available" : "Something went wrong"}
+              </h1>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                {isChunkError
+                  ? "A fresh update has been released. Reload to grab the latest version and jump right back in."
+                  : "An unexpected hiccup occurred while rendering this page."}
+              </p>
+            </div>
+
             {this.state.error?.message && !isChunkError && (
-              <pre className="max-h-24 w-full overflow-auto rounded-xl bg-black/40 p-3 text-left font-mono text-xs text-rose-300">
+              <pre className="max-h-28 w-full overflow-auto rounded-2xl border border-rose-200/80 bg-rose-50/70 p-3 text-left font-mono text-xs text-rose-800">
                 {this.state.error.message}
               </pre>
             )}
+
             <div className="mt-2 flex w-full gap-3">
               <Button
                 variant={isChunkError ? "default" : "outline"}
-                className={
-                  isChunkError
-                    ? "flex-1 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90"
-                    : "flex-1 rounded-xl border-white/15 hover:border-primary/60"
-                }
+                className="flex-1"
                 onClick={this.handleReload}
               >
                 {isChunkError ? "Update & Reload" : "Reload"}
               </Button>
               <Button
                 variant={isChunkError ? "outline" : "default"}
-                className={
-                  isChunkError
-                    ? "flex-1 rounded-xl border-white/15 hover:border-primary/60"
-                    : "flex-1 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90"
-                }
+                className="flex-1"
                 onClick={this.handleGoHome}
               >
                 Go Home
