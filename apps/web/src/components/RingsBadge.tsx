@@ -17,7 +17,7 @@ export function RingsBadge({ rings, className }: RingsBadgeProps) {
   return (
     <span
       className={cn(
-        "inline-flex h-9 items-center gap-2 rounded-full border border-coin/40 bg-linear-to-b from-coin/15 to-coin/5 px-3 text-sm text-coin hidden",
+        "hidden h-10 items-center gap-2 rounded-full border border-[#e8b88e]/50 bg-[#fde9d6]/85 px-3.5 text-sm font-semibold text-[#9a4614] shadow-xs",
         className,
       )}
       title="Rings"
@@ -25,7 +25,6 @@ export function RingsBadge({ rings, className }: RingsBadgeProps) {
       <svg
         viewBox="0 0 24 24"
         className="size-4 shrink-0"
-        style={{ filter: "drop-shadow(0 0 6px rgba(255,210,63,0.55))" }}
         fill="none"
         aria-hidden="true"
       >
@@ -38,8 +37,8 @@ export function RingsBadge({ rings, className }: RingsBadgeProps) {
             y2="24"
             gradientUnits="userSpaceOnUse"
           >
-            <stop offset="0%" stopColor="#ffe27a" />
-            <stop offset="100%" stopColor="#ffd23f" />
+            <stop offset="0%" stopColor="#fbbf24" />
+            <stop offset="100%" stopColor="#d97706" />
           </linearGradient>
         </defs>
         <circle
@@ -47,18 +46,18 @@ export function RingsBadge({ rings, className }: RingsBadgeProps) {
           cy="12"
           r="8"
           stroke={`url(#${gradId})`}
-          strokeWidth="3"
+          strokeWidth="3.2"
         />
         <path
           d="M8.5 6.8A6.5 6.5 0 0 1 14.5 6"
-          stroke="rgba(255,255,255,0.75)"
+          stroke="rgba(255,255,255,0.85)"
           strokeWidth="1.5"
           strokeLinecap="round"
         />
       </svg>
       <motion.span
         key={rings ?? "empty"}
-        initial={reduce ? false : { scale: 1.25 }}
+        initial={reduce ? false : { scale: 1.2 }}
         animate={{ scale: 1 }}
         transition={bumpSpring}
         className="inline-block font-display tabular-nums"

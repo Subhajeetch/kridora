@@ -16,58 +16,25 @@ export function Input({
 }: InputProps) {
   const isInvalid = Boolean(props["aria-invalid"]);
 
-  const heightClass = className?.includes("h-8")
-    ? "h-8"
-    : className?.includes("h-14")
-      ? "h-14"
-      : className?.includes("h-12")
-        ? "h-12"
-        : className?.includes("h-9")
-          ? "h-9"
-          : "h-10 sm:h-11";
-
-  // Strip height, border, background, and corner classes from input so the outer dual-container handles them cleanly
-  const cleanInputClass = className
-    ?.replace(/\bh-(?:8|9|10|11|12|14)\b/g, "")
-    ?.replace(/\bborder(?:-[0-9a-z/]+)?\b/g, "")
-    ?.replace(/\bpixel-corners-[a-z]+\b/g, "")
-    ?.replace(/\bbg-[a-z0-9/[\]#]+\b/g, "")
-    ?.replace(/\brounded-[a-z0-9]+\b/g, "");
-
   return (
     <div
-      className={cn(
-        "group relative w-full filter drop-shadow-[0_3px_0_#000000] focus-within:drop-shadow-[0_3px_0_#78350f] transition-all",
-        disabled && "opacity-50 cursor-not-allowed",
-        containerClassName,
-      )}
+      className={cn("relative w-full", containerClassName, wrapperClassName)}
     >
-      <div
+      <input
+        type={type}
+        disabled={disabled}
         className={cn(
-          "pixel-corners-sm p-[2px] transition-colors",
+          "flex h-11 w-full rounded-2xl border bg-[#fcf7f2] px-4 text-sm text-foreground placeholder:text-muted-foreground/75",
+          "transition-all duration-150 outline-none",
+          "hover:border-[#c9b3a0] focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/12",
+          "disabled:cursor-not-allowed disabled:opacity-55",
           isInvalid
-            ? "bg-destructive"
-            : "bg-[#facc15]/40 hover:bg-[#facc15]/70 focus-within:bg-[#facc15]",
-          wrapperClassName,
+            ? "border-destructive bg-rose-50/40 focus:border-destructive focus:ring-destructive/15"
+            : "border-[#7c4e2e]/14",
+          className,
         )}
-      >
-        <div
-          className={cn(
-            "pixel-corners-sm bg-[#12131a] flex items-center w-full px-3.5",
-            heightClass,
-          )}
-        >
-          <input
-            type={type}
-            disabled={disabled}
-            className={cn(
-              "w-full bg-transparent text-sm text-white placeholder:text-gray-400 outline-none font-sans",
-              cleanInputClass,
-            )}
-            {...props}
-          />
-        </div>
-      </div>
+        {...props}
+      />
     </div>
   );
 }
@@ -81,12 +48,12 @@ interface FieldProps {
 export function Field({ label, error, children }: FieldProps) {
   return (
     <label className="block space-y-1.5">
-      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+      <span className="block pl-0.5 text-xs font-semibold text-[#5e5149]">
         {label}
       </span>
       {children}
       {error ? (
-        <span className="block text-xs font-medium text-destructive">
+        <span className="block pl-0.5 text-xs font-medium text-destructive">
           {error}
         </span>
       ) : null}

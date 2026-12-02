@@ -219,27 +219,27 @@ export default function InviteJoinPage() {
 
   if (loading) {
     return (
-      <section className="mx-auto flex min-h-[60vh] max-w-sm flex-col items-center justify-center py-16 px-4 text-center">
-        <div className="pixel-corners-sm bg-[#facc15] p-[2px] shadow-[0_0_20px_rgba(250,204,21,0.35)]">
-          <div className="pixel-corners-sm size-14 sm:size-16 bg-[#0a0b10] grid place-items-center text-[#facc15]">
+      <section className="mx-auto flex min-h-[60vh] max-w-sm flex-col items-center justify-center px-4 py-12 text-center">
+        <div className="cozy-card flex w-full flex-col items-center rounded-[32px] p-7">
+          <div className="grid size-16 place-items-center rounded-[22px] bg-[#fde5cf] text-primary">
             <Gamepad2 className="size-8" />
           </div>
-        </div>
 
-        <h2 className="mt-4 font-retro text-xl sm:text-2xl font-bold uppercase tracking-wide text-white drop-shadow-[0_2px_0_#1f2937]">
-          Verifying Invitation...
-        </h2>
+          <h2 className="mt-4 font-display text-xl font-bold text-foreground">
+            Checking invitation...
+          </h2>
 
-        <p className="mt-1.5 font-retro text-xs text-gray-400 tracking-wider">
-          Connecting to room...
-        </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Connecting to your friend&apos;s room
+          </p>
 
-        <div className="mt-6 w-56 sm:w-64">
-          <RetroProgressBar
-            progress={75}
-            showPercent={false}
-            heightClass="h-2 sm:h-2.5"
-          />
+          <div className="mt-6 w-full max-w-52">
+            <RetroProgressBar
+              progress={72}
+              showPercent={false}
+              heightClass="h-2"
+            />
+          </div>
         </div>
       </section>
     );
@@ -247,30 +247,37 @@ export default function InviteJoinPage() {
 
   if (effectivePreviewError || !preview) {
     return (
-      <section className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center py-16 px-4 text-center">
-        <div className="w-full rounded-3xl border border-white/10 bg-panel/85 p-8 backdrop-blur-2xl shadow-2xl">
-          <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-destructive/10 text-destructive">
-            <AlertCircle className="size-8" />
+      <section className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center px-4 py-12 text-center">
+        <div className="cozy-card w-full rounded-[32px] p-8">
+          <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-rose-100 text-rose-600">
+            <AlertCircle className="size-7" />
           </div>
-          <h2 className="mt-4 font-display text-2xl uppercase tracking-wider text-foreground">
-            Invite Not Available
+
+          <h2 className="mt-4 font-display text-2xl font-bold tracking-tight text-foreground">
+            Invite not available
           </h2>
-          <p className="mt-2 text-sm text-muted-foreground">
+
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
             {effectivePreviewError ||
-              "This invite link is invalid, expired, or the room has ended."}
+              "This invite link is invalid, expired, or the room has already ended."}
           </p>
-          <div className="mt-6 flex flex-col gap-2">
+
+          <div className="mt-6 flex flex-col gap-2.5">
             <Link
               to={slug ? `/${slug}` : "/games"}
-              className={buttonVariants({ size: "lg" })}
+              className={buttonVariants({ size: "lg", className: "w-full" })}
             >
-              {slug ? `Back to ${slug}` : "Browse Games"}
+              {slug ? `Back to ${slug}` : "Browse games"}
             </Link>
             <Link
               to="/"
-              className={buttonVariants({ variant: "outline", size: "sm" })}
+              className={buttonVariants({
+                variant: "secondary",
+                size: "default",
+                className: "w-full",
+              })}
             >
-              Home
+              Go home
             </Link>
           </div>
         </div>
@@ -279,68 +286,64 @@ export default function InviteJoinPage() {
   }
 
   return (
-    <section className="mx-auto max-w-lg py-12 px-4">
-      <div
-        className="relative overflow-hidden rounded-3xl border border-white/15 bg-card/90 p-6 sm:p-8 backdrop-blur-2xl shadow-2xl"
-        style={{
-          borderTop: `4px solid ${activeGameDef?.accent || "var(--color-primary)"}`,
-        }}
-      >
+    <section className="mx-auto max-w-lg py-6 sm:py-10">
+      <div className="cozy-card overflow-hidden rounded-[32px] p-6 sm:p-8">
         {/* Host Banner */}
-        <div className="mt-4 flex items-center gap-4">
+        <div className="flex items-center gap-4">
           <div className="relative shrink-0">
             {preview.owner.image ? (
               <img
                 src={preview.owner.image}
                 alt={preview.owner.name}
-                className="size-14 rounded-2xl object-cover border border-white/20 shadow-md"
+                className="size-15 rounded-full object-cover ring-3 ring-[#fde5cf] shadow-xs"
               />
             ) : (
-              <div className="grid size-14 place-items-center rounded-2xl bg-linear-to-br from-violet-500 to-pink-500 font-display text-xl font-bold text-white shadow-lg shadow-violet-500/25">
+              <div className="grid size-15 place-items-center rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-xl font-bold text-white ring-3 ring-[#fde5cf] shadow-xs">
                 {getInitial(preview.owner.name)}
               </div>
             )}
             <span
               title="Room Host"
-              className="absolute -bottom-1 -right-1 grid size-5 place-items-center rounded-full bg-amber-400 text-black shadow-xs"
+              className="absolute -right-0.5 -bottom-0.5 grid size-6 place-items-center rounded-full bg-amber-400 text-[#2c190d] ring-2 ring-white shadow-xs"
             >
-              <Crown className="size-3 fill-current" />
+              <Crown className="size-3.5 fill-current" />
             </span>
           </div>
 
           <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-bold tracking-tight text-foreground truncate">
+            <h1 className="truncate font-display text-2xl font-bold tracking-tight text-foreground">
               {preview.owner.name} invited you!
             </h1>
-            <p className="text-sm text-muted-foreground flex items-center gap-1.5 mt-0.5">
-              <span>to play</span>
-              <strong className="text-foreground font-semibold">
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              to play{" "}
+              <strong className="font-semibold text-foreground">
                 {preview.gameName}
               </strong>
             </p>
           </div>
         </div>
 
-        {/* Game & Room Status Details */}
-        <div className="mt-6 rounded-2xl border border-white/10 bg-panel/75 p-4 shadow-inner">
+        {/* Game & Room Status Card */}
+        <div className="mt-6 rounded-3xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-4">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="size-11 overflow-hidden rounded-xl border border-white/10">
+            <div className="flex min-w-0 items-center gap-3">
+              {/* 1:1 Square Thumbnail */}
+              <div className="size-12 shrink-0 overflow-hidden rounded-2xl bg-[#f4eae1] ring-1 ring-[#7c4e2e]/10">
                 <GameThumbnail
                   slug={preview.gameSlug}
                   name={preview.gameName}
                   className="size-full object-cover"
                 />
               </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="font-semibold text-sm text-foreground">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="truncate font-display text-base font-semibold text-foreground">
                     {preview.gameName}
                   </p>
                   {activeGameDef?.isBeta && <BetaBadge />}
                 </div>
-                <p className="text-xs text-muted-foreground flex items-center gap-1">
-                  <Users className="size-3" />
+                <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                  <Users className="size-3 text-primary" />
                   <span>
                     {preview.playerCount}/{preview.maxPlayers} players
                   </span>
@@ -350,41 +353,41 @@ export default function InviteJoinPage() {
 
             <span
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold",
+                "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold",
                 isRoomFull || isGameRunning
-                  ? "bg-amber-400/10 text-amber-300 border border-amber-400/20"
-                  : "bg-emerald-400/10 text-emerald-300 border border-emerald-400/20",
+                  ? "bg-[#fde5cf] text-[#9a3f12]"
+                  : "bg-[#dcf5e4] text-[#1b6b3a]",
               )}
             >
               <span
                 className={cn(
                   "size-1.5 rounded-full",
                   isRoomFull || isGameRunning
-                    ? "bg-amber-400"
-                    : "bg-emerald-400 animate-pulse",
+                    ? "bg-[#ec561a]"
+                    : "bg-emerald-500 animate-pulse",
                 )}
               />
               {isGameRunning
                 ? "In Progress"
                 : isRoomFull
                   ? "Room Full"
-                  : "Ready to Join"}
+                  : "Open"}
             </span>
           </div>
 
-          {/* Player roster chips */}
+          {/* Player Roster Chips */}
           {preview.players.length > 0 && (
-            <div className="mt-3.5 border-t border-white/10 pt-3">
-              <p className="text-xs text-muted-foreground mb-1.5 font-medium">
-                Currently in lobby:
+            <div className="mt-4 border-t border-[#7c4e2e]/10 pt-3.5">
+              <p className="mb-2 text-xs font-medium text-muted-foreground">
+                Currently in lobby
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {preview.players.map((p, idx) => (
                   <span
                     key={`${p.name}-${idx}`}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-medium text-foreground"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#7c4e2e]/10 bg-white px-2.5 py-1 text-xs font-medium text-foreground shadow-[0_1px_2px_rgba(96,52,24,0.04)]"
                   >
-                    <span className="grid size-4 shrink-0 place-items-center rounded-full bg-white/10 text-[9px] font-bold overflow-hidden">
+                    <span className="grid size-4.5 shrink-0 place-items-center overflow-hidden rounded-full bg-[#fde5cf] text-[9px] font-bold text-[#a84214]">
                       {p.image ? (
                         <img
                           src={p.image}
@@ -395,8 +398,8 @@ export default function InviteJoinPage() {
                         p.name.charAt(0).toUpperCase()
                       )}
                     </span>
-                    {p.isOwner && <Crown className="size-3 text-amber-300" />}
-                    <span className="truncate max-w-28">{p.name}</span>
+                    {p.isOwner && <Crown className="size-3 text-amber-500" />}
+                    <span className="max-w-28 truncate">{p.name}</span>
                   </span>
                 ))}
                 {Array.from({
@@ -404,7 +407,7 @@ export default function InviteJoinPage() {
                 }).map((_, i) => (
                   <span
                     key={`empty-${i}`}
-                    className="inline-flex items-center rounded-xl border border-dashed border-white/10 px-2 py-1 text-xs text-muted-foreground/60"
+                    className="inline-flex items-center rounded-full border border-dashed border-[#7c4e2e]/18 px-2.5 py-1 text-xs text-muted-foreground/70"
                   >
                     Open seat
                   </span>
@@ -418,12 +421,12 @@ export default function InviteJoinPage() {
         {isRoomFull && (
           <div
             role="alert"
-            className="mt-4 flex items-center gap-2 rounded-2xl bg-amber-400/10 border border-amber-400/20 px-3.5 py-2.5 text-xs text-amber-200"
+            className="mt-4 flex items-start gap-2.5 rounded-2xl border border-amber-300/70 bg-amber-50 px-3.5 py-3 text-xs text-amber-900"
           >
-            <AlertCircle className="size-4 shrink-0" />
+            <AlertCircle className="mt-0.5 size-4 shrink-0" />
             <span>
               This room has reached max capacity. Try again later or ask your
-              friend for a new match.
+              friend to start a new match.
             </span>
           </div>
         )}
@@ -431,40 +434,48 @@ export default function InviteJoinPage() {
         {isGameRunning && (
           <div
             role="alert"
-            className="mt-4 flex items-center gap-2 rounded-2xl bg-amber-400/10 border border-amber-400/20 px-3.5 py-2.5 text-xs text-amber-200"
+            className="mt-4 flex items-start gap-2.5 rounded-2xl border border-amber-300/70 bg-amber-50 px-3.5 py-3 text-xs text-amber-900"
           >
-            <AlertCircle className="size-4 shrink-0" />
+            <AlertCircle className="mt-0.5 size-4 shrink-0" />
             <span>The match is currently running and cannot be joined.</span>
           </div>
         )}
 
         <form onSubmit={handleJoinSubmit} className="mt-6 space-y-4" noValidate>
-          {/* Identity Form */}
+          {/* Identity Section */}
           {session ? (
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-linear-to-br from-neon-violet to-neon-pink font-display text-xs uppercase text-white">
-                    {getInitial(session.user.name)}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs text-muted-foreground">Joining as</p>
-                    <p className="truncate text-sm font-semibold text-foreground">
-                      {session.user.name}
-                    </p>
-                  </div>
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-3.5">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-sm font-bold uppercase text-white">
+                  {session.user.image ? (
+                    <img
+                      src={session.user.image}
+                      alt=""
+                      className="size-full object-cover"
+                    />
+                  ) : (
+                    getInitial(session.user.name)
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    Joining as
+                  </p>
+                  <p className="truncate text-sm font-semibold text-foreground">
+                    {session.user.name}
+                  </p>
                 </div>
-                <button
-                  type="button"
-                  className="text-xs font-medium text-muted-foreground hover:text-foreground underline underline-offset-4"
-                  onClick={() => setAuthOpen(true)}
-                >
-                  Switch account
-                </button>
               </div>
+              <button
+                type="button"
+                className="shrink-0 rounded-full px-3 py-1 text-xs font-semibold text-primary transition-colors hover:bg-[#fde5cf]/60 cursor-pointer"
+                onClick={() => setAuthOpen(true)}
+              >
+                Switch account
+              </button>
             </div>
           ) : (
-            <div className="space-y-3 pixel-corners-sm border-2 border-white/15 bg-white/5 p-4">
+            <div className="space-y-2.5 rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-4">
               <Field label="Your display name" error={nameError}>
                 <Input
                   value={name}
@@ -477,7 +488,7 @@ export default function InviteJoinPage() {
                   autoComplete="nickname"
                   autoFocus
                   aria-invalid={Boolean(nameError)}
-                  className="h-11"
+                  className="bg-white"
                 />
               </Field>
 
@@ -491,11 +502,11 @@ export default function InviteJoinPage() {
           {joinError && (
             <div
               role="alert"
-              className="rounded-2xl bg-destructive/10 border border-destructive/20 px-3.5 py-2.5 text-sm text-destructive"
+              className="rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800"
             >
-              <p>{joinError}</p>
+              <p className="text-xs leading-relaxed">{joinError}</p>
               {conflictRoom && (
-                <div className="mt-3 flex gap-2">
+                <div className="mt-3 flex flex-wrap gap-2">
                   <Button
                     type="button"
                     size="sm"
@@ -503,8 +514,8 @@ export default function InviteJoinPage() {
                     disabled={busy}
                     onClick={() => void handleLeaveAndJoin()}
                   >
-                    <LogOut className="size-3.5" /> Leave current & join this
-                    room
+                    <LogOut className="size-3.5" />
+                    <span>Leave current & join</span>
                   </Button>
                   <Button
                     type="button"
@@ -521,12 +532,12 @@ export default function InviteJoinPage() {
             </div>
           )}
 
-          {/* Submit Action */}
-          <div className="pt-2">
+          {/* Primary Submit Button */}
+          <div className="pt-1">
             <Button
               type="submit"
               size="lg"
-              className="w-full h-12 text-base font-semibold shadow-lg shadow-primary/20 active:scale-[0.99] transition-all"
+              className="w-full"
               disabled={!canJoin}
             >
               {busy ? (
@@ -539,10 +550,10 @@ export default function InviteJoinPage() {
                   <Users className="size-4" />
                   <span>
                     {!session
-                      ? "Join as Guest"
-                      : `Join ${preview.owner.name}'s Room`}
+                      ? "Join as guest"
+                      : `Join ${preview.owner.name}'s room`}
                   </span>
-                  <ArrowRight className="size-4 ml-auto" />
+                  <ArrowRight className="size-4" />
                 </>
               )}
             </Button>
@@ -553,33 +564,29 @@ export default function InviteJoinPage() {
             <div className="space-y-3 pt-1">
               <div className="relative flex items-center justify-center">
                 <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-white/10" />
+                  <div className="w-full border-t border-[#7c4e2e]/10" />
                 </div>
-                <span className="relative bg-card px-3 text-xs uppercase tracking-wider text-muted-foreground">
+                <span className="relative bg-white px-3 text-xs font-medium text-muted-foreground">
                   or sign in first
                 </span>
               </div>
 
-              <div className="grid gap-2">
+              <div className="grid gap-2.5">
                 <button
                   type="button"
-                  className="w-full filter drop-shadow-[0_4px_0_#000000] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#000000] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   disabled={busy}
                   onClick={() => void handleGoogleLogin()}
+                  className="flex h-10.5 w-full items-center justify-center gap-2.5 rounded-full border border-[#7c4e2e]/14 bg-white px-4 text-sm font-semibold text-foreground shadow-[0_2px_6px_-2px_rgba(96,52,24,0.08)] transition-all duration-150 hover:border-[#c9b3a0] hover:bg-[#fcf7f2] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
                 >
-                  <div className="pixel-corners-sm bg-black p-[2px]">
-                    <div className="pixel-corners-sm bg-white hover:bg-[#f3f4f6] text-black font-retro text-xs sm:text-sm font-bold uppercase tracking-wider h-10 px-4 flex items-center justify-center gap-2.5 transition-colors">
-                      <GoogleIcon className="size-4.5 shrink-0" />
-                      <span>Continue with Google</span>
-                    </div>
-                  </div>
+                  <GoogleIcon className="size-4.5 shrink-0" />
+                  <span>Continue with Google</span>
                 </button>
 
                 <p className="text-center text-xs text-muted-foreground">
                   Already have an account?{" "}
                   <button
                     type="button"
-                    className="font-medium text-foreground underline underline-offset-4 hover:text-primary transition-colors"
+                    className="font-semibold text-primary underline-offset-4 hover:underline cursor-pointer"
                     onClick={() => setAuthOpen(true)}
                   >
                     Log in with email

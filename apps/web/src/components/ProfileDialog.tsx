@@ -8,11 +8,12 @@ import {
   LogOut,
   Pencil,
   ShieldCheck,
+  Sparkles,
   Trophy,
   User as UserIcon,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -55,7 +56,7 @@ export function ProfileDialog({
   const [copied, setCopied] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  // Edit Name State
+  // Inline Display Name Editing
   const [isEditing, setIsEditing] = useState(false);
   const [nameInput, setNameInput] = useState("");
   const [savingName, setSavingName] = useState(false);
@@ -94,12 +95,11 @@ export function ProfileDialog({
     setNameError(null);
   }
 
-  async function handleSaveName(e: React.FormEvent) {
+  async function handleSaveName(e: FormEvent) {
     e.preventDefault();
     if (!session?.user) return;
     const trimmed = nameInput.trim();
 
-    // Client-side validation against shared schema
     const validation = displayNameSchema.safeParse(trimmed);
     if (!validation.success) {
       setNameError(
@@ -146,7 +146,6 @@ export function ProfileDialog({
         return;
       }
 
-      // Synchronously refresh session state and game profile
       await Promise.all([
         refetchSession?.().catch(() => {}),
         refreshProfile().catch(() => {}),
@@ -167,7 +166,7 @@ export function ProfileDialog({
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Fallback
+      // Clipboard unavailable
     }
   }
 
@@ -187,35 +186,37 @@ export function ProfileDialog({
       <DialogContent className="max-w-md">
         <DialogCloseButton onClick={() => handleOpenChange(false)} />
 
-        {/* Profile Card Header */}
-        <div className="flex items-center gap-4 pr-6">
+        {/* Profile Header */}
+        <div className="flex items-center gap-4 pr-8">
           <div className="relative shrink-0">
-            <div className="pixel-corners-sm bg-[#facc15] p-[2px] filter drop-shadow-[0_3px_0_#78350f]">
-              {session.user.image ? (
-                <img
-                  src={session.user.image}
-                  alt={currentName}
-                  className="size-16 pixel-corners-sm object-cover bg-black"
-                />
-              ) : (
-                <div className="grid size-16 place-items-center pixel-corners-sm bg-linear-to-br from-amber-400 to-amber-600 font-display text-2xl font-bold text-black">
-                  {getInitial(currentName)}
-                </div>
-              )}
-            </div>
+            {session.user.image ? (
+              <img
+                src={session.user.image}
+                alt={currentName}
+                className="size-16 rounded-full object-cover ring-3 ring-[#fde5cf] shadow-sm"
+              />
+            ) : (
+              <div className="grid size-16 place-items-center rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-2xl font-bold text-white ring-3 ring-[#fde5cf] shadow-sm">
+                {getInitial(currentName)}
+              </div>
+            )}
+
             {isVerified && (
               <span
                 title="Verified Player"
-                className="absolute -bottom-1 -right-1 grid size-5 place-items-center pixel-corners-sm bg-emerald-400 text-black shadow-xs"
+                className="absolute -right-0.5 -bottom-0.5 grid size-6 place-items-center rounded-full bg-[#dcf5e4] text-[#1b6b3a] ring-2 ring-white shadow-xs"
               >
-                <ShieldCheck className="size-3.5 fill-current" />
+                <ShieldCheck className="size-3.5" />
               </span>
             )}
           </div>
 
           <div className="min-w-0 flex-1">
             {isEditing ? (
-              <form onSubmit={handleSaveName} className="space-y-1">
+              <form
+                onSubmit={(e) => void handleSaveName(e)}
+                className="space-y-1.5"
+              >
                 <DialogTitle className="sr-only">Edit Display Name</DialogTitle>
                 <div className="flex items-center gap-1.5">
                   <Input
@@ -232,45 +233,42 @@ export function ProfileDialog({
                     disabled={savingName}
                     autoFocus
                     placeholder="Enter name"
-                    className="h-8 text-sm font-semibold text-foreground placeholder:text-muted-foreground/60"
+                    className="h-9 rounded-xl px-3 text-sm font-semibold"
                   />
                   <Button
                     type="submit"
                     size="sm"
                     disabled={savingName || !nameInput.trim()}
-                    className="h-8 px-3 pixel-corners-sm text-xs font-semibold gap-1 shrink-0 bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm active:scale-95 transition-all"
+                    className="h-9 shrink-0 px-3 text-xs"
                   >
                     {savingName ? (
-                      <>
-                        <Loader2 className="size-3 animate-spin" />
-                        <span>Saving...</span>
-                      </>
+                      <Loader2 className="size-3.5 animate-spin" />
                     ) : (
                       "Save"
                     )}
                   </Button>
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="icon-xs"
+                    variant="secondary"
+                    size="icon-sm"
                     disabled={savingName}
                     onClick={handleCancelEdit}
                     title="Cancel"
                     aria-label="Cancel"
-                    className="size-8 pixel-corners-sm text-muted-foreground hover:bg-white/10 hover:text-foreground shrink-0"
+                    className="size-9 shrink-0"
                   >
                     <X className="size-4" />
                   </Button>
                 </div>
                 {nameError && (
-                  <p className="text-[11px] font-medium text-rose-400 leading-tight">
+                  <p className="text-[11px] font-medium leading-tight text-destructive">
                     {nameError}
                   </p>
                 )}
               </form>
             ) : (
-              <div className="flex items-center gap-2 min-w-0">
-                <DialogTitle className="font-retro text-base sm:text-lg font-bold uppercase tracking-wide text-white truncate">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <DialogTitle className="truncate font-display text-xl font-bold text-foreground">
                   {currentName}
                 </DialogTitle>
                 <button
@@ -278,149 +276,152 @@ export function ProfileDialog({
                   onClick={handleStartEdit}
                   title="Edit display name"
                   aria-label="Edit display name"
-                  className="inline-flex items-center justify-center size-7 pixel-corners-sm text-muted-foreground hover:text-[#facc15] hover:bg-white/10 active:scale-95 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15] shrink-0"
+                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-primary active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
                   <Pencil className="size-3.5" />
                 </button>
               </div>
             )}
-            <DialogDescription className="mt-0.5 text-xs">
+
+            <DialogDescription className="mt-1">
               {isGuest ? (
-                <span className="inline-flex items-center gap-1 text-amber-300 font-semibold uppercase tracking-wider">
-                  Guest Session
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fde5cf] px-2.5 py-0.5 text-[11px] font-semibold text-[#9a3f12]">
+                  <span className="size-1.5 rounded-full bg-[#ec561a]" />
+                  Guest session
                 </span>
               ) : isVerified ? (
-                <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold uppercase tracking-wider">
-                  Verified Account
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#dcf5e4] px-2.5 py-0.5 text-[11px] font-semibold text-[#1b6b3a]">
+                  <span className="size-1.5 rounded-full bg-[#22c55e]" />
+                  Verified account
                 </span>
               ) : (
-                <span className="text-muted-foreground">Unverified Player</span>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f4eae1] px-2.5 py-0.5 text-[11px] font-semibold text-[#6b5d54]">
+                  Unverified player
+                </span>
               )}
             </DialogDescription>
           </div>
         </div>
 
-        {/* User ID Box (Numeric ID for Friends) */}
-        <div className="mt-5 pixel-corners-sm bg-white/20 p-[2px] filter drop-shadow-[0_2px_0_#000000]">
-          <div className="pixel-corners-sm bg-[#12131a] p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-retro font-bold uppercase tracking-wider text-muted-foreground">
-                  Player User ID
-                </p>
-                <p className="mt-1 font-mono text-2xl font-bold tracking-[0.2em] text-[#facc15]">
-                  {numericId ?? "------"}
-                </p>
-              </div>
-              {numericId && (
-                <button
-                  type="button"
-                  onClick={handleCopyId}
-                  className="filter drop-shadow-[0_3px_0_#78350f] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#78350f] transition-all cursor-pointer"
-                >
-                  <div className="pixel-corners-sm bg-[#facc15] hover:bg-[#fbbf24] p-[1.5px]">
-                    <div className="pixel-corners-sm bg-[#12131a] hover:bg-[#1a1b24] text-[#facc15] font-retro text-[10px] font-bold uppercase tracking-wider h-8 px-3 flex items-center gap-1.5 transition-colors">
-                      {copied ? (
-                        <Check className="size-3.5 text-emerald-400" />
-                      ) : (
-                        <Copy className="size-3.5" />
-                      )}
-                      <span>{copied ? "Copied!" : "Copy ID"}</span>
-                    </div>
-                  </div>
-                </button>
-              )}
+        {/* Numeric User ID Callout Strip */}
+        <div className="cozy-apricot-strip mt-5 rounded-3xl p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold text-[#8c4c22]">
+                Player User ID
+              </p>
+              <p className="mt-0.5 font-mono text-2xl font-bold tracking-[0.18em] text-[#2c190d]">
+                {numericId ?? "------"}
+              </p>
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">
-              Share this numeric ID with your friends so they can invite you
-              directly from any game room.
-            </p>
+
+            {numericId && (
+              <button
+                type="button"
+                onClick={() => void handleCopyId()}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/90 px-3.5 text-xs font-semibold text-foreground shadow-xs ring-1 ring-[#7c4e2e]/10 transition-all hover:bg-white active:scale-95 cursor-pointer"
+              >
+                {copied ? (
+                  <>
+                    <Check className="size-3.5 text-[#1b6b3a]" />
+                    <span className="text-[#1b6b3a]">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="size-3.5 text-primary" />
+                    <span>Copy ID</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
+          <p className="mt-2 text-xs leading-relaxed text-[#7c4928]">
+            Share this ID with friends so they can invite you directly from any
+            room.
+          </p>
         </div>
 
         {/* Player Stats Grid */}
         <div className="mt-4 grid grid-cols-3 gap-2.5">
-          <div className="pixel-corners-sm bg-white/20 hover:bg-[#facc15]/60 p-[2px] transition-colors filter drop-shadow-[0_2px_0_#000000]">
-            <div className="pixel-corners-sm bg-[#12131a] p-3 text-center h-full">
-              <Coins className="mx-auto size-4 text-coin mb-1" />
-              <p className="text-lg font-bold tabular-nums text-foreground">
-                {me?.profile.rings ?? 0}
-              </p>
-              <p className="text-[10px] uppercase font-semibold text-muted-foreground">
-                Rings
-              </p>
+          <div className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-3 text-center">
+            <div className="mx-auto mb-1.5 grid size-8 place-items-center rounded-xl bg-[#fde5cf] text-[#c25914]">
+              <Coins className="size-4" />
             </div>
+            <p className="font-display text-lg font-bold tabular-nums text-foreground">
+              {me?.profile.rings ?? 0}
+            </p>
+            <p className="text-[11px] font-medium text-muted-foreground">
+              Rings
+            </p>
           </div>
 
-          <div className="pixel-corners-sm bg-white/20 hover:bg-[#facc15]/60 p-[2px] transition-colors filter drop-shadow-[0_2px_0_#000000]">
-            <div className="pixel-corners-sm bg-[#12131a] p-3 text-center h-full">
-              <Trophy className="mx-auto size-4 text-neon-pink mb-1" />
-              <p className="text-lg font-bold tabular-nums text-foreground">
-                {gamesWon}
-              </p>
-              <p className="text-[10px] uppercase font-semibold text-muted-foreground">
-                Victories
-              </p>
+          <div className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-3 text-center">
+            <div className="mx-auto mb-1.5 grid size-8 place-items-center rounded-xl bg-[#dcf5e4] text-[#1b6b3a]">
+              <Trophy className="size-4" />
             </div>
+            <p className="font-display text-lg font-bold tabular-nums text-foreground">
+              {gamesWon}
+            </p>
+            <p className="text-[11px] font-medium text-muted-foreground">
+              Victories
+            </p>
           </div>
 
-          <div className="pixel-corners-sm bg-white/20 hover:bg-[#facc15]/60 p-[2px] transition-colors filter drop-shadow-[0_2px_0_#000000]">
-            <div className="pixel-corners-sm bg-[#12131a] p-3 text-center h-full">
-              <Crown className="mx-auto size-4 text-neon-cyan mb-1" />
-              <p className="text-lg font-bold tabular-nums text-foreground">
-                {winRate}%
-              </p>
-              <p className="text-[10px] uppercase font-semibold text-muted-foreground">
-                Win Rate
-              </p>
+          <div className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-3 text-center">
+            <div className="mx-auto mb-1.5 grid size-8 place-items-center rounded-xl bg-[#f4eae1] text-[#8c4c22]">
+              <Crown className="size-4" />
             </div>
+            <p className="font-display text-lg font-bold tabular-nums text-foreground">
+              {winRate}%
+            </p>
+            <p className="text-[11px] font-medium text-muted-foreground">
+              Win Rate
+            </p>
           </div>
         </div>
 
-        {/* Guest Warning / Upgrade Button */}
+        {/* Guest Upgrade Prompt */}
         {isGuest && (
-          <div className="mt-4 pixel-corners-sm bg-amber-400/40 p-[2px] filter drop-shadow-[0_3px_0_#78350f]">
-            <div className="pixel-corners-sm bg-[#161208] p-3.5 text-xs text-amber-200">
-              <p className="font-retro font-bold text-amber-300 uppercase tracking-wide">
-                Guest sessions are temporary
-              </p>
-              <p className="mt-1 text-muted-foreground">
-                Guest profiles inactive for 5 days are automatically removed.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  handleOpenChange(false);
-                  onOpenAuth?.("signup");
-                }}
-                className="mt-3 w-full filter drop-shadow-[0_4px_0_#78350f] hover:drop-shadow-[0_5px_0_#78350f] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#78350f] transition-all cursor-pointer"
-              >
-                <div className="pixel-corners-sm bg-black p-[2px]">
-                  <div className="pixel-corners-sm bg-[#facc15] hover:bg-[#fbbf24] text-black font-retro text-xs font-bold uppercase tracking-wider h-10 px-4 flex items-center justify-center gap-2">
-                    <UserIcon className="size-4" />
-                    <span>Create account to keep stats</span>
-                  </div>
-                </div>
-              </button>
+          <div className="mt-4 rounded-3xl border border-[#e8b88e]/60 bg-[#fff5eb] p-4">
+            <div className="flex items-start gap-2.5">
+              <Sparkles className="mt-0.5 size-4 shrink-0 text-primary" />
+              <div>
+                <p className="font-display text-sm font-semibold text-foreground">
+                  Guest sessions are temporary
+                </p>
+                <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                  Guest profiles inactive for 5 days are automatically cleared.
+                  Save your progress anytime.
+                </p>
+              </div>
             </div>
+            <Button
+              type="button"
+              size="default"
+              className="mt-3.5 w-full"
+              onClick={() => {
+                handleOpenChange(false);
+                onOpenAuth?.("signup");
+              }}
+            >
+              <UserIcon className="size-4" />
+              <span>Create account to keep stats</span>
+            </Button>
           </div>
         )}
 
         {/* Footer Actions */}
-        <div className="mt-6 flex justify-end border-t border-white/10 pt-4">
-          <button
+        <div className="mt-6 flex justify-end border-t border-[#7c4e2e]/10 pt-4">
+          <Button
             type="button"
+            variant="destructive"
+            size="sm"
             disabled={loggingOut}
-            onClick={handleSignOut}
-            className="filter drop-shadow-[0_3px_0_#881337] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#881337] transition-all cursor-pointer disabled:opacity-50"
+            onClick={() => void handleSignOut()}
           >
-            <div className="pixel-corners-sm bg-rose-500 p-[1.5px]">
-              <div className="pixel-corners-sm bg-[#12131a] hover:bg-rose-950/40 text-rose-300 hover:text-white font-retro text-xs font-bold uppercase tracking-wider h-8 px-3.5 flex items-center gap-1.5 transition-colors">
-                <LogOut className="size-3.5" />
-                <span>{loggingOut ? "Signing out..." : "Sign Out"}</span>
-              </div>
-            </div>
-          </button>
+            <LogOut className="size-3.5" />
+            <span>{loggingOut ? "Signing out..." : "Sign out"}</span>
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

@@ -5,7 +5,14 @@ import {
   type RoomSnapshot,
 } from "@kridora/shared";
 import { ArrowRight, Loader2, LogOut, Users } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import { useNavigate } from "react-router";
 import { AuthDialog, GoogleIcon } from "@/components/AuthDialog";
 import { Button } from "@/components/ui/button";
@@ -24,8 +31,8 @@ import {
   RequestError,
   waitForSocketConnected,
 } from "@/lib/socket";
-import { useRealtime } from "@/providers/realtime-context";
 import { cn } from "@/lib/utils";
+import { useRealtime } from "@/providers/realtime-context";
 
 interface JoinRoomDialogProps {
   open: boolean;
@@ -62,13 +69,28 @@ function OtpCodeInput({
   const chars = Array.from({ length: 4 }, (_, i) => value[i] || "");
 
   useEffect(() => {
-    // Automatically focus the first input so user can type immediately on open
     const timer = setTimeout(() => {
       inputsRef.current[0]?.focus();
       inputsRef.current[0]?.select();
     }, 60);
     return () => clearTimeout(timer);
   }, []);
+
+  function handlePasteString(pasted: string, startIndex = 0) {
+    const clean = pasted.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!clean) return;
+
+    const next = [...chars];
+    let nextFocus = startIndex;
+    for (let i = 0; i < clean.length && startIndex + i < 4; i++) {
+      next[startIndex + i] = clean[i]!;
+      nextFocus = startIndex + i;
+    }
+    onChange(next.join(""));
+    const targetFocus = Math.min(3, nextFocus + 1);
+    inputsRef.current[targetFocus]?.focus();
+    inputsRef.current[targetFocus]?.select();
+  }
 
   function handleCharChange(index: number, rawInput: string) {
     const clean = rawInput.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -95,10 +117,7 @@ function OtpCodeInput({
     }
   }
 
-  function handleKeyDown(
-    index: number,
-    e: React.KeyboardEvent<HTMLInputElement>,
-  ) {
+  function handleKeyDown(index: number, e: KeyboardEvent<HTMLInputElement>) {
     if (e.key === "Backspace") {
       if (!chars[index] && index > 0) {
         e.preventDefault();
@@ -118,33 +137,14 @@ function OtpCodeInput({
     }
   }
 
-  function handlePasteString(pasted: string, startIndex: number = 0) {
-    const clean = pasted.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (!clean) return;
-
-    const next = [...chars];
-    let nextFocus = startIndex;
-    for (let i = 0; i < clean.length && startIndex + i < 4; i++) {
-      next[startIndex + i] = clean[i]!;
-      nextFocus = startIndex + i;
-    }
-    onChange(next.join(""));
-    const targetFocus = Math.min(3, nextFocus + 1);
-    inputsRef.current[targetFocus]?.focus();
-    inputsRef.current[targetFocus]?.select();
-  }
-
-  function handlePaste(
-    e: React.ClipboardEvent<HTMLInputElement>,
-    index: number,
-  ) {
+  function handlePaste(e: ClipboardEvent<HTMLInputElement>, index: number) {
     e.preventDefault();
     const text = e.clipboardData.getData("text");
     handlePasteString(text, index);
   }
 
   return (
-    <div className="flex items-center justify-between gap-2.5 sm:gap-3.5 w-full">
+    <div className="grid w-full grid-cols-4 gap-2.5 sm:gap-3">
       {Array.from({ length: 4 }).map((_, i) => {
         const isFocused = focusedIndex === i;
         const isFilled = Boolean(chars[i]);
@@ -153,55 +153,40 @@ function OtpCodeInput({
           <div
             key={i}
             className={cn(
-              "relative flex-1 filter transition-all",
+              "relative flex h-15 items-center justify-center rounded-2xl border-2 transition-all duration-150 sm:h-17",
               hasError
-                ? "drop-shadow-[0_4px_0_#881337]"
+                ? "border-destructive bg-rose-50/50 ring-4 ring-destructive/12"
                 : isFocused
-                  ? "drop-shadow-[0_4px_0_#78350f]"
+                  ? "border-primary bg-white ring-4 ring-primary/14 shadow-[0_6px_16px_-6px_rgba(236,86,26,0.28)]"
                   : isFilled
-                    ? "drop-shadow-[0_3px_0_#78350f]"
-                    : "drop-shadow-[0_2px_0_#000000]",
+                    ? "border-primary/45 bg-white shadow-xs"
+                    : "border-[#7c4e2e]/14 bg-[#fcf7f2] hover:border-[#c9b3a0]",
             )}
           >
-            <div
-              className={cn(
-                "pixel-corners-sm p-[2.5px] transition-colors",
-                hasError
-                  ? "bg-destructive"
-                  : isFocused
-                    ? "bg-[#facc15]"
-                    : isFilled
-                      ? "bg-[#facc15]/70 hover:bg-[#facc15]"
-                      : "bg-white/20 hover:bg-[#facc15]/40",
-              )}
-            >
-              <div className="pixel-corners-sm bg-[#12131a] flex items-center justify-center h-14 sm:h-16 w-full">
-                <input
-                  ref={(el) => {
-                    inputsRef.current[i] = el;
-                  }}
-                  type="text"
-                  inputMode="text"
-                  autoFocus={i === 0}
-                  autoCapitalize="characters"
-                  autoComplete="off"
-                  spellCheck={false}
-                  maxLength={4}
-                  value={chars[i]}
-                  onChange={(e) => handleCharChange(i, e.target.value)}
-                  onKeyDown={(e) => handleKeyDown(i, e)}
-                  onPaste={(e) => handlePaste(e, i)}
-                  onFocus={(e) => {
-                    setFocusedIndex(i);
-                    e.target.select();
-                  }}
-                  onBlur={() => setFocusedIndex(null)}
-                  disabled={disabled}
-                  placeholder={isFocused ? "" : OTP_PLACEHOLDERS[i]}
-                  className="size-full bg-transparent text-center font-mono text-2xl sm:text-3xl font-bold uppercase text-[#facc15] placeholder:text-gray-600 outline-none caret-[#facc15]"
-                />
-              </div>
-            </div>
+            <input
+              ref={(el) => {
+                inputsRef.current[i] = el;
+              }}
+              type="text"
+              inputMode="text"
+              autoFocus={i === 0}
+              autoCapitalize="characters"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={4}
+              value={chars[i]}
+              onChange={(e) => handleCharChange(i, e.target.value)}
+              onKeyDown={(e) => handleKeyDown(i, e)}
+              onPaste={(e) => handlePaste(e, i)}
+              onFocus={(e) => {
+                setFocusedIndex(i);
+                e.target.select();
+              }}
+              onBlur={() => setFocusedIndex(null)}
+              disabled={disabled}
+              placeholder={isFocused ? "" : OTP_PLACEHOLDERS[i]}
+              className="size-full bg-transparent text-center font-display text-2xl font-bold uppercase text-foreground placeholder:text-[#c7b8ac] outline-none caret-primary sm:text-3xl"
+            />
           </div>
         );
       })}
@@ -387,19 +372,17 @@ export function JoinRoomDialog({
           <DialogCloseButton onClick={() => handleOpenChange(false)} />
 
           {/* Dialog Header */}
-          <div className="flex items-center gap-3 pr-6">
-            <div className="pixel-corners-sm bg-[#facc15] p-[2px] shrink-0 filter drop-shadow-[0_2px_0_#78350f]">
-              <div className="grid size-10 place-items-center pixel-corners-sm bg-[#12131a] text-[#facc15]">
-                <Users className="size-5" />
-              </div>
+          <div className="flex items-center gap-3.5 pr-8">
+            <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#fde5cf] text-primary">
+              <Users className="size-5" />
             </div>
             <div>
-              <DialogTitle className="font-retro text-base sm:text-lg font-bold uppercase tracking-wide text-white">
-                Join a Room
+              <DialogTitle className="font-display text-xl font-bold text-foreground">
+                Join a room
               </DialogTitle>
               <DialogDescription className="mt-0.5 text-xs text-muted-foreground">
                 Enter the {ROOM_CODE_LENGTH}-character room code your friend
-                gave you.
+                shared.
               </DialogDescription>
             </div>
           </div>
@@ -421,163 +404,147 @@ export function JoinRoomDialog({
               />
             </Field>
 
-            {/* Identity: When Signed in vs Not Signed in */}
+            {/* Identity: Signed in vs Guest */}
             {session ? (
-              <div className="pixel-corners-sm bg-white/20 p-[2px] filter drop-shadow-[0_2px_0_#000000]">
-                <div className="pixel-corners-sm bg-[#12131a] p-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <div className="pixel-corners-sm bg-[#facc15] p-[1.5px] shrink-0">
-                        <span className="grid size-8 place-items-center pixel-corners-sm bg-linear-to-br from-amber-400 to-amber-600 font-display text-xs uppercase text-black font-bold overflow-hidden">
-                          {session.user.image ? (
-                            <img
-                              src={session.user.image}
-                              alt=""
-                              className="size-full object-cover"
-                            />
-                          ) : (
-                            getInitial(session.user.name)
-                          )}
-                        </span>
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-retro font-bold uppercase tracking-wider text-muted-foreground">
-                          Playing as
-                        </p>
-                        <p className="truncate text-sm font-semibold text-white">
-                          {session.user.name}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="text-xs font-retro font-bold text-[#facc15] hover:text-white uppercase transition-colors"
-                      onClick={() => setAuthOpen(true)}
-                    >
-                      Switch
-                    </button>
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-3.5">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-sm font-bold uppercase text-white shadow-xs">
+                    {session.user.image ? (
+                      <img
+                        src={session.user.image}
+                        alt=""
+                        className="size-full object-cover"
+                      />
+                    ) : (
+                      getInitial(session.user.name)
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-medium text-muted-foreground">
+                      Playing as
+                    </p>
+                    <p className="truncate text-sm font-semibold text-foreground">
+                      {session.user.name}
+                    </p>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  className="shrink-0 rounded-full px-3 py-1 text-xs font-semibold text-primary transition-colors hover:bg-[#fde5cf]/60 cursor-pointer"
+                  onClick={() => setAuthOpen(true)}
+                >
+                  Switch
+                </button>
               </div>
             ) : (
-              <div className="pixel-corners-sm bg-white/20 p-[2px] filter drop-shadow-[0_2px_0_#000000]">
-                <div className="space-y-3 pixel-corners-sm bg-[#12131a] p-4">
-                  <Field label="Your display name" error={nameError}>
-                    <Input
-                      value={name}
-                      onChange={(e) => {
-                        setName(e.target.value);
-                        setNameError(undefined);
-                      }}
-                      placeholder="What should players call you?"
-                      maxLength={20}
-                      autoComplete="nickname"
-                      aria-invalid={Boolean(nameError)}
-                      className="h-11"
-                    />
-                  </Field>
+              <div className="space-y-2.5 rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-4">
+                <Field label="Your display name" error={nameError}>
+                  <Input
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      setNameError(undefined);
+                    }}
+                    placeholder="What should players call you?"
+                    maxLength={20}
+                    autoComplete="nickname"
+                    aria-invalid={Boolean(nameError)}
+                    className="bg-white"
+                  />
+                </Field>
 
-                  <p className="text-xs text-muted-foreground">
-                    Joining as a guest lets you play immediately without
-                    passwords.
-                  </p>
-                </div>
+                <p className="text-xs text-muted-foreground">
+                  Joining as a guest lets you play right away without passwords.
+                </p>
               </div>
             )}
 
             {/* Conflict Error Banner */}
             {error && conflictRoom && (
-              <div className="pixel-corners-sm bg-destructive p-[2px] filter drop-shadow-[0_2px_0_#881337]">
-                <div className="pixel-corners-sm bg-[#1a0a0d] p-3.5 text-sm text-destructive">
-                  <p>{error}</p>
-                  <div className="mt-3 flex gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="destructive"
-                      disabled={busy}
-                      onClick={() => void handleLeaveAndJoin()}
-                      className="pixel-corners-sm"
-                    >
-                      <LogOut className="size-3.5" /> Leave current & join
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="pixel-corners-sm"
-                      onClick={() => {
-                        onOpenChange(false);
-                        void navigate(
-                          `/${conflictRoom.gameSlug || defaultGameSlug || "game"}/room`,
-                        );
-                      }}
-                    >
-                      Go to room
-                    </Button>
-                  </div>
+              <div
+                role="alert"
+                className="rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800"
+              >
+                <p className="text-xs leading-relaxed">{error}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    disabled={busy}
+                    onClick={() => void handleLeaveAndJoin()}
+                  >
+                    <LogOut className="size-3.5" />
+                    <span>Leave current & join</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      onOpenChange(false);
+                      void navigate(
+                        `/${conflictRoom.gameSlug || defaultGameSlug || "game"}/room`,
+                      );
+                    }}
+                  >
+                    Go to room
+                  </Button>
                 </div>
               </div>
             )}
 
             {/* Submit Action */}
-            <div className="pt-2">
-              <button
+            <div className="pt-1">
+              <Button
                 type="submit"
+                size="lg"
                 disabled={!canJoin}
-                className="w-full filter drop-shadow-[0_4px_0_#78350f] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#78350f] transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                className="w-full"
               >
-                <div className="pixel-corners-sm bg-black p-[2px]">
-                  <div className="pixel-corners-sm bg-[#facc15] hover:bg-[#fbbf24] text-black font-retro text-xs sm:text-sm font-bold uppercase tracking-wider h-11 flex items-center justify-center gap-2">
-                    {busy ? (
-                      <>
-                        <Loader2 className="size-4 animate-spin text-black" />
-                        <span>Joining room...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Users className="size-4" />
-                        <span>{!session ? "Join as Guest" : "Join room"}</span>
-                        <ArrowRight className="size-4 ml-1" />
-                      </>
-                    )}
-                  </div>
-                </div>
-              </button>
+                {busy ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    <span>Joining room...</span>
+                  </>
+                ) : (
+                  <>
+                    <Users className="size-4" />
+                    <span>{!session ? "Join as guest" : "Join room"}</span>
+                    <ArrowRight className="size-4" />
+                  </>
+                )}
+              </Button>
             </div>
 
-            {/* Alternates when not signed in */}
+            {/* Account Alternates when not signed in */}
             {!session && (
               <div className="space-y-3 pt-1">
                 <div className="relative flex items-center justify-center">
                   <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-white/10" />
+                    <div className="w-full border-t border-[#7c4e2e]/10" />
                   </div>
-                  <span className="relative bg-card px-3 text-xs uppercase tracking-wider text-muted-foreground">
+                  <span className="relative bg-white px-3 text-xs font-medium text-muted-foreground">
                     or with an account
                   </span>
                 </div>
 
-                <div className="grid gap-2">
+                <div className="grid gap-2.5">
                   <button
                     type="button"
-                    className="w-full filter drop-shadow-[0_4px_0_#000000] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#000000] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     disabled={busy}
                     onClick={() => void handleGoogleLogin()}
+                    className="flex h-10.5 w-full items-center justify-center gap-2.5 rounded-full border border-[#7c4e2e]/14 bg-white px-4 text-sm font-semibold text-foreground shadow-[0_2px_6px_-2px_rgba(96,52,24,0.08)] transition-all duration-150 hover:border-[#c9b3a0] hover:bg-[#fcf7f2] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
                   >
-                    <div className="pixel-corners-sm bg-black p-[2px]">
-                      <div className="pixel-corners-sm bg-white hover:bg-[#f3f4f6] text-black font-retro text-xs sm:text-sm font-bold uppercase tracking-wider h-10 px-4 flex items-center justify-center gap-2.5 transition-colors">
-                        <GoogleIcon className="size-4.5 shrink-0" />
-                        <span>Continue with Google</span>
-                      </div>
-                    </div>
+                    <GoogleIcon className="size-4.5 shrink-0" />
+                    <span>Continue with Google</span>
                   </button>
 
                   <p className="text-center text-xs text-muted-foreground">
                     Already have an account?{" "}
                     <button
                       type="button"
-                      className="font-medium text-foreground underline underline-offset-4 hover:text-primary transition-colors"
+                      className="font-semibold text-primary underline-offset-4 hover:underline cursor-pointer"
                       onClick={() => setAuthOpen(true)}
                     >
                       Log in to account

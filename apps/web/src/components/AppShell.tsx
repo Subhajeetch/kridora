@@ -1,4 +1,4 @@
-import { ArrowRight, Gamepad2, Search, X } from "lucide-react";
+import { ArrowRight, Gamepad2, Search, WifiOff, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -10,13 +10,17 @@ import {
 import { Link, useLocation, useNavigate } from "react-router";
 import { AuthDialog } from "@/components/AuthDialog";
 import { Background } from "@/components/Background";
+import { JoinRoomDialog } from "@/components/JoinRoomDialog";
+import { LiquidGlassDock } from "@/components/LiquidGlassDock";
 import { Logo } from "@/components/Logo";
 import { MusicController } from "@/components/MusicController";
 import { PageTransition } from "@/components/PageTransition";
 import { PlayerHud } from "@/components/PlayerHud";
 import { ProfileDialog } from "@/components/ProfileDialog";
 import { RingsBadge } from "@/components/RingsBadge";
+import { SettingsDialog } from "@/components/SettingsDialog";
 import { SplashScreen } from "@/components/SplashScreen";
+import { Button } from "@/components/ui/button";
 import { useProfile } from "@/hooks/useProfile";
 import { authClient } from "@/lib/auth-client";
 import { playNotificationSound } from "@/lib/audio-settings";
@@ -46,7 +50,7 @@ const authStore = {
   },
 };
 
-/** Layout shared by every page: background, top bar (HUD, Rings, music, settings), toast area. */
+/** Layout shared by every page: cozy background, top bar, Liquid Glass dock, dialogs & toasts. */
 export function AppShell() {
   const navigate = useNavigate();
   const { data: rawSession, isPending } = authClient.useSession();
@@ -69,15 +73,20 @@ export function AppShell() {
     rawSession.user
       ? rawSession
       : null;
+
   const { me } = useProfile();
-  const { notice, dismissNotice, connection } = useRealtime();
+  const { activeRoom, notice, dismissNotice, connection } = useRealtime();
   const { inGameMode } = useGameLayout();
+
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"guest" | "login" | "signup">(
     "guest",
   );
   const [profileOpen, setProfileOpen] = useState(false);
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+
   const location = useLocation();
   const currentLocationKey = location.pathname + location.search;
   const [mobileSearchOpenKey, setMobileSearchOpenKey] = useState<string | null>(
@@ -176,9 +185,9 @@ export function AppShell() {
   return (
     <div
       className={cn(
-        "relative flex flex-col w-full min-w-full",
+        "relative flex w-full min-w-full flex-col",
         inGameMode
-          ? "h-dvh max-h-dvh overflow-hidden w-screen max-w-full"
+          ? "h-dvh max-h-dvh w-screen max-w-full overflow-hidden"
           : "min-h-dvh",
       )}
     >
@@ -186,20 +195,20 @@ export function AppShell() {
       <MusicController />
 
       {!inGameMode && (
-        <header className="relative z-20 mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-4 sm:py-6">
-          {/* Logo on Left */}
+        <header className="relative z-20 mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 pt-4 pb-2 sm:py-5">
+          {/* Brand Wordmark */}
           <Link
             to="/"
             aria-label="Kridora home"
-            className="outline-none focus-visible:ring-2 focus-visible:ring-[#facc15] shrink-0"
+            className="shrink-0 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             <Logo />
           </Link>
 
-          {/* Search + Sign In grouped together on Right */}
-          <div className="flex items-center gap-2.5 sm:gap-3.5">
+          {/* Search & Account HUD */}
+          <div className="flex items-center gap-2 sm:gap-3">
             <div ref={searchContainerRef} className="sm:relative">
-              {/* Mobile Search Button (phone only) */}
+              {/* Mobile Search Toggle */}
               <button
                 type="button"
                 onClick={() => setIsMobileSearchOpen((prev) => !prev)}
@@ -207,100 +216,84 @@ export function AppShell() {
                   isMobileSearchOpen ? "Close search" : "Search games"
                 }
                 aria-expanded={isMobileSearchOpen}
-                className="sm:hidden filter drop-shadow-[0_3px_0_#78350f] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#78350f] transition-all cursor-pointer shrink-0"
+                className={cn(
+                  "liquid-glass-chip inline-flex size-9.5 shrink-0 items-center justify-center rounded-full transition-all duration-150 active:scale-95 cursor-pointer sm:hidden",
+                  isMobileSearchOpen
+                    ? "bg-primary text-white border-primary/40"
+                    : "text-[#5e5149] hover:text-foreground",
+                )}
               >
-                <div className="pixel-corners-sm bg-[#facc15] p-[2px] transition-colors hover:bg-[#fde047]">
-                  <div
-                    className={cn(
-                      "pixel-corners-sm h-8 w-8 flex items-center justify-center transition-colors",
-                      isMobileSearchOpen
-                        ? "bg-[#facc15] text-black"
-                        : "bg-[#12131a] hover:bg-[#1a1b26] text-[#facc15]",
-                    )}
-                  >
-                    <Search className="size-3.5" />
-                  </div>
-                </div>
+                {isMobileSearchOpen ? (
+                  <X className="size-4" />
+                ) : (
+                  <Search className="size-4" />
+                )}
               </button>
 
-              {/* Desktop inline search bar */}
+              {/* Desktop Inline Search Pill */}
               <form
                 onSubmit={handleSearchSubmit}
-                className="hidden sm:block relative filter drop-shadow-[0_3px_0_#78350f] transition-all"
+                className="liquid-glass-chip hidden h-10 w-56 items-center rounded-full px-3.5 transition-all focus-within:ring-3 focus-within:ring-primary/20 sm:flex md:w-64"
               >
-                <div className="pixel-corners-sm bg-[#facc15] p-[2px] transition-colors hover:bg-[#fde047]">
-                  <div className="pixel-corners-sm bg-[#12131a] flex items-center h-8 sm:h-9 w-56 md:w-64 px-2.5 sm:px-3">
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search Games..."
-                      className="w-full bg-transparent font-retro text-[10px] sm:text-xs text-white placeholder:text-gray-400 outline-none"
-                    />
-                    <button
-                      type="submit"
-                      aria-label="Search games"
-                      className="text-gray-400 hover:text-[#facc15] transition-colors cursor-pointer shrink-0 ml-1"
-                    >
-                      <Search className="size-3.5" />
-                    </button>
-                  </div>
-                </div>
+                <Search className="mr-2 size-4 shrink-0 text-muted-foreground" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search games..."
+                  className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground/80 outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => setSearchQuery("")}
+                    className="ml-1 rounded-full p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
               </form>
 
-              {/* Mobile Search Popup */}
+              {/* Mobile Floating Search Sheet */}
               {isMobileSearchOpen && (
-                <div className="sm:hidden absolute top-full left-4 right-4 mt-2.5 z-50 filter drop-shadow-[0_6px_0_#78350f] animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 duration-150">
-                  <div className="pixel-corners-sm bg-black p-[2px]">
-                    <div className="pixel-corners-sm bg-[#12131a] p-2">
-                      <form
-                        onSubmit={handleSearchSubmit}
-                        className="flex items-center gap-2"
-                      >
-                        <div className="pixel-corners-sm bg-[#facc15] p-[2px] flex-1">
-                          <div className="pixel-corners-sm bg-[#0e0f16] flex items-center h-9 px-2.5">
-                            <Search className="size-3.5 text-gray-400 shrink-0 mr-1.5" />
-                            <input
-                              ref={mobileInputRef}
-                              type="text"
-                              value={searchQuery}
-                              onChange={(e) => setSearchQuery(e.target.value)}
-                              placeholder="Search Games..."
-                              className="w-full bg-transparent font-retro text-xs text-white placeholder:text-gray-400 outline-none"
-                            />
-                            {searchQuery && (
-                              <button
-                                type="button"
-                                aria-label="Clear search"
-                                onClick={() => setSearchQuery("")}
-                                className="text-gray-400 hover:text-white p-0.5 shrink-0 ml-1 cursor-pointer"
-                              >
-                                <X className="size-3" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
+                <div className="cozy-card absolute top-full right-4 left-4 z-50 mt-2.5 rounded-3xl p-2.5 animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 duration-150 sm:hidden">
+                  <form
+                    onSubmit={handleSearchSubmit}
+                    className="flex items-center gap-2"
+                  >
+                    <div className="flex h-10 flex-1 items-center rounded-2xl border border-[#7c4e2e]/14 bg-[#fcf7f2] px-3 focus-within:border-primary focus-within:bg-white">
+                      <Search className="mr-2 size-4 shrink-0 text-muted-foreground" />
+                      <input
+                        ref={mobileInputRef}
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search games..."
+                        className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground/80 outline-none"
+                      />
+                      {searchQuery && (
                         <button
-                          type="submit"
-                          className="filter drop-shadow-[0_3px_0_#78350f] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#78350f] transition-all cursor-pointer shrink-0"
+                          type="button"
+                          aria-label="Clear search"
+                          onClick={() => setSearchQuery("")}
+                          className="ml-1 shrink-0 p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
                         >
-                          <div className="pixel-corners-sm bg-black p-[1.5px]">
-                            <div className="pixel-corners-sm bg-[#facc15] hover:bg-[#fbbf24] text-black font-retro text-[10px] font-bold uppercase tracking-wider h-9 px-3 flex items-center gap-1.5">
-                              <Search className="size-3.5" />
-                              <span>Search</span>
-                            </div>
-                          </div>
+                          <X className="size-3.5" />
                         </button>
-                      </form>
+                      )}
                     </div>
-                  </div>
+
+                    <Button type="submit" size="sm" className="h-10 px-4">
+                      Go
+                    </Button>
+                  </form>
                 </div>
               )}
             </div>
 
             {session?.user ? (
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex shrink-0 items-center gap-2">
                 <PlayerHud
                   name={session.user.name}
                   image={session.user.image}
@@ -311,127 +304,136 @@ export function AppShell() {
                   )}
                   isVerified={Boolean(
                     !(session.user.isAnonymous ?? me?.user.isAnonymous) &&
-                    (me?.user.emailVerified ?? session.user.emailVerified),
+                      (me?.user.emailVerified ?? session.user.emailVerified),
                   )}
                   onClick={() => setProfileOpen(true)}
                 />
                 <RingsBadge rings={me?.profile.rings} />
               </div>
             ) : (
-              <button
+              <Button
                 type="button"
+                size="sm"
+                className="h-9.5 px-4 text-xs sm:h-10 sm:px-5 sm:text-sm"
                 onClick={() => {
                   setAuthMode("login");
                   setAuthOpen(true);
                 }}
-                className="filter drop-shadow-[0_4px_0_#78350f] hover:drop-shadow-[0_5px_0_#78350f] active:translate-y-1 active:drop-shadow-[0_1px_0_#78350f] transition-all cursor-pointer shrink-0 inline-flex"
               >
-                <div className="pixel-corners-sm bg-black p-[2px]">
-                  <div className="pixel-corners-sm bg-[#facc15] hover:bg-[#fbbf24] text-black font-retro text-[11px] sm:text-xs font-bold uppercase tracking-wider px-3.5 sm:px-4 py-1.5 sm:py-2">
-                    SIGN IN
-                  </div>
-                </div>
-              </button>
+                Sign in
+              </Button>
             )}
           </div>
         </header>
       )}
 
-      {session && connection === "disconnected" && (
-        <p
+      {session && connection === "disconnected" && !inGameMode && (
+        <div
           role="status"
-          className="mx-auto mb-2 w-fit rounded-full bg-amber-400/10 border border-amber-400/30 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-[#facc15]"
+          className="mx-auto mb-2 inline-flex w-fit items-center gap-2 rounded-full border border-amber-300/70 bg-amber-50 px-4 py-1.5 text-xs font-semibold text-amber-800 shadow-xs"
         >
-          Connection lost. Reconnecting...
-        </p>
+          <WifiOff className="size-3.5 shrink-0" />
+          <span>Connection lost. Reconnecting...</span>
+        </div>
       )}
 
       <main
         className={cn(
-          "w-full min-w-full flex-1 flex flex-col",
+          "flex w-full min-w-full flex-1 flex-col",
           inGameMode && "min-h-0 overflow-hidden",
         )}
       >
         <PageTransition />
       </main>
 
+      {/* Bottom Dock (Phone) / Floating Apple Liquid Glass Dock (Tablet & Desktop) */}
+      {!inGameMode && (
+        <LiquidGlassDock
+          activeRoom={activeRoom}
+          isSignedIn={Boolean(session?.user)}
+          userName={session?.user?.name}
+          userImage={session?.user?.image}
+          onOpenJoin={() => setJoinOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenProfile={() => setProfileOpen(true)}
+          onOpenAuth={() => {
+            setAuthMode("login");
+            setAuthOpen(true);
+          }}
+        />
+      )}
+
       {/* Floating Realtime Invitation Toast from Friend */}
       {incomingInvite && (
         <div
           role="dialog"
           aria-label="Game invitation"
-          className="fixed bottom-4 right-4 left-4 sm:left-auto sm:right-6 sm:bottom-6 z-50 sm:w-96 filter drop-shadow-[0_8px_0_#78350f] animate-in slide-in-from-bottom-5 duration-200"
+          className={cn(
+            "cozy-card fixed right-4 left-4 z-50 rounded-[26px] p-4 animate-in slide-in-from-bottom-5 duration-200 sm:right-6 sm:left-auto sm:w-96",
+            inGameMode ? "bottom-4 sm:bottom-6" : "bottom-24 sm:bottom-26",
+          )}
         >
-          <div className="pixel-corners-md bg-black p-[2px]">
-            <div className="pixel-corners-md bg-[#12131a] p-3.5 sm:p-4 flex flex-col gap-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="pixel-corners-sm bg-[#facc15] p-[1.5px] shrink-0">
-                    <div className="pixel-corners-sm bg-[#0e0f16] size-10 flex items-center justify-center text-[#facc15]">
-                      <Gamepad2 className="size-5" />
-                    </div>
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <p className="font-retro text-[10px] sm:text-[11px] uppercase font-bold tracking-wider text-[#facc15] flex items-center gap-1.5">
-                      <span className="relative flex size-1.5">
-                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#facc15] opacity-75" />
-                        <span className="relative inline-flex size-1.5 rounded-full bg-[#facc15]" />
-                      </span>
-                      Game Invitation
-                    </p>
-                    <p className="font-retro text-sm font-bold text-white truncate">
-                      {incomingInvite.senderName}
-                    </p>
-                    <p className="text-xs text-muted-foreground truncate">
-                      invited you to play{" "}
-                      <span className="text-[#facc15] font-semibold">
-                        {incomingInvite.gameName}
-                      </span>
-                    </p>
-                  </div>
+          <div className="flex flex-col gap-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#fde5cf] text-primary">
+                  <Gamepad2 className="size-5" />
                 </div>
 
-                <button
-                  type="button"
-                  aria-label="Dismiss invitation"
-                  onClick={() => setIncomingInvite(null)}
-                  className="text-gray-400 hover:text-white transition-colors p-1 -mr-1 -mt-1 cursor-pointer shrink-0"
-                >
-                  <X className="size-4" />
-                </button>
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-1.5 text-[11px] font-semibold text-primary">
+                    <span className="relative flex size-2">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
+                      <span className="relative inline-flex size-2 rounded-full bg-primary" />
+                    </span>
+                    Game Invitation
+                  </p>
+                  <p className="truncate font-display text-base font-semibold text-foreground">
+                    {incomingInvite.senderName}
+                  </p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    invited you to play{" "}
+                    <span className="font-semibold text-foreground">
+                      {incomingInvite.gameName}
+                    </span>
+                  </p>
+                </div>
               </div>
 
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  className="flex-1 filter drop-shadow-[0_4px_0_#78350f] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#78350f] transition-all cursor-pointer"
-                  onClick={() => {
-                    const token = incomingInvite.inviteToken;
-                    setIncomingInvite(null);
-                    void navigate(`/join/${token}`);
-                  }}
-                >
-                  <div className="pixel-corners-sm bg-black p-[1.5px]">
-                    <div className="pixel-corners-sm bg-[#facc15] hover:bg-[#fbbf24] text-black font-retro text-[11px] sm:text-xs font-bold uppercase tracking-wider h-9 flex items-center justify-center gap-1.5 px-3">
-                      <span>Accept & Join</span>
-                      <ArrowRight className="size-3.5" />
-                    </div>
-                  </div>
-                </button>
+              <button
+                type="button"
+                aria-label="Dismiss invitation"
+                onClick={() => setIncomingInvite(null)}
+                className="-mt-1 -mr-1 shrink-0 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
 
-                <button
-                  type="button"
-                  onClick={() => setIncomingInvite(null)}
-                  className="filter drop-shadow-[0_3px_0_#000000] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#000000] transition-all cursor-pointer shrink-0"
-                >
-                  <div className="pixel-corners-sm bg-black p-[1.5px]">
-                    <div className="pixel-corners-sm bg-[#1e202e] hover:bg-[#282a3c] text-gray-300 hover:text-white font-retro text-[11px] sm:text-xs font-bold uppercase tracking-wider h-9 px-3.5 flex items-center justify-center">
-                      Decline
-                    </div>
-                  </div>
-                </button>
-              </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                className="h-9.5 flex-1 text-xs"
+                onClick={() => {
+                  const token = incomingInvite.inviteToken;
+                  setIncomingInvite(null);
+                  void navigate(`/join/${token}`);
+                }}
+              >
+                <span>Accept & Join</span>
+                <ArrowRight className="size-3.5" />
+              </Button>
+
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-9.5 px-4 text-xs"
+                onClick={() => setIncomingInvite(null)}
+              >
+                Decline
+              </Button>
             </div>
           </div>
         </div>
@@ -440,23 +442,25 @@ export function AppShell() {
       {notice && (
         <div
           role="status"
-          className="fixed bottom-4 right-4 left-4 sm:left-auto sm:right-6 sm:bottom-6 z-50 sm:max-w-md filter drop-shadow-[0_6px_0_#78350f] animate-in slide-in-from-bottom-5 duration-200"
+          className={cn(
+            "cozy-card fixed right-4 left-4 z-50 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 animate-in slide-in-from-bottom-5 duration-200 sm:right-6 sm:left-auto sm:max-w-md",
+            inGameMode ? "bottom-4 sm:bottom-6" : "bottom-24 sm:bottom-26",
+          )}
         >
-          <div className="pixel-corners-sm bg-black p-[2px]">
-            <div className="pixel-corners-sm bg-[#12131a] flex items-center justify-between gap-3 px-3.5 py-2.5 border-l-4 border-l-[#facc15]">
-              <span className="font-retro text-xs sm:text-sm text-white">
-                {notice}
-              </span>
-              <button
-                type="button"
-                aria-label="Dismiss notice"
-                onClick={dismissNotice}
-                className="text-gray-400 hover:text-white p-1 -mr-1 transition-colors cursor-pointer shrink-0"
-              >
-                <X className="size-3.5" />
-              </button>
-            </div>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="size-2 shrink-0 rounded-full bg-primary" />
+            <span className="text-sm font-medium text-foreground">
+              {notice}
+            </span>
           </div>
+          <button
+            type="button"
+            aria-label="Dismiss notice"
+            onClick={dismissNotice}
+            className="-mr-1 shrink-0 rounded-full p-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
+          >
+            <X className="size-4" />
+          </button>
         </div>
       )}
 
@@ -473,6 +477,8 @@ export function AppShell() {
           setAuthOpen(true);
         }}
       />
+      <JoinRoomDialog open={joinOpen} onOpenChange={setJoinOpen} />
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
     </div>
   );
 }

@@ -67,37 +67,32 @@ export function ChangeGameDialog({
       <DialogContent className="max-w-2xl">
         <DialogCloseButton onClick={() => onOpenChange(false)} />
 
-        <div className="flex items-start justify-between gap-3 pr-6">
+        <div className="flex items-start gap-3.5 pr-8">
+          <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#fde5cf] text-primary">
+            <Gamepad2 className="size-5" />
+          </div>
           <div>
-            <div className="flex items-center gap-2.5">
-              <div className="pixel-corners-sm bg-[#facc15] p-[2px] shrink-0 filter drop-shadow-[0_2px_0_#78350f]">
-                <div className="grid size-8 place-items-center pixel-corners-sm bg-[#12131a] text-[#facc15]">
-                  <Gamepad2 className="size-5" />
-                </div>
-              </div>
-              <DialogTitle className="font-retro text-base sm:text-lg font-bold uppercase tracking-wide text-white">
-                Change Room Game
-              </DialogTitle>
-            </div>
-            <DialogDescription className="mt-1 text-xs sm:text-sm text-muted-foreground">
-              Select a game to switch to. All players in the room will stay
-              connected and automatically transition to the new game.
+            <DialogTitle className="font-display text-lg font-semibold text-foreground sm:text-xl">
+              Switch room game
+            </DialogTitle>
+            <DialogDescription className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
+              Pick another game and everyone in the room will move over
+              together automatically.
             </DialogDescription>
           </div>
         </div>
 
-        {/* Error message */}
         {error && (
-          <div className="mt-3 pixel-corners-sm bg-destructive p-[2px] filter drop-shadow-[0_2px_0_#881337]">
-            <div className="flex items-start gap-2.5 pixel-corners-sm bg-[#1a0a0d] px-3.5 py-2.5 text-xs text-destructive">
-              <AlertCircle className="size-4 shrink-0 mt-0.5" />
-              <span className="leading-relaxed">{error}</span>
-            </div>
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700"
+          >
+            <AlertCircle className="mt-0.5 size-4 shrink-0" />
+            <span className="leading-relaxed">{error}</span>
           </div>
         )}
 
-        {/* Games List */}
-        <div className="mt-5 max-h-[50vh] space-y-3 overflow-y-auto pr-1">
+        <div className="mt-5 max-h-[52vh] space-y-2.5 overflow-y-auto pr-1">
           {enabledGames.map((game) => {
             const slug = game.slug as GameSlug;
             const isCurrent = slug === currentSlug;
@@ -106,124 +101,111 @@ export function ChangeGameDialog({
             const isSelectable = !isCurrent && !tooManyPlayers && !isBusy;
 
             return (
-              <div
+              <button
                 key={game.slug}
+                type="button"
+                disabled={!isSelectable}
+                onClick={() => void handleSelect(slug)}
                 className={cn(
-                  "relative filter transition-all",
+                  "group flex w-full flex-col justify-between gap-3 rounded-3xl border p-3 text-left transition-all duration-150 outline-none sm:flex-row sm:items-center sm:p-3.5",
+                  "focus-visible:ring-3 focus-visible:ring-primary/30",
                   isCurrent
-                    ? "drop-shadow-[0_4px_0_#78350f]"
+                    ? "border-[#e8b88e]/70 bg-[#fff3e6]"
                     : isSelectable
-                      ? "drop-shadow-[0_3px_0_#000000] hover:drop-shadow-[0_4px_0_#78350f]"
-                      : "opacity-60",
+                      ? "border-[#7c4e2e]/10 bg-[#fcf8f4] hover:border-primary/35 hover:bg-white hover:shadow-[0_10px_24px_-12px_rgba(180,82,28,0.22)] cursor-pointer"
+                      : "border-[#7c4e2e]/8 bg-[#faf4ee]/70 opacity-60 cursor-not-allowed",
                 )}
               >
-                <div
-                  className={cn(
-                    "pixel-corners-sm p-[2px] transition-colors",
-                    isCurrent
-                      ? "bg-[#facc15]"
-                      : isSelectable
-                        ? "bg-white/15 hover:bg-[#facc15]"
-                        : "bg-white/5",
-                  )}
-                >
-                  <button
-                    type="button"
-                    disabled={!isSelectable}
-                    onClick={() => void handleSelect(slug)}
-                    className="group flex w-full flex-col sm:flex-row sm:items-center justify-between gap-3.5 pixel-corners-sm bg-[#12131a] p-3 sm:p-3.5 text-left outline-none cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-                      <div className="pixel-corners-sm bg-white/20 p-[1.5px] shrink-0">
-                        <div className="relative size-14 overflow-hidden pixel-corners-sm bg-black/60 shadow-md">
-                          <GameThumbnail
-                            slug={game.slug}
-                            name={game.name}
-                            className="size-full object-cover"
-                          />
-                        </div>
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-base text-foreground tracking-tight">
-                            {game.name}
-                          </span>
-                          {game.isBeta && <BetaBadge />}
-                          {isCurrent && (
-                            <span className="inline-flex items-center gap-1 pixel-corners-sm bg-[#facc15] text-black px-1.5 py-0.5 text-[9px] font-retro font-bold uppercase tracking-wider">
-                              <Check className="size-3" /> Current
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                          {game.tagline}
-                        </p>
-                        <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                          <span className="inline-flex items-center gap-1">
-                            <Users className="size-3 text-neon-pink" />
-                            <span>
-                              {game.minPlayers}–{game.maxPlayers} players
-                            </span>
-                          </span>
-                          <span>·</span>
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="size-3" />
-                            <span>{game.playTime}</span>
-                          </span>
-                        </div>
-                      </div>
-                    </div>
+                <div className="flex min-w-0 items-center gap-3.5">
+                  {/* 1:1 Square Game Thumbnail */}
+                  <div className="relative size-14 shrink-0 overflow-hidden rounded-2xl bg-[#f4eae1] ring-1 ring-[#7c4e2e]/10">
+                    <GameThumbnail
+                      slug={game.slug}
+                      name={game.name}
+                      className="size-full object-cover"
+                    />
+                  </div>
 
-                    <div className="flex items-center justify-end sm:shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/5">
-                      {isCurrent ? (
-                        <span className="text-xs font-retro font-bold text-neon-cyan uppercase">
-                          Playing Now
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-display text-base font-semibold tracking-tight text-foreground">
+                        {game.name}
+                      </span>
+                      {game.isBeta && <BetaBadge />}
+                      {isCurrent && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#dcf5e4] px-2 py-0.5 text-[10px] font-semibold text-[#1b6b3a]">
+                          <Check className="size-3" />
+                          <span>Current</span>
                         </span>
-                      ) : tooManyPlayers ? (
-                        <span className="text-xs font-medium text-amber-400 text-right">
-                          Max {game.maxPlayers} players
-                          <br />
-                          <span className="text-[11px] text-muted-foreground">
-                            ({playerCount} currently in room)
-                          </span>
-                        </span>
-                      ) : (
-                        <div
-                          className={cn(
-                            "inline-flex items-center gap-1.5 pixel-corners-sm px-3 py-1.5 text-xs font-retro font-bold uppercase transition-all shadow-sm",
-                            isPendingThis
-                              ? "bg-primary text-primary-foreground"
-                              : "bg-white/10 group-hover:bg-[#facc15] group-hover:text-black text-foreground",
-                          )}
-                        >
-                          {isPendingThis ? (
-                            <>
-                              <Loader2 className="size-3.5 animate-spin" />
-                              <span>Switching...</span>
-                            </>
-                          ) : (
-                            <>
-                              <span>Select</span>
-                              <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-                            </>
-                          )}
-                        </div>
                       )}
                     </div>
-                  </button>
+
+                    <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
+                      {game.tagline}
+                    </p>
+
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#f4eae1] px-2 py-0.5 text-[11px] font-medium text-[#5a4c43]">
+                        <Users className="size-3 text-primary" />
+                        <span>
+                          {game.minPlayers}–{game.maxPlayers}
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#f4eae1] px-2 py-0.5 text-[11px] font-medium text-[#5a4c43]">
+                        <Clock className="size-3 text-primary" />
+                        <span>{game.playTime}</span>
+                      </span>
+                    </div>
+                  </div>
                 </div>
-              </div>
+
+                <div className="flex items-center justify-end border-t border-[#7c4e2e]/8 pt-2.5 sm:shrink-0 sm:border-t-0 sm:pt-0">
+                  {isCurrent ? (
+                    <span className="text-xs font-semibold text-[#1b6b3a]">
+                      Selected
+                    </span>
+                  ) : tooManyPlayers ? (
+                    <span className="text-right text-xs font-medium text-amber-700">
+                      Max {game.maxPlayers} players
+                      <span className="block text-[11px] font-normal text-muted-foreground">
+                        {playerCount} currently in room
+                      </span>
+                    </span>
+                  ) : (
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all",
+                        isPendingThis
+                          ? "bg-primary text-white"
+                          : "bg-white text-foreground ring-1 ring-[#7c4e2e]/12 group-hover:bg-primary group-hover:text-white group-hover:ring-primary",
+                      )}
+                    >
+                      {isPendingThis ? (
+                        <>
+                          <Loader2 className="size-3.5 animate-spin" />
+                          <span>Switching...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Select</span>
+                          <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+                        </>
+                      )}
+                    </span>
+                  )}
+                </div>
+              </button>
             );
           })}
         </div>
 
-        <div className="mt-5 flex justify-end">
+        <div className="mt-5 flex justify-end border-t border-[#7c4e2e]/10 pt-4">
           <Button
-            variant="ghost"
+            type="button"
+            variant="secondary"
             size="sm"
             onClick={() => onOpenChange(false)}
             disabled={isBusy}
-            className="pixel-corners-sm"
           >
             Cancel
           </Button>

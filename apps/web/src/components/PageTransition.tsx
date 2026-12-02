@@ -9,33 +9,27 @@ import { cn } from "@/lib/utils";
 import { useGameLayout } from "@/providers/game-layout-context";
 
 /**
- * Ultra-lightweight Motion Blur Page Transition.
- * Perfectly aligns with AppShell's max-w-5xl and horizontal padding.
+ * Gentle, airy cozy route transition with generous bottom breathing room
+ * so platform content always scrolls cleanly above the Liquid Glass dock.
  */
-const motionBlurVariants: Variants = {
+const pageVariants: Variants = {
   enter: {
     opacity: 0,
-    filter: "blur(10px)",
-    scale: 0.99,
     y: 8,
   },
   center: {
     opacity: 1,
-    filter: "blur(0px)",
-    scale: 1,
     y: 0,
     transition: {
       duration: 0.22,
-      ease: [0.16, 1, 0.3, 1], // snappy cubic bezier
+      ease: [0.22, 1, 0.36, 1],
     },
   },
   exit: {
     opacity: 0,
-    filter: "blur(8px)",
-    scale: 1.01,
-    y: -6,
+    y: -5,
     transition: {
-      duration: 0.16,
+      duration: 0.14,
       ease: "easeIn",
     },
   },
@@ -61,15 +55,15 @@ export function PageTransition() {
     >
       <motion.div
         key={location.pathname}
-        variants={reduce ? reducedVariants : motionBlurVariants}
+        variants={reduce ? reducedVariants : pageVariants}
         initial="enter"
         animate="center"
         exit="exit"
         className={cn(
           "w-full",
           inGameMode
-            ? "flex-1 flex flex-col max-w-none px-0 pb-0 h-full max-h-full min-h-0 overflow-hidden w-full min-w-full"
-            : "mx-auto max-w-5xl px-4 pb-16",
+            ? "flex h-full max-h-full min-h-0 w-full min-w-full max-w-none flex-1 flex-col overflow-hidden px-0 pb-0"
+            : "mx-auto max-w-5xl px-4 pb-28 sm:pb-32",
         )}
       >
         {outlet}

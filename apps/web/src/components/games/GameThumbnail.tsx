@@ -20,20 +20,20 @@ export function GameThumbnail({ slug, name, className }: GameThumbnailProps) {
     <div
       data-game={name}
       className={cn(
-        "relative overflow-hidden bg-[#0d0e14] select-none",
+        "relative overflow-hidden bg-[#f7efe7] select-none",
         className,
       )}
     >
       {status !== "loaded" && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[radial-gradient(ellipse_at_center,#1c1e2d_0%,#0c0d14_100%)] p-4 text-center">
-          <div className="grid size-12 place-items-center rounded-xl border border-[#facc15]/30 bg-[#facc15]/10 text-[#facc15] shadow-sm">
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-[#fff2e6] via-[#fce5d0] to-[#f7d5b7] p-4 text-center">
+          <div className="grid size-12 place-items-center rounded-2xl bg-white/90 text-primary shadow-[0_6px_16px_-6px_rgba(180,82,28,0.25)] ring-1 ring-[#7c4e2e]/10">
             {slug === "fatebyai" ? (
               <Sparkles className="size-6" />
             ) : (
               <Gamepad2 className="size-6" />
             )}
           </div>
-          <span className="mt-2 font-retro text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+          <span className="mt-2.5 line-clamp-1 font-display text-xs font-semibold text-[#5e4637]">
             {name}
           </span>
         </div>

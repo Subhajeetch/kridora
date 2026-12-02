@@ -3,8 +3,9 @@ import {
   emailSchema,
   passwordSchema,
 } from "@kridora/shared";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle, Loader2, MailCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogCloseButton,
@@ -16,7 +17,12 @@ import { Field, Input } from "@/components/ui/input";
 import { authClient, startGuestSession } from "@/lib/auth-client";
 
 type Mode =
-  "guest" | "login" | "signup" | "forgot" | "check-email" | "reset-sent";
+  | "guest"
+  | "login"
+  | "signup"
+  | "forgot"
+  | "check-email"
+  | "reset-sent";
 
 interface AuthDialogProps {
   open: boolean;
@@ -238,9 +244,10 @@ export function AuthDialog({
   }
 
   const showForm = mode !== "check-email" && mode !== "reset-sent";
+  const isMailNotice = mode === "check-email" || mode === "reset-sent";
 
   const dialogTitle =
-    mode === "signup" && isGuest ? "Create Account & Keep Stats" : TITLES[mode];
+    mode === "signup" && isGuest ? "Create account & keep stats" : TITLES[mode];
 
   return (
     <Dialog open={open} {...(onOpenChange ? { onOpenChange } : {})}>
@@ -249,48 +256,56 @@ export function AuthDialog({
           <DialogCloseButton onClick={() => onOpenChange(false)} />
         )}
 
-        <DialogTitle className="font-retro text-lg sm:text-xl font-bold uppercase tracking-wide text-white">
+        {isMailNotice && (
+          <div className="mb-3 grid size-12 place-items-center rounded-2xl bg-[#dcf5e4] text-[#1b6b3a]">
+            <MailCheck className="size-6" />
+          </div>
+        )}
+
+        <DialogTitle className="pr-8 font-display text-2xl font-bold tracking-tight text-foreground">
           {dialogTitle}
         </DialogTitle>
 
         {mode === "guest" && (
-          <DialogDescription className="text-xs text-muted-foreground mt-1">
-            Choose a nickname to start playing right away. You can upgrade to a
-            permanent account anytime to keep your stats.
+          <DialogDescription className="text-sm text-muted-foreground">
+            Choose a nickname to jump right in. You can upgrade to a permanent
+            account anytime to keep your stats.
           </DialogDescription>
         )}
         {mode === "signup" && (
-          <DialogDescription className="text-xs text-muted-foreground mt-1">
+          <DialogDescription className="text-sm text-muted-foreground">
             {isGuest
-              ? "Create an account with email & password or Google to permanently keep your stats, victories, and rings."
+              ? "Create an account with email or Google to permanently keep your stats, victories, and rings."
               : "Sign up with email or Google to track your stats, earn rings, and play with friends."}
           </DialogDescription>
         )}
         {mode === "login" && (
-          <DialogDescription className="text-xs text-muted-foreground mt-1">
+          <DialogDescription className="text-sm text-muted-foreground">
             Sign in with your email or Google to access your stats, rings, and
             game history.
           </DialogDescription>
         )}
         {mode === "check-email" && (
-          <DialogDescription className="text-xs text-muted-foreground mt-1">
-            We sent a verification link to <strong>{email}</strong>. Open it,
-            then come back and log in.
+          <DialogDescription className="text-sm text-muted-foreground">
+            We sent a verification link to{" "}
+            <strong className="font-semibold text-foreground">{email}</strong>.
+            Open it, then come back and log in.
             {import.meta.env.DEV &&
               " (Dev: the link is printed in the API console.)"}
           </DialogDescription>
         )}
         {mode === "reset-sent" && (
-          <DialogDescription className="text-xs text-muted-foreground mt-1">
-            If an account exists for <strong>{email}</strong>, we sent a link to
-            choose a new password.
+          <DialogDescription className="text-sm text-muted-foreground">
+            If an account exists for{" "}
+            <strong className="font-semibold text-foreground">{email}</strong>,
+            we sent a link to choose a new password.
             {import.meta.env.DEV &&
               " (Dev: the link is printed in the API console.)"}
           </DialogDescription>
         )}
         {mode === "forgot" && (
-          <DialogDescription className="text-xs text-muted-foreground mt-1">
-            Enter your email and we will send you a reset link.
+          <DialogDescription className="text-sm text-muted-foreground">
+            Enter your email and we will send you a password reset link.
           </DialogDescription>
         )}
 
@@ -301,35 +316,31 @@ export function AuthDialog({
               <div className="space-y-4">
                 <button
                   type="button"
-                  className="w-full filter drop-shadow-[0_4px_0_#000000] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#000000] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   disabled={busy || googleBusy}
                   onClick={() => void continueWithGoogle()}
+                  className="flex h-11.5 w-full items-center justify-center gap-2.5 rounded-full border border-[#7c4e2e]/14 bg-white px-4 text-sm font-semibold text-foreground shadow-[0_2px_6px_-2px_rgba(96,52,24,0.08)] transition-all duration-150 hover:border-[#c9b3a0] hover:bg-[#fcf7f2] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
                 >
-                  <div className="pixel-corners-sm bg-black p-[2px]">
-                    <div className="pixel-corners-sm bg-white hover:bg-[#f3f4f6] text-black font-retro text-xs sm:text-sm font-bold uppercase tracking-wider h-11 flex items-center justify-center gap-2.5 transition-colors">
-                      {googleBusy ? (
-                        <Loader2 className="size-4 animate-spin text-black" />
-                      ) : (
-                        <GoogleIcon className="size-5 shrink-0" />
-                      )}
-                      <span>
-                        {googleBusy
-                          ? "Connecting to Google..."
-                          : mode === "login"
-                            ? "Log in with Google"
-                            : mode === "signup"
-                              ? "Sign up with Google"
-                              : "Sign in with Google"}
-                      </span>
-                    </div>
-                  </div>
+                  {googleBusy ? (
+                    <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                  ) : (
+                    <GoogleIcon className="size-5 shrink-0" />
+                  )}
+                  <span>
+                    {googleBusy
+                      ? "Connecting to Google..."
+                      : mode === "login"
+                        ? "Log in with Google"
+                        : mode === "signup"
+                          ? "Sign up with Google"
+                          : "Continue with Google"}
+                  </span>
                 </button>
 
                 <div className="relative flex items-center justify-center">
                   <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-white/10" />
+                    <div className="w-full border-t border-[#7c4e2e]/10" />
                   </div>
-                  <span className="relative bg-[#12131a] px-3 font-retro text-[10px] sm:text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  <span className="relative bg-white px-3 text-xs font-medium text-muted-foreground">
                     {mode === "guest"
                       ? "or play as guest"
                       : "or continue with email"}
@@ -411,42 +422,40 @@ export function AuthDialog({
               )}
 
               {error && (
-                <div className="pixel-corners-sm bg-destructive p-[2px] filter drop-shadow-[0_2px_0_#881337]">
-                  <div className="flex items-start gap-2.5 pixel-corners-sm bg-[#1a0a0d] px-3.5 py-2.5 text-xs text-destructive">
-                    <AlertCircle className="size-4 shrink-0 mt-0.5" />
-                    <span className="leading-relaxed">{error}</span>
-                  </div>
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700"
+                >
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                  <span className="leading-relaxed">{error}</span>
                 </div>
               )}
 
-              <button
+              <Button
                 type="submit"
-                className="w-full filter drop-shadow-[0_4px_0_#78350f] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#78350f] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                size="lg"
+                className="w-full"
                 disabled={busy || googleBusy}
               >
-                <div className="pixel-corners-sm bg-black p-[2px]">
-                  <div className="pixel-corners-sm bg-[#facc15] hover:bg-[#fbbf24] text-black font-retro text-xs sm:text-sm font-bold uppercase tracking-wider h-11 flex items-center justify-center gap-2">
-                    {busy ? (
-                      <>
-                        <Loader2 className="size-4 animate-spin text-black" />
-                        <span>Please wait...</span>
-                      </>
-                    ) : mode === "guest" ? (
-                      "Play as guest"
-                    ) : mode === "login" ? (
-                      "Log in"
-                    ) : mode === "signup" ? (
-                      isGuest ? (
-                        "Create account & keep stats"
-                      ) : (
-                        "Create account"
-                      )
-                    ) : (
-                      "Send reset link"
-                    )}
-                  </div>
-                </div>
-              </button>
+                {busy ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    <span>Please wait...</span>
+                  </>
+                ) : mode === "guest" ? (
+                  "Play as guest"
+                ) : mode === "login" ? (
+                  "Log in"
+                ) : mode === "signup" ? (
+                  isGuest ? (
+                    "Create account & keep stats"
+                  ) : (
+                    "Create account"
+                  )
+                ) : (
+                  "Send reset link"
+                )}
+              </Button>
             </form>
           </div>
         )}
@@ -457,7 +466,7 @@ export function AuthDialog({
               Already have an account?{" "}
               <button
                 type="button"
-                className="font-medium text-foreground underline-offset-4 hover:underline"
+                className="font-semibold text-primary underline-offset-4 hover:underline cursor-pointer"
                 onClick={() => go("login")}
               >
                 Log in
@@ -470,7 +479,7 @@ export function AuthDialog({
               <p>
                 <button
                   type="button"
-                  className="text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline"
+                  className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline cursor-pointer"
                   onClick={() => go("forgot")}
                 >
                   Forgot your password?
@@ -480,7 +489,7 @@ export function AuthDialog({
                 New here?{" "}
                 <button
                   type="button"
-                  className="font-medium text-foreground underline-offset-4 hover:underline"
+                  className="font-semibold text-primary underline-offset-4 hover:underline cursor-pointer"
                   onClick={() => go("signup")}
                 >
                   Create an account
@@ -491,7 +500,7 @@ export function AuthDialog({
                     or{" "}
                     <button
                       type="button"
-                      className="font-medium text-foreground underline-offset-4 hover:underline"
+                      className="font-semibold text-foreground underline-offset-4 hover:underline cursor-pointer"
                       onClick={() => go("guest")}
                     >
                       play as a guest
@@ -507,7 +516,7 @@ export function AuthDialog({
               Already have an account?{" "}
               <button
                 type="button"
-                className="font-medium text-foreground underline-offset-4 hover:underline"
+                className="font-semibold text-primary underline-offset-4 hover:underline cursor-pointer"
                 onClick={() => go("login")}
               >
                 Log in
@@ -518,7 +527,7 @@ export function AuthDialog({
                   or{" "}
                   <button
                     type="button"
-                    className="font-medium text-foreground underline-offset-4 hover:underline"
+                    className="font-semibold text-foreground underline-offset-4 hover:underline cursor-pointer"
                     onClick={() => go("guest")}
                   >
                     play as a guest
@@ -534,7 +543,7 @@ export function AuthDialog({
             <p>
               <button
                 type="button"
-                className="font-medium text-foreground underline-offset-4 hover:underline"
+                className="font-semibold text-primary underline-offset-4 hover:underline cursor-pointer"
                 onClick={() => go("login")}
               >
                 Back to log in

@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-/** Two interlocked rings: the brand mark (and a nod to the Rings currency). */
+/** Brand mark icon (interlocked rings). */
 export function LogoMark({ className }: { className?: string }) {
   return (
     <img
@@ -8,24 +8,27 @@ export function LogoMark({ className }: { className?: string }) {
       alt="Kridora logo"
       aria-hidden="true"
       className={cn(
-        "size-7 shrink-0 object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]",
+        "size-7 shrink-0 object-contain drop-shadow-[0_2px_6px_rgba(236,86,26,0.22)]",
         className,
       )}
     />
   );
 }
 
+/** Cozy rounded Fredoka wordmark with warm tangerine gradient. */
 export function Logo({ className }: { className?: string }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-2.5 select-none transition-transform group hover:scale-[1.02]",
+        "group inline-flex items-center gap-2 select-none transition-transform duration-150 hover:scale-[1.02]",
         className,
       )}
     >
-      <LogoMark />
-      <span className="font-retro text-lg sm:text-xl font-bold uppercase tracking-wider text-[#facc15] drop-shadow-[0_2px_0_#b45309] group-hover:text-[#fde047] transition-colors">
-        KRIDORA
+      <span className="grid size-8 place-items-center rounded-2xl bg-white shadow-[0_2px_8px_-2px_rgba(180,82,28,0.2),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-[#7c4e2e]/10">
+        <LogoMark className="size-5.5" />
+      </span>
+      <span className="brand-wordmark font-display text-[22px] sm:text-2xl font-bold tracking-tight leading-none">
+        kridora
       </span>
     </span>
   );

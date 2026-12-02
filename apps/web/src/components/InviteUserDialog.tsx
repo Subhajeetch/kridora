@@ -1,5 +1,5 @@
 import { AlertCircle, Check, Loader2, Send, UserPlus } from "lucide-react";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -8,7 +8,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Field, Input } from "@/components/ui/input";
 import { describeError, request } from "@/lib/socket";
 
 interface InviteUserDialogProps {
@@ -36,7 +36,7 @@ export function InviteUserDialog({
     }
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const cleanId = targetId.trim();
     if (!cleanId || cleanId.length < 4) {
@@ -52,7 +52,7 @@ export function InviteUserDialog({
       const res = await request("room:invite-user", {
         targetNumericId: cleanId,
       });
-      setSuccess(`Invitation successfully sent to ${res.targetName}!`);
+      setSuccess(`Invitation sent to ${res.targetName}!`);
       setTargetId("");
     } catch (err) {
       setError(describeError(err));
@@ -66,48 +66,42 @@ export function InviteUserDialog({
       <DialogContent className="max-w-md">
         <DialogCloseButton onClick={() => handleOpenChange(false)} />
 
-        <div className="flex items-center gap-3 pr-6">
-          <div className="pixel-corners-sm bg-[#facc15] p-[2px] shrink-0 filter drop-shadow-[0_2px_0_#78350f]">
-            <div className="grid size-10 place-items-center pixel-corners-sm bg-[#12131a] text-[#facc15]">
-              <UserPlus className="size-5" />
-            </div>
+        <div className="flex items-center gap-3.5 pr-8">
+          <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#fde5cf] text-primary">
+            <UserPlus className="size-5" />
           </div>
           <div>
-            <DialogTitle className="font-retro text-base sm:text-lg font-bold uppercase tracking-wide text-white">
-              Invite with User ID
+            <DialogTitle className="font-display text-xl font-bold text-foreground">
+              Invite by User ID
             </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground mt-0.5">
-              Send an instant real-time invitation to any online player.
+            <DialogDescription className="mt-0.5 text-xs text-muted-foreground">
+              Send an instant real-time invite to any online player.
             </DialogDescription>
           </div>
         </div>
 
         {error && (
-          <div className="mt-4 pixel-corners-sm bg-destructive p-[2px] filter drop-shadow-[0_2px_0_#881337]">
-            <div className="flex items-start gap-2.5 pixel-corners-sm bg-[#1a0a0d] px-3.5 py-2.5 text-xs text-destructive">
-              <AlertCircle className="size-4 shrink-0 mt-0.5" />
-              <span className="leading-relaxed">{error}</span>
-            </div>
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700"
+          >
+            <AlertCircle className="mt-0.5 size-4 shrink-0" />
+            <span className="leading-relaxed">{error}</span>
           </div>
         )}
 
         {success && (
-          <div className="mt-4 pixel-corners-sm bg-emerald-400 p-[2px] filter drop-shadow-[0_2px_0_#065f46]">
-            <div className="flex items-start gap-2.5 pixel-corners-sm bg-[#062014] px-3.5 py-2.5 text-xs text-emerald-300">
-              <Check className="size-4 shrink-0 mt-0.5" />
-              <span className="leading-relaxed">{success}</span>
-            </div>
+          <div
+            role="status"
+            className="mt-4 flex items-start gap-2.5 rounded-2xl border border-emerald-200/80 bg-[#dcf5e4] px-3.5 py-2.5 text-xs font-medium text-[#1b6b3a]"
+          >
+            <Check className="mt-0.5 size-4 shrink-0" />
+            <span className="leading-relaxed">{success}</span>
           </div>
         )}
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
-          <div>
-            <label
-              htmlFor="target-user-id"
-              className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5"
-            >
-              Numeric User ID
-            </label>
+        <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
+          <Field label="Numeric User ID">
             <Input
               id="target-user-id"
               type="text"
@@ -120,48 +114,44 @@ export function InviteUserDialog({
                 if (error) setError(null);
               }}
               maxLength={10}
-              className="h-12 font-mono text-xl tracking-[0.25em] text-center text-[#facc15] font-bold"
+              className="h-13 text-center font-mono text-xl font-bold tracking-[0.25em] text-primary placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:tracking-normal"
               disabled={inviting}
               autoFocus
             />
-            <p className="mt-1.5 text-[11px] text-muted-foreground">
-              Players can find their numeric User ID by opening their Profile
-              menu.
-            </p>
-          </div>
+          </Field>
+
+          <p className="-mt-2 text-xs text-muted-foreground">
+            Friends can find their numeric User ID by tapping their Profile.
+          </p>
 
           <div className="flex items-center justify-end gap-2.5 pt-2">
             <Button
               type="button"
-              variant="ghost"
+              variant="secondary"
               size="sm"
               onClick={() => handleOpenChange(false)}
               disabled={inviting}
-              className="pixel-corners-sm"
             >
               Cancel
             </Button>
-            <button
+            <Button
               type="submit"
-              className="filter drop-shadow-[0_4px_0_#78350f] active:translate-y-0.5 active:drop-shadow-[0_1px_0_#78350f] transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              size="sm"
               disabled={inviting || targetId.length < 4}
+              className="px-5"
             >
-              <div className="pixel-corners-sm bg-black p-[2px]">
-                <div className="pixel-corners-sm bg-[#facc15] hover:bg-[#fbbf24] text-black font-retro text-xs font-bold uppercase tracking-wider h-9 px-4 flex items-center justify-center gap-1.5">
-                  {inviting ? (
-                    <>
-                      <Loader2 className="size-3.5 animate-spin text-black" />
-                      <span>Inviting...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Send className="size-3.5" />
-                      <span>Send Invite</span>
-                    </>
-                  )}
-                </div>
-              </div>
-            </button>
+              {inviting ? (
+                <>
+                  <Loader2 className="size-3.5 animate-spin" />
+                  <span>Sending...</span>
+                </>
+              ) : (
+                <>
+                  <Send className="size-3.5" />
+                  <span>Send Invite</span>
+                </>
+              )}
+            </Button>
           </div>
         </form>
       </DialogContent>
