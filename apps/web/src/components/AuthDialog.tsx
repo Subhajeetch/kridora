@@ -17,12 +17,7 @@ import { Field, Input } from "@/components/ui/input";
 import { authClient, startGuestSession } from "@/lib/auth-client";
 
 type Mode =
-  | "guest"
-  | "login"
-  | "signup"
-  | "forgot"
-  | "check-email"
-  | "reset-sent";
+  "guest" | "login" | "signup" | "forgot" | "check-email" | "reset-sent";
 
 interface AuthDialogProps {
   open: boolean;

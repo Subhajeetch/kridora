@@ -18,10 +18,7 @@ export function BetaBadge({ size = "sm", className }: BetaBadgeProps) {
         className,
       )}
     >
-      <span
-        aria-hidden="true"
-        className="size-1.5 rounded-full bg-[#ec561a]"
-      />
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-[#ec561a]" />
       <span>Beta</span>
     </span>
   );

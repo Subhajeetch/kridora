@@ -304,7 +304,7 @@ export function AppShell() {
                   )}
                   isVerified={Boolean(
                     !(session.user.isAnonymous ?? me?.user.isAnonymous) &&
-                      (me?.user.emailVerified ?? session.user.emailVerified),
+                    (me?.user.emailVerified ?? session.user.emailVerified),
                   )}
                   onClick={() => setProfileOpen(true)}
                 />

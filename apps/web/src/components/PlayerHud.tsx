@@ -57,9 +57,9 @@ export function PlayerHud({
 
   const showLevel = Boolean(
     !isGuest &&
-      isVerified &&
-      typeof level === "number" &&
-      typeof xp === "number",
+    isVerified &&
+    typeof level === "number" &&
+    typeof xp === "number",
   );
   const ratio =
     showLevel &&

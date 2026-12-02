@@ -186,9 +186,7 @@ export function GameViewToggle({
             title={opt.label}
             className={cn(
               "relative grid size-8.5 place-items-center rounded-xl transition-colors duration-150 outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/40",
-              active
-                ? "text-primary"
-                : "text-[#8a7c73] hover:text-foreground",
+              active ? "text-primary" : "text-[#8a7c73] hover:text-foreground",
             )}
           >
             {active && (
