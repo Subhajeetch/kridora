@@ -53,7 +53,9 @@ export class ErrorBoundary extends Component<Props, State> {
 
             <div className="space-y-1.5">
               <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">
-                {isChunkError ? "New version available" : "Something went wrong"}
+                {isChunkError
+                  ? "New version available"
+                  : "Something went wrong"}
               </h1>
               <p className="text-sm leading-relaxed text-muted-foreground">
                 {isChunkError

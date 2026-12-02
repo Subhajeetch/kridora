@@ -76,8 +76,8 @@ export function ChangeGameDialog({
               Switch room game
             </DialogTitle>
             <DialogDescription className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
-              Pick another game and everyone in the room will move over
-              together automatically.
+              Pick another game and everyone in the room will move over together
+              automatically.
             </DialogDescription>
           </div>
         </div>

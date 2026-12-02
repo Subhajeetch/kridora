@@ -23,8 +23,9 @@ export function Dialog({ open, onOpenChange, children }: DialogProps) {
   );
 }
 
-export interface DialogContentProps
-  extends ComponentProps<typeof DialogPrimitive.Popup> {
+export interface DialogContentProps extends ComponentProps<
+  typeof DialogPrimitive.Popup
+> {
   raw?: boolean;
 }
 

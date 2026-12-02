@@ -49,7 +49,12 @@ export function RetroProgressBar({
             )}
           </span>
           {showPercent && (
-            <span className={cn("ml-auto shrink-0 tabular-nums font-semibold", textColor)}>
+            <span
+              className={cn(
+                "ml-auto shrink-0 tabular-nums font-semibold",
+                textColor,
+              )}
+            >
               {Math.round(clamped)}%
             </span>
           )}

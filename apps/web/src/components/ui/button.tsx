@@ -11,8 +11,7 @@ const buttonVariants = cva(
           "bg-gradient-to-b from-[#f4682a] to-[#e54d14] text-white shadow-[0_6px_16px_-4px_rgba(236,86,26,0.45),inset_0_1px_0_rgba(255,255,255,0.28)] hover:brightness-[1.04] hover:shadow-[0_8px_20px_-4px_rgba(236,86,26,0.52),inset_0_1px_0_rgba(255,255,255,0.32)]",
         outline:
           "border-border bg-card text-foreground shadow-[0_1px_2px_rgba(96,52,24,0.04)] hover:bg-secondary/70 hover:border-[#d8c5b4] dark:bg-transparent dark:hover:bg-input/30",
-        secondary:
-          "bg-secondary text-secondary-foreground hover:bg-[#ecdfd3]",
+        secondary: "bg-secondary text-secondary-foreground hover:bg-[#ecdfd3]",
         apricot:
           "bg-gradient-to-b from-[#fde2c6] to-[#fbd3ad] text-[#382012] border-[#e8b88e]/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] hover:brightness-[0.98]",
         ghost:

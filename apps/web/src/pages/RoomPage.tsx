@@ -849,9 +849,7 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                       )
                     }
                     onKick={() =>
-                      void act(() =>
-                        request("room:kick", { userId: p.userId }),
-                      )
+                      void act(() => request("room:kick", { userId: p.userId }))
                     }
                   />
                 ))}
