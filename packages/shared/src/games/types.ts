@@ -39,6 +39,8 @@ export interface GameDefinition {
   playTime: string;
   minPlayers: number;
   maxPlayers: number;
+  /** Marks the game as in beta so a BETA tag is shown across the platform, including in production. */
+  isBeta: boolean;
   requirements: {
     /** Every player except the owner must press "Ready" before the owner can start. */
     allPlayersReady: boolean;

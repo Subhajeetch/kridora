@@ -133,7 +133,7 @@ If you are contributing a new game, please read the complete **[Adding a Game Gu
 A complete game module requires three steps:
 
 1. **Define Game Metadata & Rules** (`packages/shared/src/games/`):
-   - Create game definition conforming to `GameDefinition` (player counts, genres, descriptions, how-to-play).
+   - Create game definition conforming to `GameDefinition` (player counts, `isBeta` status, genres, descriptions, how-to-play).
    - Register the game slug in `packages/shared/src/games/registry.ts`.
 2. **Implement Server-Side State Machine** (`apps/api/src/games/`):
    - Implement `ServerGameModule<TState, TAction, TOutcome>` with `createInitialState`, `handleAction`, and optional state masking via `serializeStateForPlayer`.

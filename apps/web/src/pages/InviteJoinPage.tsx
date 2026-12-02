@@ -15,6 +15,7 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { AuthDialog, GoogleIcon } from "@/components/AuthDialog";
+import { BetaBadge } from "@/components/games/BetaBadge";
 import { GameThumbnail } from "@/components/games/GameThumbnail";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
@@ -332,9 +333,12 @@ export default function InviteJoinPage() {
                 />
               </div>
               <div>
-                <p className="font-semibold text-sm text-foreground">
-                  {preview.gameName}
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-semibold text-sm text-foreground">
+                    {preview.gameName}
+                  </p>
+                  {activeGameDef?.isBeta && <BetaBadge />}
+                </div>
                 <p className="text-xs text-muted-foreground flex items-center gap-1">
                   <Users className="size-3" />
                   <span>

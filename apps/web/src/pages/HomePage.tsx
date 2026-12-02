@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { JoinRoomDialog } from "@/components/JoinRoomDialog";
 import { Logo } from "@/components/Logo";
+import { BetaBadge } from "@/components/games/BetaBadge";
 import { GameThumbnail } from "@/components/games/GameThumbnail";
 import { enabledGames } from "@/config/games";
 import { useRealtime } from "@/providers/realtime-context";
@@ -124,6 +125,9 @@ export default function HomePage() {
                       name={game.name}
                       className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
+                    {game.isBeta && (
+                      <BetaBadge className="absolute top-2 right-2" />
+                    )}
                   </div>
 
                   <div className="mt-2 sm:mt-2.5 flex flex-col">

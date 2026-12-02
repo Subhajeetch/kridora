@@ -1,6 +1,7 @@
 import type { GameDefinition } from "@kridora/shared";
 import { Clock, Users } from "lucide-react";
 import { Link } from "react-router";
+import { BetaBadge } from "@/components/games/BetaBadge";
 import { GameThumbnail } from "@/components/games/GameThumbnail";
 
 interface GameCardProps {
@@ -33,9 +34,12 @@ export function GameCard({ game }: GameCardProps) {
             </div>
 
             <div className="mt-3 flex flex-1 flex-col">
-              <h3 className="font-retro text-sm sm:text-base font-bold uppercase tracking-wide text-white group-hover:text-[#facc15] transition-colors">
-                {game.name}
-              </h3>
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="font-retro text-sm sm:text-base font-bold uppercase tracking-wide text-white group-hover:text-[#facc15] transition-colors truncate">
+                  {game.name}
+                </h3>
+                {game.isBeta && <BetaBadge />}
+              </div>
               <p className="mt-1 line-clamp-1 text-xs font-semibold text-amber-300/90">
                 {game.tagline}
               </p>

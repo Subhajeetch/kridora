@@ -5,6 +5,8 @@ import type { GameDefinition } from "./types";
  * Every game that exists in the codebase. Whether a game is actually visible to players is decided by
  * `config.development.ts` / `config.production.ts`, not by this file.
  *
+ * Each definition also declares `isBeta`: when `true`, the UI displays a BETA badge even in production.
+ *
  * To add a game: add its definition here, add its slug to the config file(s), and register its
  * React component in apps/web/src/games/registry.ts.
  */
@@ -19,6 +21,7 @@ export const GAME_DEFINITIONS = {
     playTime: "10-20 min",
     minPlayers: 2,
     maxPlayers: 4,
+    isBeta: true,
     requirements: { allPlayersReady: true, allPlayersConnected: true },
     genre: ["Sports", "3D", "Turn-Based", "Multiplayer"],
     difficulty: "Easy to learn",
@@ -71,6 +74,7 @@ export const GAME_DEFINITIONS = {
     playTime: "20-40 min",
     minPlayers: 2,
     maxPlayers: 8,
+    isBeta: true,
     requirements: { allPlayersReady: true, allPlayersConnected: true },
     genre: [
       "AI Narrative",
@@ -152,6 +156,7 @@ export const GAME_DEFINITIONS = {
     playTime: "15-30 min",
     minPlayers: 2,
     maxPlayers: 4,
+    isBeta: false,
     requirements: { allPlayersReady: true, allPlayersConnected: true },
     genre: [
       "Classic Board Game",
@@ -232,6 +237,7 @@ export const GAME_DEFINITIONS = {
     playTime: "10-30 min",
     minPlayers: 2,
     maxPlayers: 8,
+    isBeta: true,
     requirements: { allPlayersReady: true, allPlayersConnected: true },
     genre: ["Party Game", "Social Icebreaker", "Casual Fun", "Turn-Based"],
     difficulty: "Casual & Good Vibes",
@@ -290,6 +296,7 @@ export const GAME_DEFINITIONS = {
     playTime: "15-25 min",
     minPlayers: 2,
     maxPlayers: 4,
+    isBeta: true,
     requirements: { allPlayersReady: true, allPlayersConnected: true },
     genre: ["Board Game", "Strategy", "Economy"],
     difficulty: "Easy",
@@ -361,6 +368,7 @@ export const GAME_DEFINITIONS = {
     playTime: "5-10 min",
     minPlayers: 2,
     maxPlayers: 8,
+    isBeta: true,
     requirements: { allPlayersReady: true, allPlayersConnected: true },
     genre: [
       "2D Shooter",

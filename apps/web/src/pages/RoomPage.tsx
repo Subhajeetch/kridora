@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { BetaBadge } from "@/components/games/BetaBadge";
 import { ChangeGameDialog } from "@/components/games/ChangeGameDialog";
 import { GameErrorBoundary } from "@/components/games/GameErrorBoundary";
 import { GameLaunchScreen } from "@/components/games/GameLaunchScreen";
@@ -745,9 +746,12 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
               </div>
 
               <div>
-                <h1 className="font-retro text-lg sm:text-2xl font-bold uppercase tracking-wide text-white">
-                  {game.name}
-                </h1>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="font-retro text-lg sm:text-2xl font-bold uppercase tracking-wide text-white">
+                    {game.name}
+                  </h1>
+                  {game.isBeta && <BetaBadge />}
+                </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-gray-400">
                   <span>
                     {game.minPlayers}–{game.maxPlayers} Players

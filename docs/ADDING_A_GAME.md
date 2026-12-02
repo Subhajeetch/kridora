@@ -70,6 +70,7 @@ sequenceDiagram
 >
 > - **NEVER** add your game slug to `packages/shared/src/games/config.production.ts`.
 > - You should **ONLY** add your slug to `packages/shared/src/games/config.development.ts` while creating, developing, and testing your game.
+> - Always set `isBeta: true` in `GAME_DEFINITIONS` for new games. Even if a maintainer later promotes a game to `config.production.ts` for public testing, `isBeta: true` ensures a `BETA` badge is shown across the platform until the game is fully complete (`isBeta: false`).
 > - If your game is thoroughly tested, polished, and ready for public release, **let the repository owner or ask an active maintainer** to review it and promote it to production. PRs that modify `config.production.ts` directly will not be accepted.
 
 ---
@@ -78,7 +79,7 @@ sequenceDiagram
 
 ### Step 1: Describe It — `packages/shared/src/games/registry.ts`
 
-Add your game definition to `GAME_DEFINITIONS`. This object automatically configures the game card on `/games`, the front entrance on `/<gameSlug>`, and start requirements:
+Add your game definition to `GAME_DEFINITIONS`. Every entry is validated against `GameDefinition` (`packages/shared/src/games/types.ts`) and automatically configures game cards on `/` and `/games`, the front entrance on `/<gameSlug>`, invite previews, game switching, and start requirements:
 
 ```ts
 export const GAME_DEFINITIONS = {
@@ -92,6 +93,7 @@ export const GAME_DEFINITIONS = {
     playTime: "60-120 min",
     minPlayers: 2,
     maxPlayers: 6,
+    isBeta: true, // Always true for new games; shows a BETA tag across the UI
     requirements: {
       allPlayersReady: true, // every non-owner must press "Ready"
       allPlayersConnected: true, // nobody may be offline when owner presses Start
@@ -121,16 +123,41 @@ export const GAME_DEFINITIONS = {
 } satisfies Record<string, GameDefinition>;
 ```
 
+#### `GameDefinition` Schema Reference
+
+| Field               | Type                                                         | Required | Description                                                                                                              |
+| ------------------- | ------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `slug`              | `string`                                                     | Yes      | URL segment (`/<slug>`). Alphanumeric characters and dashes only; must not collide with reserved app routes.             |
+| `name`              | `string`                                                     | Yes      | Display title shown across game cards, lobbies, room headers, and invite previews.                                       |
+| `tagline`           | `string`                                                     | Yes      | Short one-line pitch displayed beneath the title.                                                                        |
+| `description`       | `string`                                                     | Yes      | Concise game summary used on game cards and as fallback copy on the lobby page.                                          |
+| `accent`            | `string`                                                     | Yes      | CSS color value used for themed borders and accents.                                                                     |
+| `playTime`          | `string`                                                     | Yes      | Estimated match duration label (e.g. `"15-30 min"`).                                                                     |
+| `minPlayers`        | `number`                                                     | Yes      | Minimum players required before the host can start a match.                                                              |
+| `maxPlayers`        | `number`                                                     | Yes      | Maximum players allowed in a room.                                                                                       |
+| `isBeta`            | `boolean`                                                    | Yes      | Displays a `BETA` badge across the platform (even in production) when `true`. Set `false` only when completely finished. |
+| `requirements`      | `{ allPlayersReady: boolean; allPlayersConnected: boolean }` | Yes      | Standard platform start-gate rules enforced on both client and server.                                                   |
+| `extraRequirements` | `(ctx: StartContext) => UnmetRequirement[]`                  | No       | Optional custom start-gate validation hook.                                                                              |
+| `overview`          | `string[]`                                                   | No       | Detailed paragraphs displayed in the **About** section of the game lobby page.                                           |
+| `genre`             | `string[]`                                                   | No       | Genre/category tags for the game.                                                                                        |
+| `difficulty`        | `string`                                                     | No       | Complexity rating displayed in the game lobby metadata bar.                                                              |
+| `howToPlay`         | `{ step: number; title: string; description: string }[]`     | No       | Numbered step-by-step instructions shown on the lobby page.                                                              |
+| `rulesSummary`      | `string[]`                                                   | No       | Quick bullet list of core match rules.                                                                                   |
+| `controls`          | `{ key: string; action: string }[]`                          | No       | Input control hints rendered as keybinding rows.                                                                         |
+| `screenshots`       | `{ url: string; title: string; caption: string }[]`          | No       | Gallery preview images shown in the lobby screenshot strip and lightbox.                                                 |
+
 ### Step 2: Turn It On (Development Only) — `packages/shared/src/games/config.development.ts`
 
 Add your slug **only** to `developmentGames` in `packages/shared/src/games/config.development.ts` to test and build it locally:
 
 ```ts
 export const developmentGames: readonly GameSlug[] = [
-  "business",
-  "ludo",
+  "bowling",
   "fatebyai",
+  "ludo",
   "truthAndDare",
+  "business",
+  "pocket-war",
   // "your-game-slug",
 ];
 ```
@@ -318,7 +345,7 @@ To build your in-game navigation, player badges, audio controls, or pause menu, 
 | `useBackToRoom()`    | `() => void`                                                   | Switches the view mode from the active game back to the room roster/settings lobby                                                                     |
 | `useRoomCode()`      | `string`                                                       | The 4-letter room join code (e.g. `"ABCD"`)                                                                                                            |
 | `useRoomPlayers()`   | `{ playerCount, maxPlayers, players }`                         | Room player counts and the array of `RoomPlayer` objects                                                                                               |
-| `useCurrentGame()`   | `GameDefinition`                                               | Selected game definition (`name`, `slug`, `accent`, etc.)                                                                                              |
+| `useCurrentGame()`   | `GameDefinition`                                               | Selected game definition (`name`, `slug`, `accent`, `isBeta`, etc.)                                                                                    |
 | `useLeaveRoom()`     | `{ onLeaveRoom, isLeaving }`                                   | Handler to leave the room and return to the game lobby                                                                                                 |
 | `useHostCountdown()` | `{ secondsLeft, owner, successor }`                            | Host disconnect countdown: seconds left until host migration if owner goes offline                                                                     |
 | `useGameAudio()`     | `{ audio, isMuted, toggleMute, setSfxVolume, setMusicVolume }` | Game audio controller: mute/unmute and volume adjustment                                                                                               |

@@ -116,7 +116,7 @@ The following files are already registered, typed, and building cleanly:
 1. **`packages/shared/src/games/pocket-war.ts`**:
    - Exports: `PocketWarPhase`, `PocketWarGameMode`, `PocketWarMapId`, `PocketWarSettings`, `PocketWarWeaponState`, `PocketWarPlayer`, `PocketWarState`, `DEFAULT_POCKET_WAR_SETTINGS`.
 2. **`packages/shared/src/games/registry.ts`**:
-   - `GAME_DEFINITIONS["pocket-war"]` registered with metadata, difficulty, playTime (5-10 min), minPlayers (2), maxPlayers (8), controls, and howToPlay.
+   - `GAME_DEFINITIONS["pocket-war"]` registered with metadata, difficulty, playTime (5-10 min), minPlayers (2), maxPlayers (8), `isBeta` (`true`), controls, and howToPlay.
 3. **`packages/shared/src/games/config.development.ts`**:
    - `"pocket-war"` added to `developmentGames`.
 4. **`packages/shared/src/socket-events.ts`**:

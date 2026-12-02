@@ -9,6 +9,7 @@ import {
   Users,
 } from "lucide-react";
 import { useState } from "react";
+import { BetaBadge } from "@/components/games/BetaBadge";
 import { GameThumbnail } from "@/components/games/GameThumbnail";
 import { Button } from "@/components/ui/button";
 import {
@@ -147,6 +148,7 @@ export function ChangeGameDialog({
                           <span className="font-semibold text-base text-foreground tracking-tight">
                             {game.name}
                           </span>
+                          {game.isBeta && <BetaBadge />}
                           {isCurrent && (
                             <span className="inline-flex items-center gap-1 pixel-corners-sm bg-[#facc15] text-black px-1.5 py-0.5 text-[9px] font-retro font-bold uppercase tracking-wider">
                               <Check className="size-3" /> Current

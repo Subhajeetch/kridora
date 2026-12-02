@@ -18,6 +18,7 @@ import {
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { AuthDialog } from "@/components/AuthDialog";
+import { BetaBadge } from "@/components/games/BetaBadge";
 import { JoinRoomDialog } from "@/components/JoinRoomDialog";
 import {
   Dialog,
@@ -248,9 +249,12 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
           </div>
 
           <div className="min-w-0 space-y-2">
-            <h1 className="font-retro text-2xl sm:text-4xl font-bold uppercase tracking-tight text-white">
-              {game.name}
-            </h1>
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+              <h1 className="font-retro text-2xl sm:text-4xl font-bold uppercase tracking-tight text-white">
+                {game.name}
+              </h1>
+              {game.isBeta && <BetaBadge size="md" />}
+            </div>
 
             <p className="max-w-2xl text-sm sm:text-base text-gray-400 leading-relaxed">
               {game.tagline}
