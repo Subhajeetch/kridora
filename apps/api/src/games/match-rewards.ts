@@ -7,8 +7,13 @@ import {
   schema,
   sql,
 } from "@kridora/db";
-import type { GameSlug, RoomPlayer } from "@kridora/shared";
+import {
+  GAME_DEFINITIONS,
+  type GameSlug,
+  type RoomPlayer,
+} from "@kridora/shared";
 import { withDb } from "../lib/db";
+import { notifyUser } from "../lib/notifications";
 import type { Env } from "../types";
 import type { MatchCompletionOutcome } from "./types";
 
@@ -84,6 +89,33 @@ export async function recordMatchRewards(
             eq(schema.matchPlayers.userId, player.userId),
           ),
         );
+
+      try {
+        const gameName = GAME_DEFINITIONS[gameSlug]?.name ?? gameSlug;
+        const xpNote = xpRes.awarded
+          ? ` and +${xpReward} XP`
+          : " (verify an account to also earn XP)";
+        await notifyUser(db, env, {
+          userId: player.userId,
+          category: isWinner ? "reward" : "match",
+          icon: isWinner ? "trophy" : "coins",
+          badgeText: isWinner ? "Victory" : "Match",
+          title: isWinner
+            ? `You won ${gameName}!`
+            : `${gameName} match finished`,
+          message: `You earned +${ringsReward} Rings${xpNote}.`,
+          moreInfo: `Match summary for ${gameName}:\n\n• Placement: #${placement}\n• Rings earned: +${ringsReward}\n• XP earned: ${xpRes.awarded ? `+${xpReward} XP` : "0 XP (guest/unverified account)"}`,
+          followupLink: "/profile",
+          idempotencyKey: `match-reward:${matchId}:user:${player.userId}`,
+          referenceType: "match",
+          referenceId: matchId,
+        });
+      } catch (err) {
+        console.error(
+          "[match-rewards] Failed to send match notification:",
+          err,
+        );
+      }
     }
   });
 }

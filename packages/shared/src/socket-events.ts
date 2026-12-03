@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AckFn } from "./errors";
+import type { NotificationDTO } from "./notifications";
 import type { RoomSnapshot } from "./room";
 import { roomCodeSchema } from "./validation";
 import type { LudoColor, LudoGameState } from "./games/ludo";
@@ -357,6 +358,18 @@ export interface ServerToClientEvents {
     gameName: string;
     inviteToken: string;
   }) => void;
+  /** Persistent user notification pushed in real time when online. */
+  "notification:new": (payload: {
+    notification: NotificationDTO;
+    unreadCount: number;
+  }) => void;
+  /** Cross-tab sync when a notification is marked as read. */
+  "notification:read": (payload: {
+    notificationId: string;
+    unreadCount: number;
+  }) => void;
+  /** Cross-tab sync when all notifications are marked as read. */
+  "notification:read-all": (payload: { unreadCount: number }) => void;
   "ludo:state": (state: LudoGameState) => void;
   "ludo:rolling": (payload: { color: LudoColor; userId: string }) => void;
   "ludo:emote": (payload: { userId: string; emoji: string }) => void;

@@ -4,6 +4,7 @@ import { AppShell } from "@/components/AppShell";
 import { lazyWithRetry } from "@/lib/chunk-reload";
 import {
   loadInviteJoinPage,
+  loadNotificationsPage,
   loadResetPasswordPage,
   loadRoomPage,
 } from "@/lib/route-preload";
@@ -11,9 +12,11 @@ import GameLobbyPage from "@/pages/GameLobbyPage";
 import GamesPage from "@/pages/GamesPage";
 import HomePage from "@/pages/HomePage";
 import NotFoundPage from "@/pages/NotFoundPage";
+import ProfilePage from "@/pages/ProfilePage";
 import { RealtimeProvider } from "@/providers/RealtimeProvider";
 
 const RoomPage = lazyWithRetry(loadRoomPage);
+const NotificationsPage = lazyWithRetry(loadNotificationsPage);
 const InviteJoinPage = lazyWithRetry(loadInviteJoinPage);
 const ResetPasswordPage = lazyWithRetry(loadResetPasswordPage);
 
@@ -21,6 +24,8 @@ const ResetPasswordPage = lazyWithRetry(loadResetPasswordPage);
  * Routes:
  *   /                      home
  *   /games                 browse games
+ *   /profile               player profile & sign-in
+ *   /notifs                user notifications inbox
  *   /reset-password        password reset (link from the email)
  *   /join/:token           secure encrypted invite link landing
  *   /:game                 a game's front door (join public / create room / join with code)
@@ -35,6 +40,8 @@ function App() {
           <Route element={<AppShell />}>
             <Route index element={<HomePage />} />
             <Route path="games" element={<GamesPage />} />
+            <Route path="profile" element={<ProfilePage />} />
+            <Route path="notifs" element={<NotificationsPage />} />
             <Route path="reset-password" element={<ResetPasswordPage />} />
             <Route path="join/:token" element={<InviteJoinPage />} />
             <Route path=":slug/join/:token" element={<InviteJoinPage />} />

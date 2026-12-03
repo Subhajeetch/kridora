@@ -8,6 +8,13 @@
       "when": 1793734840711,
       "tag": "0000_natural_hellcat",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796315145224,
+      "tag": "0001_silent_nehzno",
+      "breakpoints": true
     }
   ]
 }

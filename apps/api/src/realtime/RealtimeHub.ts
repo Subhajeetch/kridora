@@ -279,6 +279,21 @@ export class RealtimeHub extends DurableObject<Env> {
     }
 
     if (
+      url.pathname === "/internal/push-user-event" &&
+      request.method === "POST"
+    ) {
+      const { userId, event, data } = (await request.json()) as {
+        userId: string;
+        event: string;
+        data: unknown;
+      };
+      if (userId && event) {
+        this.sendEventToUser(userId, event, data);
+      }
+      return Response.json({ ok: true });
+    }
+
+    if (
       url.pathname === "/ws" &&
       request.headers.get("Upgrade")?.toLowerCase() === "websocket"
     ) {

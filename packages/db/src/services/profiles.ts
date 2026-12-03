@@ -3,6 +3,7 @@ import type { Database } from "../client";
 import {
   account,
   matchPlayers,
+  notifications,
   playerProfiles,
   ringTransactions,
   session,
@@ -225,7 +226,7 @@ export async function mergeGuestProfileIntoUser(
     }
   }
 
-  // 2. Transfer ring transactions & match history, and clean up guest user atomically in a single batch
+  // 2. Transfer ring transactions, match history & notifications, and clean up guest user atomically in a single batch
   await db.batch([
     db
       .update(ringTransactions)
@@ -235,6 +236,10 @@ export async function mergeGuestProfileIntoUser(
       .update(matchPlayers)
       .set({ userId: newUserId })
       .where(eq(matchPlayers.userId, guestUserId)),
+    db
+      .update(notifications)
+      .set({ userId: newUserId })
+      .where(eq(notifications.userId, guestUserId)),
     db.delete(playerProfiles).where(eq(playerProfiles.userId, guestUserId)),
     db.delete(account).where(eq(account.userId, guestUserId)),
     db.delete(session).where(eq(session.userId, guestUserId)),
@@ -260,6 +265,8 @@ export async function discardGuestAccount(
       .update(matchPlayers)
       .set({ userId: null })
       .where(eq(matchPlayers.userId, guestUserId)),
+    // Delete ephemeral guest notifications
+    db.delete(notifications).where(eq(notifications.userId, guestUserId)),
     // Delete player profile
     db.delete(playerProfiles).where(eq(playerProfiles.userId, guestUserId)),
     // Delete guest accounts (if any)
