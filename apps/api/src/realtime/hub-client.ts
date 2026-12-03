@@ -1,4 +1,8 @@
-import type { RoomPreview, SocketUser } from "@kridora/shared";
+import type {
+  RoomPreview,
+  ServerToClientEvents,
+  SocketUser,
+} from "@kridora/shared";
 import type { Env } from "../types";
 
 const INTERNAL_ORIGIN = "https://realtime-hub.internal";
@@ -61,6 +65,22 @@ export async function evictUserFromHub(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ userId }),
+  });
+}
+
+export async function pushUserEventInHub<
+  E extends keyof ServerToClientEvents & string,
+>(
+  env: Env,
+  userId: string,
+  event: E,
+  data: Parameters<ServerToClientEvents[E]>[0],
+): Promise<void> {
+  const stub = getHubStub(env);
+  await stub.fetch(`${INTERNAL_ORIGIN}/internal/push-user-event`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId, event, data }),
   });
 }
 

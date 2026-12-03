@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { computeXpProgress, getPlayerInitial } from "@/lib/profile-utils";
 
 interface PlayerHudProps {
   name: string;
@@ -8,34 +9,6 @@ interface PlayerHudProps {
   isGuest?: boolean;
   isVerified?: boolean;
   onClick?: () => void;
-}
-
-function getInitial(name: string): string {
-  const trimmed = (name ?? "").trim();
-  if (!trimmed) return "P";
-
-  if (typeof Intl !== "undefined" && Intl.Segmenter) {
-    const segmenter = new Intl.Segmenter(undefined, {
-      granularity: "grapheme",
-    });
-    const [first] = segmenter.segment(trimmed);
-    const char = first?.segment || "P";
-    const upper = char.toUpperCase();
-    const [firstUpper] = segmenter.segment(upper);
-    return firstUpper?.segment || "P";
-  }
-
-  const firstChar = Array.from(trimmed)[0] || "P";
-  const upper = firstChar.toUpperCase();
-  return Array.from(upper)[0] || "P";
-}
-
-function computeXpRatio(level: number, xp: number): number {
-  const safeLevel = Math.max(1, level);
-  const floor = 100 * (safeLevel - 1) ** 2;
-  const next = 100 * safeLevel ** 2;
-  const span = Math.max(1, next - floor);
-  return Math.min(1, Math.max(0, (xp - floor) / span));
 }
 
 export function PlayerHud({
@@ -49,7 +22,7 @@ export function PlayerHud({
 }: PlayerHudProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const hasImage = Boolean(image && failedSrc !== image);
-  const initial = getInitial(name);
+  const initial = getPlayerInitial(name);
 
   const showLevel = Boolean(
     !isGuest &&
@@ -63,7 +36,7 @@ export function PlayerHud({
     level !== undefined &&
     xp !== null &&
     xp !== undefined
-      ? computeXpRatio(level, xp)
+      ? computeXpProgress(level, xp).ratio
       : null;
 
   const ariaLabel = isGuest

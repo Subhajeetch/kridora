@@ -1,4 +1,4 @@
-import { DISPLAY_NAME_MAX_LENGTH, displayNameSchema } from "@kridora/shared";
+import { DISPLAY_NAME_MAX_LENGTH } from "@kridora/shared";
 import {
   Check,
   Coins,
@@ -24,19 +24,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useProfile } from "@/hooks/useProfile";
-import { API_URL } from "@/lib/api-url";
 import { authClient } from "@/lib/auth-client";
+import { getPlayerInitial, updatePlayerDisplayName } from "@/lib/profile-utils";
 
 interface ProfileDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onOpenAuth?: (mode?: "login" | "signup") => void;
-}
-
-function getInitial(name: string): string {
-  const trimmed = (name ?? "").trim();
-  if (!trimmed) return "P";
-  return Array.from(trimmed)[0]?.toUpperCase() || "P";
 }
 
 export function ProfileDialog({
@@ -100,14 +94,6 @@ export function ProfileDialog({
     if (!session?.user) return;
     const trimmed = nameInput.trim();
 
-    const validation = displayNameSchema.safeParse(trimmed);
-    if (!validation.success) {
-      setNameError(
-        validation.error.issues[0]?.message || "Invalid display name format",
-      );
-      return;
-    }
-
     if (trimmed === currentName) {
       setIsEditing(false);
       return;
@@ -116,47 +102,20 @@ export function ProfileDialog({
     setSavingName(true);
     setNameError(null);
 
-    try {
-      const res = await fetch(`${API_URL}/api/me/name`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        credentials: "include",
-        body: JSON.stringify({
-          userId: session.user.id,
-          name: trimmed,
-        }),
-      });
-
-      const data = await res.json().catch(() => null);
-
-      if (!res.ok) {
-        const errorMsg =
-          data?.error?.message ||
-          (res.status === 401
-            ? "Please sign in first"
-            : res.status === 403
-              ? "You do not have permission to modify this profile"
-              : res.status === 429
-                ? "You are changing your name too quickly. Please wait a minute."
-                : "Failed to update display name");
-        setNameError(errorMsg);
-        setSavingName(false);
-        return;
-      }
-
-      await Promise.all([
-        refetchSession?.().catch(() => {}),
-        refreshProfile().catch(() => {}),
-      ]);
-
-      setIsEditing(false);
-    } catch {
-      setNameError("Network connection error. Please try again.");
-    } finally {
+    const result = await updatePlayerDisplayName(session.user.id, trimmed);
+    if (!result.ok) {
+      setNameError(result.error);
       setSavingName(false);
+      return;
     }
+
+    await Promise.all([
+      refetchSession?.().catch(() => {}),
+      refreshProfile().catch(() => {}),
+    ]);
+
+    setIsEditing(false);
+    setSavingName(false);
   }
 
   async function handleCopyId() {
@@ -197,7 +156,7 @@ export function ProfileDialog({
               />
             ) : (
               <div className="grid size-16 place-items-center rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-2xl font-bold text-white ring-3 ring-[#fde5cf] shadow-sm">
-                {getInitial(currentName)}
+                {getPlayerInitial(currentName)}
               </div>
             )}
 

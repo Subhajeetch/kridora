@@ -14,9 +14,14 @@ export const DISPLAY_NAME_MAX_LENGTH = 20;
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;
 
+export const NOTIFICATIONS_PAGE_SIZE = 24;
+export const NOTIFICATION_MAX_ACTION_BUTTONS = 2;
+
 /** URL segments that can never be used as a game slug because the web app already routes them. */
 export const RESERVED_SLUGS = [
   "games",
+  "profile",
+  "notifs",
   "login",
   "signup",
   "reset-password",

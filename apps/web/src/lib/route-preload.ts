@@ -1,7 +1,9 @@
 let roomPagePreload: Promise<unknown> | null = null;
+let notificationsPagePreload: Promise<unknown> | null = null;
 let dialogsPreloaded = false;
 
 export const loadRoomPage = () => import("@/pages/RoomPage");
+export const loadNotificationsPage = () => import("@/pages/NotificationsPage");
 export const loadInviteJoinPage = () => import("@/pages/InviteJoinPage");
 export const loadResetPasswordPage = () => import("@/pages/ResetPasswordPage");
 export const loadProfileDialog = () =>
@@ -18,6 +20,15 @@ export function preloadRoomPage(): void {
   if (!roomPagePreload) {
     roomPagePreload = loadRoomPage().catch(() => {
       roomPagePreload = null;
+    });
+  }
+}
+
+/** Preloads the NotificationsPage chunk on hover or idle time. */
+export function preloadNotificationsPage(): void {
+  if (!notificationsPagePreload) {
+    notificationsPagePreload = loadNotificationsPage().catch(() => {
+      notificationsPagePreload = null;
     });
   }
 }

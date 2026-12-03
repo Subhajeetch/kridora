@@ -1,4 +1,5 @@
 import {
+  createNotification,
   ensureProfile,
   mergeGuestProfileIntoUser,
   schema,
@@ -130,6 +131,38 @@ export function createAuth(db: Database, env: Env) {
           after: async (user) => {
             try {
               await ensureProfile(db, user.id);
+              if (!user.isAnonymous) {
+                await createNotification(db, {
+                  userId: user.id,
+                  category: "account",
+                  icon: "sparkles",
+                  badgeText: "Welcome",
+                  title: "Welcome to Kridora!",
+                  message:
+                    "Your profile is ready. Share your Player User ID with friends or jump into a game room anytime.",
+                  moreInfo:
+                    "Welcome aboard! Here is how to get started on Kridora:\n\n• Browse games from the Games tab and create a private or public room in one click.\n• Copy your 6-digit Player User ID from your Profile so friends can invite you straight into rooms.\n• Earn Rings and XP after every completed match!",
+                  actionButtons: [
+                    {
+                      id: "browse-games",
+                      label: "Browse Games",
+                      variant: "primary",
+                      type: "navigate",
+                      href: "/games",
+                      completedLabel: "Opened Games",
+                    },
+                    {
+                      id: "view-profile",
+                      label: "View Profile",
+                      variant: "outline",
+                      type: "navigate",
+                      href: "/profile",
+                      completedLabel: "Opened Profile",
+                    },
+                  ],
+                  idempotencyKey: `welcome:${user.id}`,
+                });
+              }
             } catch (err) {
               console.error("[auth] Failed to ensure profile on signup:", err);
             }

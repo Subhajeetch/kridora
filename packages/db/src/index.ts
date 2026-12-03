@@ -7,10 +7,30 @@ export type {
   RingTransactionType,
   Match,
   MatchPlayer,
+  NotificationRow,
+  NewNotificationRow,
+  NotificationCategory,
+  NotificationIcon,
+  NotificationActionVariant,
+  NotificationActionType,
+  NotificationActionButton,
 } from "./schema";
 export * from "./services/profiles";
 export * from "./services/rings";
 export * from "./services/matches";
+export * from "./services/notifications";
 
 // Re-exported so apps use the exact drizzle-orm instance this package was built against.
-export { and, eq, gt, inArray, lt, notExists, sql } from "drizzle-orm";
+export {
+  and,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";

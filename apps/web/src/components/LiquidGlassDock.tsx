@@ -9,21 +9,21 @@ import {
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { LiquidGlass } from "@/components/ui/liquid-glass";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { getPlayerInitial } from "@/lib/profile-utils";
 import { cn } from "@/lib/utils";
 
 interface LiquidGlassDockProps {
   activeRoom: RoomSnapshot | null;
   isSignedIn: boolean;
-  isSessionPending?: boolean;
   userName?: string | null | undefined;
   userImage?: string | null | undefined;
   onOpenJoin: () => void;
   onOpenSettings: () => void;
-  onOpenProfile: () => void;
-  onOpenAuth: () => void;
 }
 
-type DockItemId = "home" | "games" | "room-or-join" | "audio" | "account";
+type DockItemId = "home" | "games" | "room-or-join" | "audio" | "profile";
 
 interface DockItemConfig {
   id: DockItemId;
@@ -34,12 +34,6 @@ interface DockItemConfig {
   onClick: () => void;
 }
 
-function getInitial(name?: string | null): string {
-  const trimmed = (name ?? "").trim();
-  if (!trimmed) return "P";
-  return Array.from(trimmed)[0]?.toUpperCase() || "P";
-}
-
 /**
  * Responsive Apple Liquid Glass Navigation Dock:
  * - Phone (< 640px): Edge-docked bottom bar with safe-area padding & specular top rim.
@@ -48,16 +42,14 @@ function getInitial(name?: string | null): string {
 export function LiquidGlassDock({
   activeRoom,
   isSignedIn,
-  isSessionPending = false,
   userName,
   userImage,
   onOpenJoin,
   onOpenSettings,
-  onOpenProfile,
-  onOpenAuth,
 }: LiquidGlassDockProps) {
   const location = useLocation();
   const navigate = useNavigate();
+  const isDesktopPill = useMediaQuery("(min-width: 640px)");
   const [imgError, setImgError] = useState(false);
 
   const listRef = useRef<HTMLUListElement>(null);
@@ -68,18 +60,22 @@ export function LiquidGlassDock({
   const path = location.pathname;
   const isHome = path === "/";
   const isRoomRoute = path.endsWith("/room");
+  const isProfile = path === "/profile";
   const isUtilityRoute =
+    path === "/notifs" ||
     path === "/reset-password" ||
     path.startsWith("/join/") ||
     path.includes("/join/");
-  const isGames = !isHome && !isRoomRoute && !isUtilityRoute;
-  const activeTab: "home" | "games" | "room" | "none" = isHome
+  const isGames = !isHome && !isRoomRoute && !isProfile && !isUtilityRoute;
+  const activeTab: "home" | "games" | "room" | "profile" | "none" = isHome
     ? "home"
     : isRoomRoute
       ? "room"
-      : isGames
-        ? "games"
-        : "none";
+      : isProfile
+        ? "profile"
+        : isGames
+          ? "games"
+          : "none";
 
   const hasAvatar = Boolean(isSignedIn && userImage && !imgError);
   const hasActiveRoom = Boolean(activeRoom);
@@ -126,7 +122,7 @@ export function LiquidGlassDock({
     const observer = new ResizeObserver(() => positionLens(false));
     observer.observe(listEl);
     return () => observer.disconnect();
-  }, [activeTab, hasActiveRoom, isSignedIn, isSessionPending]);
+  }, [activeTab, hasActiveRoom, isSignedIn]);
 
   const items: DockItemConfig[] = [
     {
@@ -180,106 +176,129 @@ export function LiquidGlassDock({
       onClick: onOpenSettings,
     },
     {
-      id: "account",
-      label: isSignedIn ? "Profile" : isSessionPending ? "Account" : "Sign In",
-      active: false,
+      id: "profile",
+      label: "Profile",
+      active: isProfile,
       icon: isSignedIn ? (
         hasAvatar ? (
           <img
             src={userImage!}
             alt=""
             onError={() => setImgError(true)}
-            className="size-[22px] rounded-full object-cover ring-1.5 ring-[#ec561a]/30"
+            className={cn(
+              "size-[22px] rounded-full object-cover",
+              isProfile
+                ? "ring-2 ring-[#ec561a]"
+                : "ring-1.5 ring-[#ec561a]/30",
+            )}
           />
         ) : (
-          <span className="grid size-[22px] place-items-center rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-[11px] font-bold text-white shadow-xs">
-            {getInitial(userName)}
+          <span
+            className={cn(
+              "grid size-[22px] place-items-center rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-[11px] font-bold text-white shadow-xs",
+              isProfile && "ring-2 ring-[#ec561a]/35",
+            )}
+          >
+            {getPlayerInitial(userName)}
           </span>
         )
       ) : (
-        <User className="size-[21px]" strokeWidth={1.9} />
+        <User className="size-[21px]" strokeWidth={isProfile ? 2.3 : 1.9} />
       ),
-      onClick: isSignedIn
-        ? onOpenProfile
-        : isSessionPending
-          ? () => {}
-          : onOpenAuth,
+      onClick: () => void navigate("/profile"),
     },
   ];
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center sm:bottom-5 sm:px-4">
-      <nav
-        aria-label="Primary navigation"
+      <LiquidGlass
+        radius={isDesktopPill ? 999 : 28}
+        roundedBottom={isDesktopPill}
+        scale={120}
+        aberration={20}
+        bevelDepth={60}
+        frost={4.1}
+        tint={0.1}
         className={cn(
-          "liquid-glass-surface pointer-events-auto relative w-full overflow-hidden",
-          // Phone: bottom-anchored cozy dock with safe-area padding
-          "rounded-t-[28px] border-b-0 px-2 pt-2 pb-[calc(0.55rem+env(safe-area-inset-bottom,0px))]",
-          // Tablet & Desktop: detached floating glass capsule
-          "sm:w-auto sm:rounded-full sm:border-b sm:px-2.5 sm:py-2",
+          "pointer-events-auto relative w-full",
+          // Phone: edge-docked bottom bar with top specular rim and ambient shadow
+          "border-t border-white/75 shadow-[0_-10px_32px_rgb(0_0_0/0.12),inset_0_1px_0_rgb(255_255_255/0.6)]",
+          // Tablet & Desktop: detached floating pill capsule
+          "sm:w-auto sm:border sm:border-white/65 sm:shadow-[0_12px_40px_rgb(0_0_0/0.22),inset_0_1px_0_rgb(255_255_255/0.55)]",
         )}
       >
-        {/* Top specular refraction highlight */}
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/95 to-transparent"
-        />
-
-        <ul
-          ref={listRef}
-          className="relative z-10 grid grid-cols-5 items-center gap-1 sm:flex sm:gap-1.5"
+        <nav
+          aria-label="Primary navigation"
+          className={cn(
+            "relative w-full",
+            // Phone: bottom-anchored cozy dock with safe-area padding
+            "px-2 pt-2 pb-[calc(0.55rem+env(safe-area-inset-bottom,0px))]",
+            // Tablet & Desktop: pill capsule padding
+            "sm:px-2.5 sm:py-2",
+          )}
         >
-          {/* GPU-composited sliding Liquid Glass active lens */}
+          {/* Top specular refraction highlight */}
           <span
-            ref={lensRef}
             aria-hidden="true"
-            style={{ opacity: 0 }}
-            className="liquid-glass-lens pointer-events-none absolute top-0 left-0 -z-10 rounded-2xl transition-[transform,width,height,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none sm:rounded-full"
+            className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/95 to-transparent"
           />
 
-          {items.map((item) => (
-            <li key={item.id} className="flex justify-center">
-              <button
-                ref={item.active ? activeButtonRef : undefined}
-                type="button"
-                onClick={item.onClick}
-                aria-current={item.active ? "page" : undefined}
-                className={cn(
-                  "group relative flex w-full flex-col items-center justify-center gap-0.5 rounded-2xl px-2 py-1.5 transition-colors duration-150 outline-none select-none cursor-pointer",
-                  "sm:min-w-[74px] sm:flex-row sm:gap-2 sm:rounded-full sm:px-4 sm:py-2.5",
-                  "focus-visible:ring-2 focus-visible:ring-primary/40 active:scale-[0.96]",
-                  item.active
-                    ? "text-[#e54d14]"
-                    : item.live
-                      ? "text-[#1b6b3a] hover:text-[#14532d]"
-                      : "text-[#7d7068] hover:text-[#1f1916]",
-                )}
-              >
-                {/* Soft hover glass sheen for inactive items */}
-                {!item.active && (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 -z-10 rounded-2xl bg-white/0 transition-colors duration-150 group-hover:bg-white/55 sm:rounded-full"
-                  />
-                )}
+          <ul
+            ref={listRef}
+            className="relative z-10 grid grid-cols-5 items-center gap-1 sm:flex sm:gap-1.5"
+          >
+            {/* GPU-composited sliding Liquid Glass active lens */}
+            <span
+              ref={lensRef}
+              aria-hidden="true"
+              style={{ opacity: 0 }}
+              className="liquid-glass-lens pointer-events-none absolute top-0 left-0 -z-10 rounded-2xl transition-[transform,width,height,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none sm:rounded-full"
+            />
 
-                <span className="transition-transform duration-150 group-hover:scale-105">
-                  {item.icon}
-                </span>
-
-                <span
+            {items.map((item) => (
+              <li key={item.id} className="flex justify-center">
+                <button
+                  ref={item.active ? activeButtonRef : undefined}
+                  type="button"
+                  onClick={item.onClick}
+                  aria-current={item.active ? "page" : undefined}
                   className={cn(
-                    "text-[10px] leading-tight tracking-tight sm:text-[13px]",
-                    item.active ? "font-semibold" : "font-medium",
+                    "group relative flex w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl px-2 py-1.5 transition-colors duration-150 outline-none select-none",
+                    "sm:min-w-[74px] sm:flex-row sm:gap-2 sm:rounded-full sm:px-4 sm:py-2.5",
+                    "focus-visible:ring-2 focus-visible:ring-primary/40 active:scale-[0.96]",
+                    item.active
+                      ? "text-[#e54d14]"
+                      : item.live
+                        ? "text-[#1b6b3a] hover:text-[#14532d]"
+                        : "text-[#463a33] hover:text-[#1f1916]",
                   )}
                 >
-                  {item.label}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </nav>
+                  {/* Soft hover glass sheen for inactive items */}
+                  {!item.active && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 -z-10 rounded-2xl bg-white/0 transition-colors duration-150 group-hover:bg-white/45 sm:rounded-full"
+                    />
+                  )}
+
+                  <span className="transition-transform duration-150 group-hover:scale-105">
+                    {item.icon}
+                  </span>
+
+                  <span
+                    className={cn(
+                      "text-[10px] leading-tight tracking-tight sm:text-[13px]",
+                      item.active ? "font-semibold" : "font-medium",
+                    )}
+                  >
+                    {item.label}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </LiquidGlass>
     </div>
   );
 }

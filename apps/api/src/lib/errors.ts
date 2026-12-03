@@ -1,4 +1,4 @@
-import { RingsError } from "@kridora/db";
+import { NotificationServiceError, RingsError } from "@kridora/db";
 import type { Ack, ErrorCode, ErrorPayload } from "@kridora/shared";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -23,6 +23,11 @@ export const ERROR_CODE_TO_STATUS: Record<ErrorCode, ContentfulStatusCode> = {
   BANNED_FROM_ROOM: 403,
   NO_PUBLIC_ROOM: 404,
   START_REQUIREMENTS_NOT_MET: 422,
+  NOTIFICATION_NOT_FOUND: 404,
+  NOTIFICATION_EXPIRED: 410,
+  NOTIFICATION_ACTION_ALREADY_TAKEN: 409,
+  NOTIFICATION_INVALID_ACTION: 400,
+  CONFLICT: 409,
   INTERNAL_ERROR: 500,
 };
 
@@ -87,6 +92,22 @@ export function toErrorPayload(err: unknown): ErrorPayload {
           message: i.message,
         })),
       },
+    };
+  }
+  if (err instanceof NotificationServiceError) {
+    const codeMap: Record<NotificationServiceError["code"], ErrorCode> = {
+      VALIDATION_ERROR: "VALIDATION_ERROR",
+      INVALID_CURSOR: "VALIDATION_ERROR",
+      NOT_FOUND: "NOTIFICATION_NOT_FOUND",
+      FORBIDDEN: "FORBIDDEN",
+      EXPIRED: "NOTIFICATION_EXPIRED",
+      ALREADY_ACTED: "NOTIFICATION_ACTION_ALREADY_TAKEN",
+      INVALID_ACTION: "NOTIFICATION_INVALID_ACTION",
+    };
+    return {
+      code: codeMap[err.code],
+      message: err.message,
+      details: { notificationCode: err.code },
     };
   }
   if (err instanceof RingsError) {

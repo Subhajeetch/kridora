@@ -1,4 +1,5 @@
-import { ArrowRight, Gamepad2, Search, WifiOff, X } from "lucide-react";
+import { formatUnreadBadgeCount } from "@kridora/shared";
+import { ArrowRight, Bell, Gamepad2, Search, WifiOff, X } from "lucide-react";
 import {
   Suspense,
   useCallback,
@@ -14,16 +15,20 @@ import { JoinRoomDialog } from "@/components/JoinRoomDialog";
 import { LiquidGlassDock } from "@/components/LiquidGlassDock";
 import { Logo } from "@/components/Logo";
 import { MusicController } from "@/components/MusicController";
-import { PlayerHud } from "@/components/PlayerHud";
+import {
+  formatNotificationTime,
+  getNotificationVisualStyle,
+} from "@/components/notifications/notification-ui";
 import { RingsBadge } from "@/components/RingsBadge";
 import { Button } from "@/components/ui/button";
+import { useNotificationRealtimeSync } from "@/hooks/useNotifications";
 import { useProfile } from "@/hooks/useProfile";
 import { authClient } from "@/lib/auth-client";
 import { playNotificationSound } from "@/lib/audio-settings";
 import { lazyWithRetry } from "@/lib/chunk-reload";
 import {
-  loadProfileDialog,
   loadSettingsDialog,
+  preloadNotificationsPage,
   preloadRoomPage,
   preloadShellDialogs,
 } from "@/lib/route-preload";
@@ -32,7 +37,6 @@ import { cn } from "@/lib/utils";
 import { useGameLayout } from "@/providers/game-layout-context";
 import { useRealtime } from "@/providers/realtime-context";
 
-const ProfileDialog = lazyWithRetry(loadProfileDialog);
 const SettingsDialog = lazyWithRetry(loadSettingsDialog);
 
 /** Layout shared by every page: cozy background, top bar, Liquid Glass dock, dialogs & toasts. */
@@ -49,6 +53,12 @@ export function AppShell() {
       : null;
 
   const { me } = useProfile();
+  const {
+    unreadCount,
+    latestToast,
+    dismissToast,
+    markAsRead: markNotifAsRead,
+  } = useNotificationRealtimeSync();
   const { activeRoom, notice, dismissNotice, connection } = useRealtime();
   const { inGameMode } = useGameLayout();
 
@@ -56,8 +66,6 @@ export function AppShell() {
   const [authMode, setAuthMode] = useState<"guest" | "login" | "signup">(
     "guest",
   );
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [profileMounted, setProfileMounted] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsMounted, setSettingsMounted] = useState(false);
@@ -166,19 +174,22 @@ export function AppShell() {
       joinOpen ||
       (location.pathname !== "/" &&
         location.pathname !== "/games" &&
+        location.pathname !== "/profile" &&
+        location.pathname !== "/notifs" &&
         location.pathname !== "/reset-password")
     ) {
       preloadRoomPage();
     }
   }, [activeRoom, joinOpen, location.pathname]);
 
-  // Warm secondary dialog and room chunks once initial render settles
+  // Warm secondary dialog, notifications, and room chunks once initial render settles
   useEffect(() => {
     if (typeof window === "undefined") return;
     if ("requestIdleCallback" in window) {
       const id = window.requestIdleCallback(
         () => {
           preloadShellDialogs();
+          preloadNotificationsPage();
           preloadRoomPage();
         },
         { timeout: 1500 },
@@ -187,20 +198,28 @@ export function AppShell() {
     }
     const timer = setTimeout(() => {
       preloadShellDialogs();
+      preloadNotificationsPage();
       preloadRoomPage();
     }, 600);
     return () => clearTimeout(timer);
   }, []);
 
-  const openProfile = useCallback(() => {
-    setProfileMounted(true);
-    setProfileOpen(true);
-  }, []);
+  // Auto-dismiss real-time bottom-right notification popup after 7s
+  useEffect(() => {
+    if (!latestToast) return;
+    const timer = setTimeout(() => {
+      dismissToast();
+    }, 7000);
+    return () => clearTimeout(timer);
+  }, [latestToast, dismissToast]);
 
   const openSettings = useCallback(() => {
     setSettingsMounted(true);
     setSettingsOpen(true);
   }, []);
+
+  const unreadBadge = formatUnreadBadgeCount(unreadCount);
+  const isNotifsRoute = location.pathname === "/notifs";
 
   return (
     <div
@@ -312,28 +331,41 @@ export function AppShell() {
               )}
             </div>
 
+            {/* Notifications Button (replaces header profile dialog button) */}
+            <Link
+              to="/notifs"
+              onPointerEnter={preloadNotificationsPage}
+              onFocus={preloadNotificationsPage}
+              aria-label={
+                session?.user && unreadCount > 0
+                  ? `Notifications (${unreadCount} unread)`
+                  : "Notifications"
+              }
+              title="Notifications"
+              className={cn(
+                "liquid-glass-chip relative inline-flex size-9.5 shrink-0 items-center justify-center rounded-full transition-all duration-150 active:scale-95 sm:size-10",
+                isNotifsRoute
+                  ? "border-primary/45 bg-[#fff3e6] text-primary"
+                  : "text-[#5e5149] hover:bg-white/95 hover:text-foreground",
+              )}
+            >
+              <Bell
+                className="size-4.5"
+                strokeWidth={isNotifsRoute ? 2.3 : 1.95}
+              />
+              {session?.user && unreadBadge && (
+                <span className="absolute -top-1 -right-1 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-gradient-to-b from-[#f4682a] to-[#e54d14] px-1 font-display text-[10px] leading-none font-bold tabular-nums text-white shadow-xs ring-2 ring-white">
+                  {unreadBadge}
+                </span>
+              )}
+            </Link>
+
             {session?.user ? (
-              <div className="flex shrink-0 items-center gap-2">
-                <PlayerHud
-                  name={session.user.name}
-                  image={session.user.image}
-                  level={me?.profile.level}
-                  xp={me?.profile.xp}
-                  isGuest={Boolean(
-                    session.user.isAnonymous ?? me?.user.isAnonymous,
-                  )}
-                  isVerified={Boolean(
-                    !(session.user.isAnonymous ?? me?.user.isAnonymous) &&
-                    (me?.user.emailVerified ?? session.user.emailVerified),
-                  )}
-                  onClick={openProfile}
-                />
-                <RingsBadge rings={me?.profile.rings} />
-              </div>
+              <RingsBadge rings={me?.profile.rings} />
             ) : isPending ? (
               <div
                 aria-hidden="true"
-                className="h-9.5 w-22 animate-pulse rounded-full bg-[#f4eae1]/90 sm:h-10 sm:w-28"
+                className="h-9.5 w-20 animate-pulse rounded-full bg-[#f4eae1]/90 sm:h-10 sm:w-22"
               />
             ) : (
               <Button
@@ -385,16 +417,10 @@ export function AppShell() {
         <LiquidGlassDock
           activeRoom={activeRoom}
           isSignedIn={Boolean(session?.user)}
-          isSessionPending={isPending}
           userName={session?.user?.name}
           userImage={session?.user?.image}
           onOpenJoin={() => setJoinOpen(true)}
           onOpenSettings={openSettings}
-          onOpenProfile={openProfile}
-          onOpenAuth={() => {
-            setAuthMode("login");
-            setAuthOpen(true);
-          }}
         />
       )}
 
@@ -499,23 +525,89 @@ export function AppShell() {
         </div>
       )}
 
+      {/* Bottom-Right Real-Time Notification Popup */}
+      {latestToast &&
+        (() => {
+          const { Icon, badgeClass } = getNotificationVisualStyle(
+            latestToast.category,
+            latestToast.icon,
+          );
+          const timeLabel = formatNotificationTime(latestToast.createdAt);
+          return (
+            <div
+              role="status"
+              aria-label="New notification"
+              className={cn(
+                "cozy-card fixed right-4 left-4 z-50 overflow-hidden rounded-[24px] animate-in slide-in-from-bottom-5 duration-200 sm:right-6 sm:left-auto sm:w-96",
+                incomingInvite
+                  ? inGameMode
+                    ? "bottom-44 sm:bottom-48"
+                    : "bottom-64 sm:bottom-68"
+                  : inGameMode
+                    ? "bottom-4 sm:bottom-6"
+                    : "bottom-24 sm:bottom-26",
+              )}
+            >
+              <div className="flex items-start gap-2 p-3.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = latestToast.id;
+                    dismissToast();
+                    void markNotifAsRead(id).catch(() => undefined);
+                    void navigate("/notifs");
+                  }}
+                  className="flex min-w-0 flex-1 items-start gap-3 text-left outline-none cursor-pointer"
+                >
+                  <div
+                    className={cn(
+                      "relative grid size-10 shrink-0 place-items-center rounded-2xl",
+                      badgeClass,
+                    )}
+                  >
+                    <Icon className="size-4.5" />
+                    <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-primary ring-2 ring-white" />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <p className="truncate font-display text-sm font-bold text-foreground">
+                        {latestToast.title}
+                      </p>
+                      {timeLabel && (
+                        <span className="shrink-0 text-[11px] font-medium text-muted-foreground">
+                          · {timeLabel}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                      {latestToast.message}
+                    </p>
+                    <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
+                      <span>Open notifications</span>
+                      <ArrowRight className="size-3" />
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  aria-label="Dismiss notification"
+                  onClick={dismissToast}
+                  className="-mt-0.5 -mr-0.5 shrink-0 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
       <AuthDialog
         open={authOpen}
         onOpenChange={setAuthOpen}
         initialMode={authMode}
       />
-      {profileMounted && (
-        <Suspense fallback={null}>
-          <ProfileDialog
-            open={profileOpen}
-            onOpenChange={setProfileOpen}
-            onOpenAuth={(mode) => {
-              setAuthMode(mode ?? "signup");
-              setAuthOpen(true);
-            }}
-          />
-        </Suspense>
-      )}
       <JoinRoomDialog open={joinOpen} onOpenChange={setJoinOpen} />
       {settingsMounted && (
         <Suspense fallback={null}>
