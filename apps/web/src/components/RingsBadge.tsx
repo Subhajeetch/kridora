@@ -1,4 +1,3 @@
-import { motion, useReducedMotion, type Transition } from "framer-motion";
 import { useId } from "react";
 import { cn } from "@/lib/utils";
 
@@ -7,12 +6,9 @@ interface RingsBadgeProps {
   className?: string;
 }
 
-const bumpSpring: Transition = { type: "spring", stiffness: 420, damping: 18 };
-
 /** Shows the player's Rings balance. */
 export function RingsBadge({ rings, className }: RingsBadgeProps) {
   const gradId = useId();
-  const reduce = useReducedMotion();
 
   return (
     <span
@@ -55,15 +51,9 @@ export function RingsBadge({ rings, className }: RingsBadgeProps) {
           strokeLinecap="round"
         />
       </svg>
-      <motion.span
-        key={rings ?? "empty"}
-        initial={reduce ? false : { scale: 1.2 }}
-        animate={{ scale: 1 }}
-        transition={bumpSpring}
-        className="inline-block font-display tabular-nums"
-      >
+      <span className="inline-block font-display tabular-nums">
         {rings === undefined ? "-" : rings.toLocaleString()}
-      </motion.span>
+      </span>
       <span className="sr-only">Rings</span>
     </span>
   );

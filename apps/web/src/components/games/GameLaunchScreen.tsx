@@ -1,5 +1,4 @@
 import type { RoomSnapshot } from "@kridora/shared";
-import { motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { GameThumbnail } from "@/components/games/GameThumbnail";
@@ -22,7 +21,11 @@ export function GameLaunchScreen({
   onBackToRoom,
   statusMessage,
 }: GameLaunchScreenProps) {
-  const reduce = useReducedMotion();
+  const [reduce] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
   const [progress, setProgress] = useState(() => (reduce ? 100 : 0));
   const [slowLoading, setSlowLoading] = useState(false);
   const completedRef = useRef(false);
@@ -90,17 +93,13 @@ export function GameLaunchScreen({
 
   return (
     <div className="relative mx-auto flex w-full max-w-sm flex-col items-center justify-center px-4 py-10 text-center">
-      <motion.div
-        initial={reduce ? false : { opacity: 0, scale: 0.96, y: 8 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-        className="flex w-full flex-col items-center text-center"
-      >
+      <div className="flex w-full flex-col items-center text-center animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-2 duration-200 motion-reduce:animate-none">
         {/* 1:1 Square Game Artwork */}
         <div className="size-24 overflow-hidden rounded-[26px] border border-white/15 bg-white/5 shadow-[0_18px_40px_-12px_rgba(236,86,26,0.45)] sm:size-28">
           <GameThumbnail
             slug={room.gameSlug}
             name={gameName}
+            priority
             className="size-full object-cover"
           />
         </div>
@@ -138,7 +137,7 @@ export function GameLaunchScreen({
             <span>Back to Lobby</span>
           </button>
         )}
-      </motion.div>
+      </div>
     </div>
   );
 }

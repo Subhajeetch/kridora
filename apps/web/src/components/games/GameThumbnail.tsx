@@ -7,14 +7,29 @@ interface GameThumbnailProps {
   slug: string;
   name: string;
   className?: string;
+  priority?: boolean;
 }
 
 type ImageState = { src: string; status: "loaded" | "error" } | null;
 
-export function GameThumbnail({ slug, name, className }: GameThumbnailProps) {
+const loadedThumbnailSrcs = new Set<string>();
+
+export function GameThumbnail({
+  slug,
+  name,
+  className,
+  priority = false,
+}: GameThumbnailProps) {
   const src = getGameThumbnailSrc(slug);
-  const [state, setState] = useState<ImageState>(null);
-  const status = state && state.src === src ? state.status : "loading";
+  const isCached = loadedThumbnailSrcs.has(src);
+  const [state, setState] = useState<ImageState>(() =>
+    isCached ? { src, status: "loaded" } : null,
+  );
+  const status = isCached
+    ? "loaded"
+    : state && state.src === src
+      ? state.status
+      : "loading";
 
   return (
     <div
@@ -43,13 +58,18 @@ export function GameThumbnail({ slug, name, className }: GameThumbnailProps) {
         <img
           src={src}
           alt={name}
-          loading="lazy"
+          loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : undefined}
           decoding="async"
           draggable={false}
-          onLoad={() => setState({ src, status: "loaded" })}
+          onLoad={() => {
+            loadedThumbnailSrcs.add(src);
+            setState({ src, status: "loaded" });
+          }}
           onError={() => setState({ src, status: "error" })}
           className={cn(
-            "absolute inset-0 size-full object-cover transition-opacity duration-300",
+            "absolute inset-0 size-full object-cover",
+            !isCached && "transition-opacity duration-200",
             status === "loaded" ? "opacity-100" : "opacity-0",
           )}
         />

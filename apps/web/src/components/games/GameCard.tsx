@@ -1,5 +1,4 @@
 import type { GameDefinition } from "@kridora/shared";
-import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowRight,
   ChevronRight,
@@ -8,7 +7,6 @@ import {
   List,
   Users,
 } from "lucide-react";
-import { useId } from "react";
 import { Link } from "react-router";
 import { BetaBadge } from "@/components/games/BetaBadge";
 import { GameThumbnail } from "@/components/games/GameThumbnail";
@@ -19,12 +17,14 @@ interface GameCardProps {
   game: GameDefinition;
   layout?: GameViewMode;
   compactGrid?: boolean;
+  priority?: boolean;
 }
 
 export function GameCard({
   game,
   layout = "list",
   compactGrid = false,
+  priority = false,
 }: GameCardProps) {
   if (layout === "list") {
     return (
@@ -39,6 +39,7 @@ export function GameCard({
               <GameThumbnail
                 slug={game.slug}
                 name={game.name}
+                priority={priority}
                 className="size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.05]"
               />
             </div>
@@ -103,6 +104,7 @@ export function GameCard({
           <GameThumbnail
             slug={game.slug}
             name={game.name}
+            priority={priority}
             className="size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
           />
           {game.isBeta && (
@@ -152,9 +154,6 @@ export function GameViewToggle({
   onChange,
   className,
 }: GameViewToggleProps) {
-  const layoutId = useId();
-  const reduce = useReducedMotion();
-
   const options: Array<{
     value: GameViewMode;
     label: string;
@@ -169,10 +168,19 @@ export function GameViewToggle({
       role="group"
       aria-label="Game card layout"
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-2xl bg-[#f3e6da] p-1 ring-1 ring-[#7c4e2e]/10",
+        "relative inline-flex shrink-0 items-center gap-1 rounded-2xl bg-[#f3e6da] p-1 ring-1 ring-[#7c4e2e]/10",
         className,
       )}
     >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute top-1 left-1 size-8.5 rounded-xl bg-white shadow-[0_2px_8px_-2px_rgba(124,68,32,0.2)] ring-1 ring-[#7c4e2e]/8 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          mode === "list"
+            ? "translate-x-[calc(100%+0.25rem)]"
+            : "translate-x-0",
+        )}
+      />
       {options.map((opt) => {
         const active = mode === opt.value;
         const Icon = opt.icon;
@@ -185,26 +193,11 @@ export function GameViewToggle({
             aria-pressed={active}
             title={opt.label}
             className={cn(
-              "relative grid size-8.5 place-items-center rounded-xl transition-colors duration-150 outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/40",
+              "relative z-10 grid size-8.5 place-items-center rounded-xl transition-colors duration-150 outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/40",
               active ? "text-primary" : "text-[#8a7c73] hover:text-foreground",
             )}
           >
-            {active && (
-              <motion.span
-                layoutId={`game-view-toggle-${layoutId}`}
-                transition={
-                  reduce
-                    ? { duration: 0.1 }
-                    : {
-                        type: "spring",
-                        stiffness: 460,
-                        damping: 32,
-                      }
-                }
-                className="absolute inset-0 rounded-xl bg-white shadow-[0_2px_8px_-2px_rgba(124,68,32,0.2)] ring-1 ring-[#7c4e2e]/8"
-              />
-            )}
-            <Icon className="relative z-10 size-4.5" strokeWidth={2.1} />
+            <Icon className="size-4.5" strokeWidth={2.1} />
           </button>
         );
       })}
