@@ -1,5 +1,4 @@
 import type { RoomSnapshot } from "@kridora/shared";
-import { motion, useReducedMotion } from "framer-motion";
 import {
   Gamepad2,
   Hash,
@@ -8,13 +7,14 @@ import {
   SlidersHorizontal,
   User,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { cn } from "@/lib/utils";
 
 interface LiquidGlassDockProps {
   activeRoom: RoomSnapshot | null;
   isSignedIn: boolean;
+  isSessionPending?: boolean;
   userName?: string | null | undefined;
   userImage?: string | null | undefined;
   onOpenJoin: () => void;
@@ -48,6 +48,7 @@ function getInitial(name?: string | null): string {
 export function LiquidGlassDock({
   activeRoom,
   isSignedIn,
+  isSessionPending = false,
   userName,
   userImage,
   onOpenJoin,
@@ -57,8 +58,12 @@ export function LiquidGlassDock({
 }: LiquidGlassDockProps) {
   const location = useLocation();
   const navigate = useNavigate();
-  const reduce = useReducedMotion();
   const [imgError, setImgError] = useState(false);
+
+  const listRef = useRef<HTMLUListElement>(null);
+  const lensRef = useRef<HTMLSpanElement>(null);
+  const activeButtonRef = useRef<HTMLButtonElement>(null);
+  const hasPositionedRef = useRef(false);
 
   const path = location.pathname;
   const isHome = path === "/";
@@ -68,8 +73,60 @@ export function LiquidGlassDock({
     path.startsWith("/join/") ||
     path.includes("/join/");
   const isGames = !isHome && !isRoomRoute && !isUtilityRoute;
+  const activeTab: "home" | "games" | "room" | "none" = isHome
+    ? "home"
+    : isRoomRoute
+      ? "room"
+      : isGames
+        ? "games"
+        : "none";
 
   const hasAvatar = Boolean(isSignedIn && userImage && !imgError);
+  const hasActiveRoom = Boolean(activeRoom);
+
+  useLayoutEffect(() => {
+    const listEl = listRef.current;
+    const lensEl = lensRef.current;
+    if (!listEl || !lensEl) return;
+
+    const positionLens = (animate: boolean) => {
+      const activeBtn = activeButtonRef.current;
+      if (!activeBtn) {
+        lensEl.style.opacity = "0";
+        hasPositionedRef.current = false;
+        return;
+      }
+
+      const left = activeBtn.offsetLeft;
+      const top = activeBtn.offsetTop;
+      const width = activeBtn.offsetWidth;
+      const height = activeBtn.offsetHeight;
+
+      if (!animate || !hasPositionedRef.current) {
+        lensEl.style.transition = "none";
+      } else {
+        lensEl.style.transition = "";
+      }
+
+      lensEl.style.width = `${width}px`;
+      lensEl.style.height = `${height}px`;
+      lensEl.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+      lensEl.style.opacity = "1";
+
+      if (!animate || !hasPositionedRef.current) {
+        void lensEl.offsetWidth;
+        lensEl.style.transition = "";
+        hasPositionedRef.current = true;
+      }
+    };
+
+    positionLens(true);
+
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => positionLens(false));
+    observer.observe(listEl);
+    return () => observer.disconnect();
+  }, [activeTab, hasActiveRoom, isSignedIn, isSessionPending]);
 
   const items: DockItemConfig[] = [
     {
@@ -124,7 +181,7 @@ export function LiquidGlassDock({
     },
     {
       id: "account",
-      label: isSignedIn ? "Profile" : "Sign In",
+      label: isSignedIn ? "Profile" : isSessionPending ? "Account" : "Sign In",
       active: false,
       icon: isSignedIn ? (
         hasAvatar ? (
@@ -142,7 +199,11 @@ export function LiquidGlassDock({
       ) : (
         <User className="size-[21px]" strokeWidth={1.9} />
       ),
-      onClick: isSignedIn ? onOpenProfile : onOpenAuth,
+      onClick: isSignedIn
+        ? onOpenProfile
+        : isSessionPending
+          ? () => {}
+          : onOpenAuth,
     },
   ];
 
@@ -164,10 +225,22 @@ export function LiquidGlassDock({
           className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/95 to-transparent"
         />
 
-        <ul className="relative z-10 grid grid-cols-5 items-center gap-1 sm:flex sm:gap-1.5">
+        <ul
+          ref={listRef}
+          className="relative z-10 grid grid-cols-5 items-center gap-1 sm:flex sm:gap-1.5"
+        >
+          {/* GPU-composited sliding Liquid Glass active lens */}
+          <span
+            ref={lensRef}
+            aria-hidden="true"
+            style={{ opacity: 0 }}
+            className="liquid-glass-lens pointer-events-none absolute top-0 left-0 -z-10 rounded-2xl transition-[transform,width,height,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none sm:rounded-full"
+          />
+
           {items.map((item) => (
             <li key={item.id} className="flex justify-center">
               <button
+                ref={item.active ? activeButtonRef : undefined}
                 type="button"
                 onClick={item.onClick}
                 aria-current={item.active ? "page" : undefined}
@@ -182,24 +255,6 @@ export function LiquidGlassDock({
                       : "text-[#7d7068] hover:text-[#1f1916]",
                 )}
               >
-                {/* Sliding Liquid Glass active lens */}
-                {item.active && (
-                  <motion.span
-                    layoutId="kridora-dock-lens"
-                    transition={
-                      reduce
-                        ? { duration: 0.1 }
-                        : {
-                            type: "spring",
-                            stiffness: 420,
-                            damping: 32,
-                            mass: 0.8,
-                          }
-                    }
-                    className="liquid-glass-lens absolute inset-0 -z-10 rounded-2xl sm:rounded-full"
-                  />
-                )}
-
                 {/* Soft hover glass sheen for inactive items */}
                 {!item.active && (
                   <span

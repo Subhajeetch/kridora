@@ -73,10 +73,10 @@ export function RetroProgressBar({
       >
         <div
           className={cn(
-            "relative h-full rounded-full transition-[width] duration-150 ease-out",
+            "relative h-full w-full origin-left rounded-full transition-transform duration-150 ease-out motion-reduce:transition-none",
             fillGradient,
           )}
-          style={{ width: `${clamped}%` }}
+          style={{ transform: `scaleX(${clamped / 100})` }}
         >
           <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 rounded-full bg-white/30" />
         </div>

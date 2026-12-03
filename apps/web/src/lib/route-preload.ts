@@ -1,0 +1,35 @@
+let roomPagePreload: Promise<unknown> | null = null;
+let dialogsPreloaded = false;
+
+export const loadRoomPage = () => import("@/pages/RoomPage");
+export const loadInviteJoinPage = () => import("@/pages/InviteJoinPage");
+export const loadResetPasswordPage = () => import("@/pages/ResetPasswordPage");
+export const loadProfileDialog = () =>
+  import("@/components/ProfileDialog").then((m) => ({
+    default: m.ProfileDialog,
+  }));
+export const loadSettingsDialog = () =>
+  import("@/components/SettingsDialog").then((m) => ({
+    default: m.SettingsDialog,
+  }));
+
+/** Preloads the RoomPage chunk once so entering a room displays RoomJoiningLoader immediately. */
+export function preloadRoomPage(): void {
+  if (!roomPagePreload) {
+    roomPagePreload = loadRoomPage().catch(() => {
+      roomPagePreload = null;
+    });
+  }
+}
+
+/** Preloads secondary shell dialogs during browser idle time. */
+export function preloadShellDialogs(): void {
+  if (dialogsPreloaded) return;
+  dialogsPreloaded = true;
+  void loadProfileDialog().catch(() => {
+    dialogsPreloaded = false;
+  });
+  void loadSettingsDialog().catch(() => {
+    dialogsPreloaded = false;
+  });
+}

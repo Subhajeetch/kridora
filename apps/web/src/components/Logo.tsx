@@ -7,6 +7,8 @@ export function LogoMark({ className }: { className?: string }) {
       src="/kridora-logo.webp"
       alt="Kridora logo"
       aria-hidden="true"
+      decoding="async"
+      fetchPriority="high"
       className={cn(
         "size-7 shrink-0 object-contain drop-shadow-[0_2px_6px_rgba(236,86,26,0.22)]",
         className,

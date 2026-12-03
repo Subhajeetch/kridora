@@ -1,4 +1,3 @@
-import { motion, useReducedMotion, type Transition } from "framer-motion";
 import { useState } from "react";
 
 interface PlayerHudProps {
@@ -10,8 +9,6 @@ interface PlayerHudProps {
   isVerified?: boolean;
   onClick?: () => void;
 }
-
-const barSpring: Transition = { type: "spring", stiffness: 180, damping: 24 };
 
 function getInitial(name: string): string {
   const trimmed = (name ?? "").trim();
@@ -50,7 +47,6 @@ export function PlayerHud({
   isVerified,
   onClick,
 }: PlayerHudProps) {
-  const reduce = useReducedMotion();
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const hasImage = Boolean(image && failedSrc !== image);
   const initial = getInitial(name);
@@ -118,11 +114,9 @@ export function PlayerHud({
               className="h-1.5 w-12 overflow-hidden rounded-full bg-[#efe2d5]"
               aria-label="XP progress"
             >
-              <motion.div
-                className="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#f68a44] to-[#ec561a]"
-                initial={reduce ? false : { scaleX: 0 }}
-                animate={{ scaleX: ratio ?? 0 }}
-                transition={barSpring}
+              <div
+                className="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#f68a44] to-[#ec561a] transition-transform duration-300 ease-out motion-reduce:transition-none"
+                style={{ transform: `scaleX(${ratio ?? 0})` }}
               />
             </div>
           </div>

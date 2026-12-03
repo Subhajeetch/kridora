@@ -313,7 +313,7 @@ function GenreFilterBar({
             key={side}
             aria-hidden="true"
             className={cn(
-              "pointer-events-none absolute inset-y-0 z-10 w-13 backdrop-blur-[8px] transition-opacity duration-200 sm:w-18",
+              "pointer-events-none absolute inset-y-0 z-10 w-13 transition-opacity duration-200 sm:w-18",
               side === "left" ? "left-0" : "right-0",
               visible ? "opacity-100" : "opacity-0",
             )}
@@ -453,8 +453,13 @@ export default function GamesPage() {
                 : "grid-cols-2 gap-3.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 lg:gap-5",
             )}
           >
-            {filteredGames.map((game) => (
-              <GameCard key={game.slug} game={game} layout={viewMode} />
+            {filteredGames.map((game, index) => (
+              <GameCard
+                key={game.slug}
+                game={game}
+                layout={viewMode}
+                priority={index < 4}
+              />
             ))}
           </ul>
         )}

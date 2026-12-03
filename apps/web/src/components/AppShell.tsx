@@ -1,70 +1,44 @@
 import { ArrowRight, Gamepad2, Search, WifiOff, X } from "lucide-react";
 import {
+  Suspense,
   useCallback,
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type FormEvent,
 } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { AuthDialog } from "@/components/AuthDialog";
 import { Background } from "@/components/Background";
 import { JoinRoomDialog } from "@/components/JoinRoomDialog";
 import { LiquidGlassDock } from "@/components/LiquidGlassDock";
 import { Logo } from "@/components/Logo";
 import { MusicController } from "@/components/MusicController";
-import { PageTransition } from "@/components/PageTransition";
 import { PlayerHud } from "@/components/PlayerHud";
-import { ProfileDialog } from "@/components/ProfileDialog";
 import { RingsBadge } from "@/components/RingsBadge";
-import { SettingsDialog } from "@/components/SettingsDialog";
-import { SplashScreen } from "@/components/SplashScreen";
 import { Button } from "@/components/ui/button";
 import { useProfile } from "@/hooks/useProfile";
 import { authClient } from "@/lib/auth-client";
 import { playNotificationSound } from "@/lib/audio-settings";
+import { lazyWithRetry } from "@/lib/chunk-reload";
+import {
+  loadProfileDialog,
+  loadSettingsDialog,
+  preloadRoomPage,
+  preloadShellDialogs,
+} from "@/lib/route-preload";
 import { socket } from "@/lib/socket";
 import { cn } from "@/lib/utils";
 import { useGameLayout } from "@/providers/game-layout-context";
 import { useRealtime } from "@/providers/realtime-context";
 
-const authStore = {
-  initialized: false,
-  listeners: new Set<() => void>(),
-  setInitialized() {
-    if (authStore.initialized) return;
-    authStore.initialized = true;
-    for (const listener of authStore.listeners) {
-      listener();
-    }
-  },
-  subscribe(listener: () => void) {
-    authStore.listeners.add(listener);
-    return () => {
-      authStore.listeners.delete(listener);
-    };
-  },
-  getSnapshot() {
-    return authStore.initialized;
-  },
-};
+const ProfileDialog = lazyWithRetry(loadProfileDialog);
+const SettingsDialog = lazyWithRetry(loadSettingsDialog);
 
 /** Layout shared by every page: cozy background, top bar, Liquid Glass dock, dialogs & toasts. */
 export function AppShell() {
   const navigate = useNavigate();
   const { data: rawSession, isPending } = authClient.useSession();
-  const isAuthInitialized = useSyncExternalStore(
-    authStore.subscribe,
-    authStore.getSnapshot,
-    () => false,
-  );
-  const [splashFinished, setSplashFinished] = useState(() => isAuthInitialized);
-
-  const handleSplashComplete = () => {
-    authStore.setInitialized();
-    setSplashFinished(true);
-  };
 
   const session =
     rawSession &&
@@ -83,8 +57,10 @@ export function AppShell() {
     "guest",
   );
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profileMounted, setProfileMounted] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsMounted, setSettingsMounted] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
   const location = useLocation();
@@ -176,11 +152,55 @@ export function AppShell() {
     };
   }, []);
 
-  if (!splashFinished && !isAuthInitialized) {
-    return (
-      <SplashScreen isReady={!isPending} onComplete={handleSplashComplete} />
-    );
-  }
+  // Reset scroll instantaneously on route change without transition blocking
+  useEffect(() => {
+    if (!inGameMode) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+  }, [location.pathname, inGameMode]);
+
+  // Preload RoomPage when entering a lobby, joining, or holding an active room
+  useEffect(() => {
+    if (
+      activeRoom ||
+      joinOpen ||
+      (location.pathname !== "/" &&
+        location.pathname !== "/games" &&
+        location.pathname !== "/reset-password")
+    ) {
+      preloadRoomPage();
+    }
+  }, [activeRoom, joinOpen, location.pathname]);
+
+  // Warm secondary dialog and room chunks once initial render settles
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if ("requestIdleCallback" in window) {
+      const id = window.requestIdleCallback(
+        () => {
+          preloadShellDialogs();
+          preloadRoomPage();
+        },
+        { timeout: 1500 },
+      );
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = setTimeout(() => {
+      preloadShellDialogs();
+      preloadRoomPage();
+    }, 600);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const openProfile = useCallback(() => {
+    setProfileMounted(true);
+    setProfileOpen(true);
+  }, []);
+
+  const openSettings = useCallback(() => {
+    setSettingsMounted(true);
+    setSettingsOpen(true);
+  }, []);
 
   return (
     <div
@@ -306,10 +326,15 @@ export function AppShell() {
                     !(session.user.isAnonymous ?? me?.user.isAnonymous) &&
                     (me?.user.emailVerified ?? session.user.emailVerified),
                   )}
-                  onClick={() => setProfileOpen(true)}
+                  onClick={openProfile}
                 />
                 <RingsBadge rings={me?.profile.rings} />
               </div>
+            ) : isPending ? (
+              <div
+                aria-hidden="true"
+                className="h-9.5 w-22 animate-pulse rounded-full bg-[#f4eae1]/90 sm:h-10 sm:w-28"
+              />
             ) : (
               <Button
                 type="button"
@@ -343,7 +368,16 @@ export function AppShell() {
           inGameMode && "min-h-0 overflow-hidden",
         )}
       >
-        <PageTransition />
+        <div
+          className={cn(
+            "w-full",
+            inGameMode
+              ? "flex h-full max-h-full min-h-0 w-full min-w-full flex-1 flex-col overflow-hidden px-0 pb-0"
+              : "mx-auto max-w-5xl px-4 pb-28 sm:pb-32",
+          )}
+        >
+          <Outlet />
+        </div>
       </main>
 
       {/* Bottom Dock (Phone) / Floating Apple Liquid Glass Dock (Tablet & Desktop) */}
@@ -351,11 +385,12 @@ export function AppShell() {
         <LiquidGlassDock
           activeRoom={activeRoom}
           isSignedIn={Boolean(session?.user)}
+          isSessionPending={isPending}
           userName={session?.user?.name}
           userImage={session?.user?.image}
           onOpenJoin={() => setJoinOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onOpenProfile={() => setProfileOpen(true)}
+          onOpenSettings={openSettings}
+          onOpenProfile={openProfile}
           onOpenAuth={() => {
             setAuthMode("login");
             setAuthOpen(true);
@@ -469,16 +504,24 @@ export function AppShell() {
         onOpenChange={setAuthOpen}
         initialMode={authMode}
       />
-      <ProfileDialog
-        open={profileOpen}
-        onOpenChange={setProfileOpen}
-        onOpenAuth={(mode) => {
-          setAuthMode(mode ?? "signup");
-          setAuthOpen(true);
-        }}
-      />
+      {profileMounted && (
+        <Suspense fallback={null}>
+          <ProfileDialog
+            open={profileOpen}
+            onOpenChange={setProfileOpen}
+            onOpenAuth={(mode) => {
+              setAuthMode(mode ?? "signup");
+              setAuthOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
       <JoinRoomDialog open={joinOpen} onOpenChange={setJoinOpen} />
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      {settingsMounted && (
+        <Suspense fallback={null}>
+          <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+        </Suspense>
+      )}
     </div>
   );
 }

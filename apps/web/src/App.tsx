@@ -1,18 +1,21 @@
 import { Suspense } from "react";
 import { Route, Routes } from "react-router";
 import { AppShell } from "@/components/AppShell";
-import { RealtimeProvider } from "@/providers/RealtimeProvider";
 import { lazyWithRetry } from "@/lib/chunk-reload";
+import {
+  loadInviteJoinPage,
+  loadResetPasswordPage,
+  loadRoomPage,
+} from "@/lib/route-preload";
+import GameLobbyPage from "@/pages/GameLobbyPage";
+import GamesPage from "@/pages/GamesPage";
+import HomePage from "@/pages/HomePage";
+import NotFoundPage from "@/pages/NotFoundPage";
+import { RealtimeProvider } from "@/providers/RealtimeProvider";
 
-const HomePage = lazyWithRetry(() => import("@/pages/HomePage"));
-const GamesPage = lazyWithRetry(() => import("@/pages/GamesPage"));
-const GameLobbyPage = lazyWithRetry(() => import("@/pages/GameLobbyPage"));
-const RoomPage = lazyWithRetry(() => import("@/pages/RoomPage"));
-const InviteJoinPage = lazyWithRetry(() => import("@/pages/InviteJoinPage"));
-const ResetPasswordPage = lazyWithRetry(
-  () => import("@/pages/ResetPasswordPage"),
-);
-const NotFoundPage = lazyWithRetry(() => import("@/pages/NotFoundPage"));
+const RoomPage = lazyWithRetry(loadRoomPage);
+const InviteJoinPage = lazyWithRetry(loadInviteJoinPage);
+const ResetPasswordPage = lazyWithRetry(loadResetPasswordPage);
 
 /**
  * Routes:

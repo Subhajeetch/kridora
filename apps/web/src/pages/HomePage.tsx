@@ -38,7 +38,7 @@ export default function HomePage() {
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-20 -right-16 size-64 rounded-full bg-[#ffe1c6]/55 blur-3xl"
+          className="pointer-events-none absolute -top-24 -right-20 size-80 rounded-full bg-[radial-gradient(circle,rgba(255,225,198,0.6)_0%,rgba(255,225,198,0)_68%)]"
         />
 
         <div className="relative z-10 max-w-2xl">
@@ -146,12 +146,13 @@ export default function HomePage() {
               : "grid-cols-2 gap-3.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 lg:gap-5",
           )}
         >
-          {popularGames.map((game) => (
+          {popularGames.map((game, index) => (
             <GameCard
               key={game.slug}
               game={game}
               layout={viewMode}
               compactGrid
+              priority={index < 4}
             />
           ))}
         </ul>
