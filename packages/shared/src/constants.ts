@@ -21,6 +21,8 @@ export const NOTIFICATION_MAX_ACTION_BUTTONS = 2;
 export const RESERVED_SLUGS = [
   "games",
   "profile",
+  "user",
+  "users",
   "notifs",
   "login",
   "signup",

@@ -8,6 +8,8 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { invalidateProfileCache } from "@/hooks/useProfile";
+import { invalidatePublicProfileCache } from "@/hooks/usePublicProfile";
 import { authClient } from "@/lib/auth-client";
 import { updateAudioSettings, useAudioSettings } from "@/lib/audio-settings";
 import { request } from "@/lib/socket";
@@ -76,6 +78,8 @@ export function SettingsDialog({
       if (activeRoom) await request("room:leave", {}).catch(() => undefined);
       setActiveRoom(null);
       await authClient.signOut();
+      invalidateProfileCache();
+      invalidatePublicProfileCache();
     } finally {
       onOpenChange(false);
       void navigate("/");

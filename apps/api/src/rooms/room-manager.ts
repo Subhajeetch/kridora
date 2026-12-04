@@ -224,6 +224,7 @@ export class RoomManager {
     }
 
     player.connected = true;
+    player.numericId = user.numericId ?? player.numericId ?? null;
     player.name = user.name;
     player.image = user.image;
     player.isAnonymous = user.isAnonymous;
@@ -472,6 +473,7 @@ export class RoomManager {
       players: [
         {
           userId: user.id,
+          numericId: user.numericId ?? null,
           name: user.name,
           image: user.image,
           isAnonymous: user.isAnonymous,
@@ -520,6 +522,8 @@ export class RoomManager {
     const existingPlayer = room.players.find((p) => p.userId === user.id);
     if (existingPlayer) {
       existingPlayer.connected = true;
+      existingPlayer.numericId =
+        user.numericId ?? existingPlayer.numericId ?? null;
       existingPlayer.name = user.name;
       existingPlayer.image = user.image;
       delete room.disconnectDeadlines[user.id];
@@ -544,6 +548,7 @@ export class RoomManager {
 
     room.players.push({
       userId: user.id,
+      numericId: user.numericId ?? null,
       name: user.name,
       image: user.image,
       isAnonymous: user.isAnonymous,

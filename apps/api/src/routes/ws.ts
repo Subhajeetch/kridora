@@ -1,3 +1,4 @@
+import { getOrCreateNumericId } from "@kridora/db";
 import type { SocketUser } from "@kridora/shared";
 import { Hono } from "hono";
 import {
@@ -45,14 +46,16 @@ function extractClientIp(c: {
 
 wsRoutes.post("/api/ws-ticket", sessionMiddleware, requireAuth, async (c) => {
   const user = c.get("user")!;
-  const ipHash = await hashClientIp(
-    extractClientIp(c),
-    c.env.BETTER_AUTH_SECRET,
-  );
+  const db = c.get("getDb")();
+  const [ipHash, numericId] = await Promise.all([
+    hashClientIp(extractClientIp(c), c.env.BETTER_AUTH_SECRET),
+    getOrCreateNumericId(db, user.id).catch(() => null),
+  ]);
 
   const ticket = await signWsTicket(
     {
       sub: user.id,
+      numericId,
       name: user.name,
       image: user.image,
       isAnonymous: user.isAnonymous,
@@ -95,6 +98,7 @@ wsRoutes.get("/ws", async (c) => {
         if (consumed) {
           socketUser = {
             id: claims.sub,
+            numericId: claims.numericId ?? null,
             name: claims.name,
             image: claims.image,
             isAnonymous: claims.isAnonymous,
@@ -108,8 +112,13 @@ wsRoutes.get("/ws", async (c) => {
   if (!socketUser) {
     const resolved = await resolveSessionFromRequest(c);
     if (resolved?.user) {
+      const numericId = await getOrCreateNumericId(
+        c.get("getDb")(),
+        resolved.user.id,
+      ).catch(() => null);
       socketUser = {
         id: resolved.user.id,
+        numericId,
         name: resolved.user.name,
         image: resolved.user.image,
         isAnonymous: resolved.user.isAnonymous,
