@@ -175,6 +175,7 @@ export function AppShell() {
       (location.pathname !== "/" &&
         location.pathname !== "/games" &&
         location.pathname !== "/profile" &&
+        !location.pathname.startsWith("/user/") &&
         location.pathname !== "/notifs" &&
         location.pathname !== "/reset-password")
     ) {

@@ -27,12 +27,14 @@ export interface DialogContentProps extends ComponentProps<
   typeof DialogPrimitive.Popup
 > {
   raw?: boolean;
+  container?: DialogPrimitive.Portal.Props["container"];
 }
 
 export function DialogContent({
   className,
   children,
   raw,
+  container,
   ...props
 }: DialogContentProps) {
   const classStr = typeof className === "string" ? className : "";
@@ -40,7 +42,7 @@ export function DialogContent({
 
   if (isRaw) {
     return (
-      <DialogPrimitive.Portal>
+      <DialogPrimitive.Portal container={container}>
         <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-[#1f1611]/55 backdrop-blur-[4px] transition-opacity duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
         <DialogPrimitive.Popup
           className={cn(
@@ -57,7 +59,7 @@ export function DialogContent({
   }
 
   return (
-    <DialogPrimitive.Portal>
+    <DialogPrimitive.Portal container={container}>
       <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-[#1f1611]/45 backdrop-blur-[4px] transition-opacity duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
       <DialogPrimitive.Popup
         className={cn(

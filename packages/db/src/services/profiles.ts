@@ -118,6 +118,90 @@ export async function findUserByNumericId(
   };
 }
 
+export interface PublicUserProfileRow {
+  userId: string;
+  numericId: string;
+  name: string;
+  image: string | null;
+  isAnonymous: boolean;
+  emailVerified: boolean;
+  createdAt: Date;
+  xp: number;
+  gamesPlayed: number;
+  gamesWon: number;
+}
+
+/**
+ * Fast primary-key lookup for a player's numericId, falling back to `ensureProfile`
+ * only if the profile or numericId has not yet been initialized.
+ */
+export async function getOrCreateNumericId(
+  db: Database,
+  userId: string,
+): Promise<string> {
+  const [row] = await db
+    .select({ numericId: playerProfiles.numericId })
+    .from(playerProfiles)
+    .where(eq(playerProfiles.userId, userId))
+    .limit(1);
+
+  if (row?.numericId) {
+    return row.numericId;
+  }
+
+  const profile = await ensureProfile(db, userId);
+  if (!profile.numericId) {
+    throw new Error(`Numeric ID unavailable for user ${userId}`);
+  }
+  return profile.numericId;
+}
+
+/**
+ * Fetches strictly public profile columns via the indexed `player_profiles.numeric_id` unique index.
+ * Sensitive fields (email, role, wallet balance, settings) are never selected.
+ */
+export async function getPublicUserProfileByNumericId(
+  db: Database,
+  numericId: string,
+): Promise<PublicUserProfileRow | null> {
+  const cleanId = numericId.trim();
+  if (!cleanId || !/^[0-9]{4,10}$/.test(cleanId)) return null;
+
+  const [row] = await db
+    .select({
+      userId: playerProfiles.userId,
+      numericId: playerProfiles.numericId,
+      name: user.name,
+      image: user.image,
+      isAnonymous: user.isAnonymous,
+      emailVerified: user.emailVerified,
+      createdAt: user.createdAt,
+      xp: playerProfiles.xp,
+      gamesPlayed: playerProfiles.gamesPlayed,
+      gamesWon: playerProfiles.gamesWon,
+    })
+    .from(playerProfiles)
+    .innerJoin(user, eq(playerProfiles.userId, user.id))
+    .where(eq(playerProfiles.numericId, cleanId))
+    .limit(1);
+
+  if (!row || !row.numericId) return null;
+
+  return {
+    userId: row.userId,
+    numericId: row.numericId,
+    name: row.name,
+    image: row.image ?? null,
+    isAnonymous: Boolean(row.isAnonymous),
+    emailVerified: Boolean(row.emailVerified),
+    createdAt:
+      row.createdAt instanceof Date ? row.createdAt : new Date(row.createdAt),
+    xp: Math.max(0, row.xp ?? 0),
+    gamesPlayed: Math.max(0, row.gamesPlayed ?? 0),
+    gamesWon: Math.max(0, row.gamesWon ?? 0),
+  };
+}
+
 /**
  * Grants XP to a player profile.
  * Only verified accounts (with an email) receive XP and level progression.

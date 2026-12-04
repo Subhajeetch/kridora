@@ -1,5 +1,6 @@
 import { DISPLAY_NAME_MAX_LENGTH, GAME_DEFINITIONS } from "@kridora/shared";
 import {
+  ArrowUpRight,
   Check,
   ChevronRight,
   Coins,
@@ -25,6 +26,7 @@ import { AuthPanel } from "@/components/AuthPanel";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { invalidateProfileCache, useProfile } from "@/hooks/useProfile";
+import { invalidatePublicProfileCache } from "@/hooks/usePublicProfile";
 import { authClient } from "@/lib/auth-client";
 import {
   computeXpProgress,
@@ -315,6 +317,7 @@ export default function ProfilePage() {
       setActiveRoom(null);
       await authClient.signOut();
       invalidateProfileCache();
+      invalidatePublicProfileCache();
       await refetchSession?.().catch(() => {});
     } finally {
       setLoggingOut(false);
@@ -728,6 +731,18 @@ export default function ProfilePage() {
               Share this ID with friends so they can invite you directly from
               any game room.
             </p>
+
+            {numericId && (
+              <div className="mt-4 border-t border-[#d47a36]/20 pt-3.5">
+                <Link
+                  to={`/user/${encodeURIComponent(numericId)}`}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8c4c22] transition-colors hover:text-[#2c190d]"
+                >
+                  <span>View public profile</span>
+                  <ArrowUpRight className="size-3.5 text-primary" />
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       </div>

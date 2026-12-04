@@ -60,6 +60,7 @@ export function rollSecureDie(sides = 6): number {
 
 export interface WsTicketClaims {
   sub: string;
+  numericId?: string | null;
   name: string;
   image: string | null;
   isAnonymous: boolean;

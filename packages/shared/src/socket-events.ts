@@ -384,6 +384,7 @@ export type InterServerEvents = Record<never, never>;
 
 export interface SocketUser {
   id: string;
+  numericId?: string | null;
   name: string;
   image: string | null;
   isAnonymous: boolean;

@@ -64,6 +64,7 @@ export function LiquidGlassDock({
   const isUtilityRoute =
     path === "/notifs" ||
     path === "/reset-password" ||
+    path.startsWith("/user/") ||
     path.startsWith("/join/") ||
     path.includes("/join/");
   const isGames = !isHome && !isRoomRoute && !isProfile && !isUtilityRoute;

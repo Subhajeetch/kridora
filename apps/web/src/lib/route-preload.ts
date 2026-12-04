@@ -6,9 +6,10 @@ export const loadRoomPage = () => import("@/pages/RoomPage");
 export const loadNotificationsPage = () => import("@/pages/NotificationsPage");
 export const loadInviteJoinPage = () => import("@/pages/InviteJoinPage");
 export const loadResetPasswordPage = () => import("@/pages/ResetPasswordPage");
-export const loadProfileDialog = () =>
-  import("@/components/ProfileDialog").then((m) => ({
-    default: m.ProfileDialog,
+export const loadUserProfilePage = () => import("@/pages/UserProfilePage");
+export const loadProfilePreview = () =>
+  import("@/components/ProfilePreview").then((m) => ({
+    default: m.ProfilePreview,
   }));
 export const loadSettingsDialog = () =>
   import("@/components/SettingsDialog").then((m) => ({
@@ -37,7 +38,7 @@ export function preloadNotificationsPage(): void {
 export function preloadShellDialogs(): void {
   if (dialogsPreloaded) return;
   dialogsPreloaded = true;
-  void loadProfileDialog().catch(() => {
+  void loadProfilePreview().catch(() => {
     dialogsPreloaded = false;
   });
   void loadSettingsDialog().catch(() => {

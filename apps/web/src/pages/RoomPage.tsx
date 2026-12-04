@@ -46,6 +46,7 @@ import { findEnabledGame } from "@/config/games";
 import { InGameRoomProvider } from "@/games/InGameRoomProvider";
 import { gameComponents, preloadGame } from "@/games/registry";
 import { useCountdown } from "@/hooks/useCountdown";
+import { useProfilePreview } from "@/hooks/useProfilePreview";
 import {
   playPlayerJoinSound,
   playPlayerLeaveSound,
@@ -200,6 +201,7 @@ function PlayerRow({
   room,
   isMe,
   canManage,
+  onOpenProfile,
   onMakeOwner,
   onKick,
   disabled,
@@ -208,6 +210,7 @@ function PlayerRow({
   room: RoomSnapshot;
   isMe: boolean;
   canManage: boolean;
+  onOpenProfile: () => void;
   onMakeOwner: () => void;
   onKick: () => void;
   disabled: boolean;
@@ -215,15 +218,25 @@ function PlayerRow({
   const isOwner = player.userId === room.ownerId;
   const inLobby = room.status === "lobby";
   const isReady = player.isReady || isOwner;
+  const canInspectProfile = Boolean(player.numericId);
 
   return (
-    <li className="flex items-center justify-between gap-3 rounded-2xl border border-[#7c4e2e]/9 bg-[#fcf8f4] px-3.5 py-3 transition-colors hover:bg-[#faf2ea]">
-      {/* Left: Avatar & Identity */}
-      <div className="flex min-w-0 items-center gap-3">
+    <li className="flex items-center justify-between gap-2 rounded-2xl border border-[#7c4e2e]/9 bg-[#fcf8f4] p-1.5 pr-3.5 transition-colors hover:bg-[#faf2ea]">
+      {/* Left: Clickable Avatar & Identity Card Trigger */}
+      <button
+        type="button"
+        disabled={!canInspectProfile}
+        onClick={onOpenProfile}
+        aria-label={`View ${player.name}'s profile`}
+        className={cn(
+          "group flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+          canInspectProfile ? "cursor-pointer" : "cursor-default",
+        )}
+      >
         <div className="relative shrink-0">
           <div
             className={cn(
-              "grid size-10.5 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-sm font-bold text-white shadow-xs select-none",
+              "grid size-10.5 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-sm font-bold text-white shadow-xs transition-shadow select-none group-hover:ring-2 group-hover:ring-primary/35",
               !player.connected && "opacity-45 grayscale",
             )}
             aria-hidden="true"
@@ -252,11 +265,11 @@ function PlayerRow({
           />
         </div>
 
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span
               className={cn(
-                "truncate text-sm font-semibold",
+                "truncate text-sm font-semibold transition-colors group-hover:text-primary",
                 player.connected ? "text-foreground" : "text-muted-foreground",
               )}
             >
@@ -284,7 +297,7 @@ function PlayerRow({
             </div>
           )}
         </div>
-      </div>
+      </button>
 
       {/* Right: Host Controls & Status Pill */}
       <div className="flex shrink-0 items-center gap-1.5">
@@ -455,6 +468,7 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
   const navigate = useNavigate();
   const { setActiveRoom, clockOffset } = useRealtime();
   const { setInGameMode } = useGameLayout();
+  const { openProfilePreview, profilePreview } = useProfilePreview();
   const game = getGameDefinition(room.gameSlug);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -841,6 +855,14 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                     isMe={p.userId === userId}
                     canManage={isOwner}
                     disabled={busy}
+                    onOpenProfile={() => {
+                      if (!p.numericId) return;
+                      openProfilePreview(p.numericId, {
+                        name: p.name,
+                        image: p.image,
+                        isAnonymous: p.isAnonymous,
+                      });
+                    }}
                     onMakeOwner={() =>
                       void act(() =>
                         request("room:transfer-owner", {
@@ -1120,6 +1142,8 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
         open={inviteDialogOpen}
         onOpenChange={setInviteDialogOpen}
       />
+
+      {profilePreview}
 
       {/* Leave Room Confirmation Dialog (3s countdown) */}
       <Dialog open={leaveConfirmOpen} onOpenChange={handleLeaveOpenChange}>

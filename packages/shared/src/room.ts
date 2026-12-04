@@ -7,6 +7,7 @@ export type RoomStatus = "lobby" | "in_progress";
 
 export interface RoomPlayer {
   userId: string;
+  numericId?: string | null;
   name: string;
   image: string | null;
   isAnonymous: boolean;
