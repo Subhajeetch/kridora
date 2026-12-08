@@ -20,14 +20,24 @@ import {
   getNotificationVisualStyle,
 } from "@/components/notifications/notification-ui";
 import { RingsBadge } from "@/components/RingsBadge";
+import { QuickStatusModal } from "@/components/social/QuickStatusModal";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { useChatsRealtimeSync } from "@/hooks/useChats";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useNotificationRealtimeSync } from "@/hooks/useNotifications";
 import { useProfile } from "@/hooks/useProfile";
+import {
+  subscribeOpenSettingsDialog,
+  useSocialRealtimeSync,
+} from "@/hooks/useSocial";
 import { authClient } from "@/lib/auth-client";
 import { playNotificationSound } from "@/lib/audio-settings";
 import { lazyWithRetry } from "@/lib/chunk-reload";
+import { getPlayerInitial } from "@/lib/profile-utils";
 import {
   loadSettingsDialog,
+  preloadChatsPage,
   preloadNotificationsPage,
   preloadRoomPage,
   preloadShellDialogs,
@@ -59,8 +69,13 @@ export function AppShell() {
     dismissToast,
     markAsRead: markNotifAsRead,
   } = useNotificationRealtimeSync();
+  const { incomingRequestCount, quickStatusOpen, setQuickStatusOpen } =
+    useSocialRealtimeSync();
+  const { unreadChatCount, latestMessageToast, dismissMessageToast } =
+    useChatsRealtimeSync();
   const { activeRoom, notice, dismissNotice, connection } = useRealtime();
   const { inGameMode } = useGameLayout();
+  const isTabletOrDesktop = useMediaQuery("(min-width: 768px)");
 
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"guest" | "login" | "signup">(
@@ -160,12 +175,27 @@ export function AppShell() {
     };
   }, []);
 
+  const isChatsRoute =
+    location.pathname === "/chats" || location.pathname.startsWith("/chats/");
+
+  const isMobileActiveChat =
+    !inGameMode &&
+    !isTabletOrDesktop &&
+    location.pathname.startsWith("/chats/") &&
+    location.pathname.length > "/chats/".length;
+
+  const isFixedChatsLayout =
+    !inGameMode &&
+    isChatsRoute &&
+    !isMobileActiveChat &&
+    (Boolean(session?.user) || isPending);
+
   // Reset scroll instantaneously on route change without transition blocking
   useEffect(() => {
-    if (!inGameMode) {
+    if (!inGameMode && !isFixedChatsLayout && !isMobileActiveChat) {
       window.scrollTo({ top: 0, behavior: "instant" });
     }
-  }, [location.pathname, inGameMode]);
+  }, [location.pathname, inGameMode, isFixedChatsLayout, isMobileActiveChat]);
 
   // Preload RoomPage when entering a lobby, joining, or holding an active room
   useEffect(() => {
@@ -174,6 +204,8 @@ export function AppShell() {
       joinOpen ||
       (location.pathname !== "/" &&
         location.pathname !== "/games" &&
+        location.pathname !== "/chats" &&
+        !location.pathname.startsWith("/chats/") &&
         location.pathname !== "/profile" &&
         !location.pathname.startsWith("/user/") &&
         location.pathname !== "/notifs" &&
@@ -183,13 +215,14 @@ export function AppShell() {
     }
   }, [activeRoom, joinOpen, location.pathname]);
 
-  // Warm secondary dialog, notifications, and room chunks once initial render settles
+  // Warm secondary dialog, chats, notifications, and room chunks once initial render settles
   useEffect(() => {
     if (typeof window === "undefined") return;
     if ("requestIdleCallback" in window) {
       const id = window.requestIdleCallback(
         () => {
           preloadShellDialogs();
+          preloadChatsPage();
           preloadNotificationsPage();
           preloadRoomPage();
         },
@@ -199,6 +232,7 @@ export function AppShell() {
     }
     const timer = setTimeout(() => {
       preloadShellDialogs();
+      preloadChatsPage();
       preloadNotificationsPage();
       preloadRoomPage();
     }, 600);
@@ -214,27 +248,48 @@ export function AppShell() {
     return () => clearTimeout(timer);
   }, [latestToast, dismissToast]);
 
+  // Auto-dismiss real-time bottom-right chat message popup after 7s
+  useEffect(() => {
+    if (!latestMessageToast) return;
+    const timer = setTimeout(() => {
+      dismissMessageToast();
+    }, 7000);
+    return () => clearTimeout(timer);
+  }, [latestMessageToast, dismissMessageToast]);
+
   const openSettings = useCallback(() => {
     setSettingsMounted(true);
     setSettingsOpen(true);
   }, []);
 
+  useEffect(() => {
+    return subscribeOpenSettingsDialog(openSettings);
+  }, [openSettings]);
+
   const unreadBadge = formatUnreadBadgeCount(unreadCount);
   const isNotifsRoute = location.pathname === "/notifs";
+  const hidePlatformChrome = inGameMode || isMobileActiveChat;
+  const useFixedViewport = hidePlatformChrome || isFixedChatsLayout;
+  const baseToastBottomClass = hidePlatformChrome
+    ? "bottom-4 sm:bottom-6"
+    : "bottom-24 sm:bottom-26";
+  const stackedToastBottomClass = hidePlatformChrome
+    ? "bottom-40 sm:bottom-44"
+    : "bottom-60 sm:bottom-64";
 
   return (
     <div
       className={cn(
         "relative flex w-full min-w-full flex-col",
-        inGameMode
+        useFixedViewport
           ? "h-dvh max-h-dvh w-screen max-w-full overflow-hidden"
           : "min-h-dvh",
       )}
     >
-      {!inGameMode && <Background />}
+      {!hidePlatformChrome && <Background />}
       <MusicController />
 
-      {!inGameMode && (
+      {!hidePlatformChrome && (
         <header className="relative z-20 mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 pt-4 pb-2 sm:py-5">
           {/* Brand Wordmark */}
           <Link
@@ -385,7 +440,7 @@ export function AppShell() {
         </header>
       )}
 
-      {session && connection === "disconnected" && !inGameMode && (
+      {session && connection === "disconnected" && !hidePlatformChrome && (
         <div
           role="status"
           className="mx-auto mb-2 inline-flex w-fit items-center gap-2 rounded-full border border-amber-300/70 bg-amber-50 px-4 py-1.5 text-xs font-semibold text-amber-800 shadow-xs"
@@ -398,15 +453,17 @@ export function AppShell() {
       <main
         className={cn(
           "flex w-full min-w-full flex-1 flex-col",
-          inGameMode && "min-h-0 overflow-hidden",
+          useFixedViewport && "min-h-0 overflow-hidden",
         )}
       >
         <div
           className={cn(
             "w-full",
-            inGameMode
+            hidePlatformChrome
               ? "flex h-full max-h-full min-h-0 w-full min-w-full flex-1 flex-col overflow-hidden px-0 pb-0"
-              : "mx-auto max-w-5xl px-4 pb-28 sm:pb-32",
+              : isFixedChatsLayout
+                ? "mx-auto flex h-full min-h-0 w-full max-w-5xl flex-1 flex-col overflow-hidden px-4 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:pb-24"
+                : "mx-auto max-w-5xl px-4 pb-28 sm:pb-32",
           )}
         >
           <Outlet />
@@ -414,14 +471,15 @@ export function AppShell() {
       </main>
 
       {/* Bottom Dock (Phone) / Floating Apple Liquid Glass Dock (Tablet & Desktop) */}
-      {!inGameMode && (
+      {!hidePlatformChrome && (
         <LiquidGlassDock
           activeRoom={activeRoom}
           isSignedIn={Boolean(session?.user)}
           userName={session?.user?.name}
           userImage={session?.user?.image}
+          hasChatsBadge={unreadChatCount > 0 || incomingRequestCount > 0}
           onOpenJoin={() => setJoinOpen(true)}
-          onOpenSettings={openSettings}
+          onOpenQuickStatus={() => setQuickStatusOpen(true)}
         />
       )}
 
@@ -432,7 +490,7 @@ export function AppShell() {
           aria-label="Game invitation"
           className={cn(
             "cozy-card fixed right-4 left-4 z-50 rounded-[26px] p-4 animate-in slide-in-from-bottom-5 duration-200 sm:right-6 sm:left-auto sm:w-96",
-            inGameMode ? "bottom-4 sm:bottom-6" : "bottom-24 sm:bottom-26",
+            baseToastBottomClass,
           )}
         >
           <div className="flex flex-col gap-3.5">
@@ -506,7 +564,7 @@ export function AppShell() {
           role="status"
           className={cn(
             "cozy-card fixed right-4 left-4 z-50 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 animate-in slide-in-from-bottom-5 duration-200 sm:right-6 sm:left-auto sm:max-w-md",
-            inGameMode ? "bottom-4 sm:bottom-6" : "bottom-24 sm:bottom-26",
+            baseToastBottomClass,
           )}
         >
           <div className="flex min-w-0 items-center gap-2.5">
@@ -526,6 +584,72 @@ export function AppShell() {
         </div>
       )}
 
+      {/* Bottom-Right Real-Time Direct Message Popup */}
+      {latestMessageToast && (
+        <div
+          role="status"
+          aria-label="New message"
+          className={cn(
+            "cozy-card fixed right-4 left-4 z-50 overflow-hidden rounded-[24px] animate-in slide-in-from-bottom-5 duration-200 sm:right-6 sm:left-auto sm:w-96",
+            incomingInvite ? stackedToastBottomClass : baseToastBottomClass,
+          )}
+        >
+          <div className="flex items-start gap-2 p-3.5">
+            <button
+              type="button"
+              onClick={() => {
+                const targetConvId = latestMessageToast.conversationId;
+                dismissMessageToast();
+                void navigate(`/chats/${encodeURIComponent(targetConvId)}`);
+              }}
+              className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 text-left outline-none"
+            >
+              <div className="relative shrink-0">
+                <Avatar size="lg" className="ring-2 ring-[#fde5cf]">
+                  {latestMessageToast.senderImage && (
+                    <AvatarImage
+                      src={latestMessageToast.senderImage}
+                      alt={latestMessageToast.senderName}
+                    />
+                  )}
+                  <AvatarFallback className="bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-sm font-bold text-white">
+                    {getPlayerInitial(latestMessageToast.senderName)}
+                  </AvatarFallback>
+                </Avatar>
+                <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <p className="truncate font-display text-sm font-bold text-foreground">
+                    {latestMessageToast.senderName}
+                  </p>
+                  <span className="shrink-0 text-[11px] font-medium text-muted-foreground">
+                    · {formatNotificationTime(latestMessageToast.createdAt)}
+                  </span>
+                </div>
+                <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                  {latestMessageToast.preview}
+                </p>
+                <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
+                  <span>Open chat</span>
+                  <ArrowRight className="size-3" />
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              aria-label="Dismiss message"
+              onClick={dismissMessageToast}
+              className="-mt-0.5 -mr-0.5 shrink-0 cursor-pointer rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Bottom-Right Real-Time Notification Popup */}
       {latestToast &&
         (() => {
@@ -534,19 +658,14 @@ export function AppShell() {
             latestToast.icon,
           );
           const timeLabel = formatNotificationTime(latestToast.createdAt);
+          const hasToastAbove = Boolean(incomingInvite || latestMessageToast);
           return (
             <div
               role="status"
               aria-label="New notification"
               className={cn(
                 "cozy-card fixed right-4 left-4 z-50 overflow-hidden rounded-[24px] animate-in slide-in-from-bottom-5 duration-200 sm:right-6 sm:left-auto sm:w-96",
-                incomingInvite
-                  ? inGameMode
-                    ? "bottom-44 sm:bottom-48"
-                    : "bottom-64 sm:bottom-68"
-                  : inGameMode
-                    ? "bottom-4 sm:bottom-6"
-                    : "bottom-24 sm:bottom-26",
+                hasToastAbove ? stackedToastBottomClass : baseToastBottomClass,
               )}
             >
               <div className="flex items-start gap-2 p-3.5">
@@ -610,6 +729,10 @@ export function AppShell() {
         initialMode={authMode}
       />
       <JoinRoomDialog open={joinOpen} onOpenChange={setJoinOpen} />
+      <QuickStatusModal
+        open={quickStatusOpen}
+        onOpenChange={setQuickStatusOpen}
+      />
       {settingsMounted && (
         <Suspense fallback={null}>
           <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />

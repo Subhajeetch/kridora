@@ -1,5 +1,7 @@
+import type { MutualFriendDTO } from "@kridora/shared";
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowUpRight,
   Calendar,
   Check,
@@ -18,6 +20,9 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { MutualFriendsSection } from "@/components/social/MutualFriendsSection";
+import { PresencePill } from "@/components/social/PresenceAvatar";
+import { RelationshipActions } from "@/components/social/RelationshipActions";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -38,8 +43,10 @@ import {
 import { useFullscreenElement } from "@/hooks/useFullscreenElement";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { usePublicProfile } from "@/hooks/usePublicProfile";
+import { useLivePresenceOverride } from "@/hooks/useSocial";
 import { authClient } from "@/lib/auth-client";
 import { computeXpProgress, getPlayerInitial } from "@/lib/profile-utils";
+import { getActiveCustomStatus } from "@/lib/social-api";
 import {
   exitFullscreenIfActive,
   formatMemberSince,
@@ -92,12 +99,35 @@ export function ProfilePreview({
   const fullscreenElement = useFullscreenElement();
   const portalContainer = container ?? fullscreenElement ?? undefined;
 
+  // Support inspecting a mutual friend inline without leaving the current room/match
+  const [inspectedFriend, setInspectedFriend] =
+    useState<MutualFriendDTO | null>(null);
+  const [prevPropKey, setPrevPropKey] = useState(`${numericId ?? ""}:${open}`);
+
+  const currentPropKey = `${numericId ?? ""}:${open}`;
+  if (currentPropKey !== prevPropKey) {
+    setPrevPropKey(currentPropKey);
+    setInspectedFriend(null);
+  }
+
+  const activeNumericId = inspectedFriend?.numericId ?? numericId;
+  const activeFallback: ProfilePreviewFallback | null | undefined =
+    inspectedFriend
+      ? {
+          name: inspectedFriend.name,
+          image: inspectedFriend.image,
+          isAnonymous: inspectedFriend.isAnonymous,
+        }
+      : fallbackPlayer;
+
   const isAuthenticated = Boolean(session?.user);
-  const shouldFetch = open && Boolean(numericId) && isAuthenticated;
+  const shouldFetch = open && Boolean(activeNumericId) && isAuthenticated;
   const { profile, loading, refreshing, error, refresh } = usePublicProfile(
-    numericId,
+    activeNumericId,
     { enabled: shouldFetch },
   );
+
+  const livePresenceOverride = useLivePresenceOverride(activeNumericId);
 
   const [failedAvatarSrc, setFailedAvatarSrc] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
@@ -112,17 +142,31 @@ export function ProfilePreview({
   }, []);
 
   // Guests and registered accounts may open the preview; unauthenticated visitors cannot.
-  if (!isAuthenticated || !numericId) return null;
+  if (!isAuthenticated || !activeNumericId) return null;
 
-  const resolvedNumericId = profile?.numericId || numericId;
-  const displayName = profile?.name || fallbackPlayer?.name || "Player";
-  const avatarUrl = profile ? profile.image : (fallbackPlayer?.image ?? null);
+  const resolvedNumericId = profile?.numericId || activeNumericId;
+  const displayName = profile?.name || activeFallback?.name || "Player";
+  const avatarUrl = profile ? profile.image : (activeFallback?.image ?? null);
   const hasAvatar = Boolean(avatarUrl && failedAvatarSrc !== avatarUrl);
   const isGuest = profile
     ? profile.isAnonymous
-    : Boolean(fallbackPlayer?.isAnonymous);
+    : Boolean(activeFallback?.isAnonymous);
   const isVerified = profile ? profile.isVerified : false;
   const memberSince = profile ? formatMemberSince(profile.memberSince) : null;
+
+  const isBlockedEitherWay =
+    profile?.relationship === "blocked" ||
+    profile?.relationship === "restricted";
+  const effectivePresence = isBlockedEitherWay
+    ? "offline"
+    : (livePresenceOverride?.presence ?? profile?.presence ?? "offline");
+  const activeCustomStatus = isBlockedEitherWay
+    ? null
+    : getActiveCustomStatus(
+        livePresenceOverride
+          ? livePresenceOverride.customStatus
+          : profile?.customStatus,
+      );
 
   const gamesPlayed = profile?.stats.gamesPlayed ?? 0;
   const gamesWon = profile?.stats.gamesWon ?? 0;
@@ -163,7 +207,7 @@ export function ProfilePreview({
 
   function handleFullProfileClick() {
     if (!resolvedNumericId) return;
-    if (onViewFullProfile) {
+    if (onViewFullProfile && !inspectedFriend) {
       onOpenChange(false);
       onViewFullProfile(resolvedNumericId);
       return;
@@ -172,94 +216,117 @@ export function ProfilePreview({
   }
 
   const headerVisual = (
-    <div
-      className={cn(
-        "flex items-center gap-3.5",
-        !useMobileDrawer && "pr-8",
-        isCompactLandscape && "gap-3",
+    <div className="space-y-2.5">
+      {inspectedFriend && (
+        <button
+          type="button"
+          onClick={() => setInspectedFriend(null)}
+          className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#fcf7f2] px-2.5 py-1 text-[11px] font-semibold text-[#5e5149] ring-1 ring-[#7c4e2e]/10 transition-colors hover:bg-[#fde5cf]/60 hover:text-foreground"
+        >
+          <ArrowLeft className="size-3" />
+          <span>Back to {fallbackPlayer?.name || "previous player"}</span>
+        </button>
       )}
-    >
-      <div className="relative shrink-0">
-        {hasAvatar ? (
-          <img
-            src={avatarUrl!}
-            alt={displayName}
-            onError={() => setFailedAvatarSrc(avatarUrl ?? null)}
-            className={cn(
-              "rounded-full object-cover ring-3 ring-[#fde5cf] shadow-sm",
-              isCompactLandscape ? "size-13" : "size-16",
-            )}
-          />
-        ) : (
-          <div
-            className={cn(
-              "grid place-items-center rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display font-bold text-white ring-3 ring-[#fde5cf] shadow-sm",
-              isCompactLandscape ? "size-13 text-xl" : "size-16 text-2xl",
-            )}
-          >
-            {getPlayerInitial(displayName)}
-          </div>
+
+      <div
+        className={cn(
+          "flex items-center gap-3.5",
+          !useMobileDrawer && "pr-8",
+          isCompactLandscape && "gap-3",
         )}
-
-        {isVerified && (
-          <span
-            title="Verified Player"
-            className="absolute -right-0.5 -bottom-0.5 grid size-6 place-items-center rounded-full bg-[#dcf5e4] text-[#1b6b3a] ring-2 ring-white shadow-xs"
-          >
-            <ShieldCheck className="size-3.5" />
-          </span>
-        )}
-      </div>
-
-      <div className="min-w-0 flex-1">
-        {loading && !fallbackPlayer?.name ? (
-          <div className="space-y-2">
-            <div className="h-6 w-36 animate-pulse rounded-full bg-[#f4eae1]" />
-            <div className="h-4 w-24 animate-pulse rounded-full bg-[#f7efe7]" />
-          </div>
-        ) : (
-          <>
-            <div className="flex min-w-0 items-center gap-2">
-              {useMobileDrawer ? (
-                <DrawerTitle className="truncate font-display text-xl font-bold text-[#1f1916]">
-                  {displayName}
-                </DrawerTitle>
-              ) : (
-                <DialogTitle className="truncate font-display text-xl font-bold text-[#1f1916]">
-                  {displayName}
-                </DialogTitle>
+      >
+        <div className="relative shrink-0">
+          {hasAvatar ? (
+            <img
+              src={avatarUrl!}
+              alt={displayName}
+              onError={() => setFailedAvatarSrc(avatarUrl ?? null)}
+              className={cn(
+                "rounded-full object-cover ring-3 ring-[#fde5cf] shadow-sm",
+                isCompactLandscape ? "size-13" : "size-16",
               )}
-
-              {profile?.isSelf && (
-                <span className="shrink-0 rounded-full bg-[#fde5cf] px-2 py-0.5 text-[10px] font-semibold text-[#a84214]">
-                  You
-                </span>
+            />
+          ) : (
+            <div
+              className={cn(
+                "grid place-items-center rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display font-bold text-white ring-3 ring-[#fde5cf] shadow-sm",
+                isCompactLandscape ? "size-13 text-xl" : "size-16 text-2xl",
               )}
+            >
+              {getPlayerInitial(displayName)}
             </div>
+          )}
 
-            {useMobileDrawer ? (
-              <DrawerDescription className="mt-1 flex flex-wrap items-center gap-1.5">
-                <AccountStatusBadges
-                  isLoading={loading && !profile}
-                  isGuest={isGuest}
-                  isVerified={isVerified}
-                  level={xpProgress?.level ?? null}
-                  memberSince={memberSince}
-                />
-              </DrawerDescription>
-            ) : (
-              <DialogDescription className="mt-1 flex flex-wrap items-center gap-1.5">
-                <AccountStatusBadges
-                  isLoading={loading && !profile}
-                  isGuest={isGuest}
-                  isVerified={isVerified}
-                  level={xpProgress?.level ?? null}
-                  memberSince={memberSince}
-                />
-              </DialogDescription>
-            )}
-          </>
-        )}
+          {isVerified && (
+            <span
+              title="Verified Player"
+              className="absolute -right-0.5 -bottom-0.5 grid size-6 place-items-center rounded-full bg-[#dcf5e4] text-[#1b6b3a] ring-2 ring-white shadow-xs"
+            >
+              <ShieldCheck className="size-3.5" />
+            </span>
+          )}
+        </div>
+
+        <div className="min-w-0 flex-1">
+          {loading && !activeFallback?.name ? (
+            <div className="space-y-2">
+              <div className="h-6 w-36 animate-pulse rounded-full bg-[#f4eae1]" />
+              <div className="h-4 w-24 animate-pulse rounded-full bg-[#f7efe7]" />
+            </div>
+          ) : (
+            <>
+              <div className="flex min-w-0 items-center gap-2">
+                {useMobileDrawer ? (
+                  <DrawerTitle className="truncate font-display text-xl font-bold text-[#1f1916]">
+                    {displayName}
+                  </DrawerTitle>
+                ) : (
+                  <DialogTitle className="truncate font-display text-xl font-bold text-[#1f1916]">
+                    {displayName}
+                  </DialogTitle>
+                )}
+
+                {profile?.isSelf && (
+                  <span className="shrink-0 rounded-full bg-[#fde5cf] px-2 py-0.5 text-[10px] font-semibold text-[#a84214]">
+                    You
+                  </span>
+                )}
+              </div>
+
+              {useMobileDrawer ? (
+                <DrawerDescription className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <AccountStatusBadges
+                    isLoading={loading && !profile}
+                    isGuest={isGuest}
+                    isVerified={isVerified}
+                    level={xpProgress?.level ?? null}
+                    memberSince={memberSince}
+                    presence={
+                      profile && !isBlockedEitherWay
+                        ? effectivePresence
+                        : undefined
+                    }
+                  />
+                </DrawerDescription>
+              ) : (
+                <DialogDescription className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <AccountStatusBadges
+                    isLoading={loading && !profile}
+                    isGuest={isGuest}
+                    isVerified={isVerified}
+                    level={xpProgress?.level ?? null}
+                    memberSince={memberSince}
+                    presence={
+                      profile && !isBlockedEitherWay
+                        ? effectivePresence
+                        : undefined
+                    }
+                  />
+                </DialogDescription>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -325,6 +392,43 @@ export function ProfilePreview({
                 </button>
               )}
             </div>
+          )}
+
+          {/* Active 24h Custom Status Note */}
+          {activeCustomStatus && (
+            <div className="rounded-2xl border border-primary/20 bg-[#fff4ea] px-3.5 py-2.5 text-xs">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-primary">
+                Status Note
+              </p>
+              <p className="mt-0.5 text-[13px] font-semibold text-[#1f1916]">
+                {activeCustomStatus.text}
+              </p>
+            </div>
+          )}
+
+          {/* Dynamic Relationship Controls */}
+          {!profile.isSelf && (
+            <RelationshipActions
+              targetNumericId={profile.numericId}
+              targetName={profile.name}
+              relationship={profile.relationship}
+              compact
+              onChanged={refresh}
+              onOpenChat={(conversationId) => {
+                onOpenChange(false);
+                void navigate(`/chats/${encodeURIComponent(conversationId)}`);
+              }}
+            />
+          )}
+
+          {/* Mutual Friends Preview */}
+          {!profile.isSelf && profile.mutualFriendsCount > 0 && (
+            <MutualFriendsSection
+              count={profile.mutualFriendsCount}
+              mutualFriends={profile.mutualFriends}
+              onSelectFriend={(friend) => setInspectedFriend(friend)}
+              compact
+            />
           )}
 
           {/* Recognizable Numeric Player ID Strip */}
@@ -550,12 +654,14 @@ function AccountStatusBadges({
   isVerified,
   level,
   memberSince,
+  presence,
 }: {
   isLoading: boolean;
   isGuest: boolean;
   isVerified: boolean;
   level: number | null;
   memberSince: string | null;
+  presence?: "online" | "idle" | "offline" | undefined;
 }) {
   if (isLoading) {
     return (
@@ -565,6 +671,8 @@ function AccountStatusBadges({
 
   return (
     <>
+      {presence && <PresencePill presence={presence} />}
+
       {isGuest ? (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fde5cf] px-2.5 py-0.5 text-[11px] font-semibold text-[#9a3f12]">
           <span className="size-1.5 rounded-full bg-[#ec561a]" />

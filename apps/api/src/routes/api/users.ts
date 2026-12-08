@@ -1,111 +1,37 @@
-import { getPublicUserProfileByNumericId } from "@kridora/db";
 import {
+  getMutualFriends,
+  getPublicUserProfileByNumericId,
+  getRelationshipBetweenUsers,
+  getUserStatus,
+} from "@kridora/db";
+import {
+  computeEffectivePresence,
   levelFromXp,
+  MUTUAL_FRIENDS_PREVIEW_LIMIT,
   numericUserIdSchema,
+  type CustomStatusDTO,
+  type EffectivePresence,
+  type MutualFriendDTO,
   type PublicUserProfileResponse,
 } from "@kridora/shared";
 import { Hono } from "hono";
 import { ApiError } from "../../lib/errors";
+import {
+  applyPrivateNoStoreHeaders,
+  createEndpointRateLimiter,
+  sanitizePublicImageUrl,
+} from "../../lib/rate-limit";
 import { requireAuth, sessionMiddleware } from "../../middleware/security";
+import { queryOnlineUsersInHub } from "../../realtime/hub-client";
 import type { AppContext } from "../../types";
 
-const PROFILE_LOOKUP_WINDOW_MS = 60_000;
-const USER_LOOKUP_MAX_PER_WINDOW = 30;
-const IP_LOOKUP_MAX_PER_WINDOW = 120;
-const MAX_RATE_BUCKETS = 2_000;
-
-interface RateBucket {
-  count: number;
-  resetAt: number;
-}
-
-const userBuckets = new Map<string, RateBucket>();
-const ipBuckets = new Map<string, RateBucket>();
-
-function extractClientIp(c: {
-  req: { header: (name: string) => string | undefined };
-}): string {
-  const raw =
-    c.req.header("CF-Connecting-IP") ??
-    c.req.header("X-Forwarded-For")?.split(",")[0]?.trim() ??
-    "local";
-  return raw.trim().toLowerCase() || "local";
-}
-
-function consumeBucket(
-  buckets: Map<string, RateBucket>,
-  key: string,
-  limit: number,
-  now: number,
-): { allowed: boolean; retryAfterSeconds: number } {
-  if (buckets.size >= MAX_RATE_BUCKETS) {
-    for (const [k, bucket] of buckets.entries()) {
-      if (now > bucket.resetAt) {
-        buckets.delete(k);
-      }
-    }
-    if (buckets.size >= MAX_RATE_BUCKETS) {
-      buckets.clear();
-    }
-  }
-
-  const existing = buckets.get(key);
-  if (!existing || now > existing.resetAt) {
-    buckets.set(key, {
-      count: 1,
-      resetAt: now + PROFILE_LOOKUP_WINDOW_MS,
-    });
-    return { allowed: true, retryAfterSeconds: 0 };
-  }
-
-  existing.count += 1;
-  if (existing.count > limit) {
-    return {
-      allowed: false,
-      retryAfterSeconds: Math.max(
-        1,
-        Math.ceil((existing.resetAt - now) / 1000),
-      ),
-    };
-  }
-
-  return { allowed: true, retryAfterSeconds: 0 };
-}
-
-function checkLookupRateLimit(
-  viewerId: string,
-  clientIp: string,
-): { allowed: boolean; retryAfterSeconds: number } {
-  const now = Date.now();
-  const userRate = consumeBucket(
-    userBuckets,
-    viewerId,
-    USER_LOOKUP_MAX_PER_WINDOW,
-    now,
-  );
-  if (!userRate.allowed) return userRate;
-
-  const ipRate = consumeBucket(
-    ipBuckets,
-    clientIp,
-    IP_LOOKUP_MAX_PER_WINDOW,
-    now,
-  );
-  if (!ipRate.allowed) return ipRate;
-
-  return { allowed: true, retryAfterSeconds: 0 };
-}
-
-function sanitizePublicImageUrl(raw: string | null): string | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 1024) return null;
-  if (/[\s\u0000-\u001F\u007F]/.test(trimmed)) return null;
-  if (trimmed.startsWith("/")) {
-    return trimmed.startsWith("//") ? null : trimmed;
-  }
-  return /^https?:\/\/[^/?#]+(?:[/?#].*)?$/i.test(trimmed) ? trimmed : null;
-}
+const profileLookupRateLimiter = createEndpointRateLimiter({
+  windowMs: 60_000,
+  userMax: 30,
+  ipMax: 120,
+  message:
+    "Too many profile lookups in a short time. Please wait a moment and try again.",
+});
 
 export const usersRoutes = new Hono<AppContext>();
 
@@ -121,7 +47,7 @@ usersRoutes.get("/users", () => {
   );
 });
 
-/** GET /api/users/:id — Returns strictly public profile information looked up by numericId. */
+/** GET /api/users/:id — Returns public profile, relationship state, mutual friends & live status. */
 usersRoutes.get("/users/:id", async (c) => {
   const viewer = c.get("user");
   const session = c.get("session");
@@ -132,15 +58,7 @@ usersRoutes.get("/users/:id", async (c) => {
     );
   }
 
-  const rate = checkLookupRateLimit(viewer.id, extractClientIp(c));
-  if (!rate.allowed) {
-    c.header("Retry-After", String(rate.retryAfterSeconds));
-    throw new ApiError(
-      "RATE_LIMITED",
-      "Too many profile lookups in a short time. Please wait a moment and try again.",
-      { retryAfterSeconds: rate.retryAfterSeconds },
-    );
-  }
+  profileLookupRateLimiter.enforce(c, viewer.id);
 
   const rawId = c.req.param("id") ?? "";
   const parsedId = numericUserIdSchema.safeParse(rawId);
@@ -162,6 +80,54 @@ usersRoutes.get("/users/:id", async (c) => {
     );
   }
 
+  const isSelf = viewer.id === row.userId;
+  const relationship = await getRelationshipBetweenUsers(
+    db,
+    viewer.id,
+    row.userId,
+  );
+  const isBlockedEitherWay =
+    relationship === "blocked" || relationship === "restricted";
+
+  let presence: EffectivePresence = "offline";
+  let customStatus: CustomStatusDTO | null = null;
+  let mutualFriendsCount = 0;
+  let mutualFriends: MutualFriendDTO[] = [];
+
+  if (!isBlockedEitherWay) {
+    const [status, onlineSet, mutual] = await Promise.all([
+      getUserStatus(db, row.userId),
+      queryOnlineUsersInHub(c.env, [row.userId]),
+      isSelf
+        ? Promise.resolve({ count: 0, items: [] })
+        : getMutualFriends(
+            db,
+            viewer.id,
+            row.userId,
+            MUTUAL_FRIENDS_PREVIEW_LIMIT,
+          ),
+    ]);
+
+    presence = computeEffectivePresence(
+      status.presenceMode,
+      onlineSet.has(row.userId),
+    );
+    customStatus = status.customStatus
+      ? {
+          text: status.customStatus.text,
+          expiresAt: status.customStatus.expiresAt.toISOString(),
+        }
+      : null;
+    mutualFriendsCount = mutual.count;
+    mutualFriends = mutual.items.map((item) => ({
+      numericId: item.numericId,
+      name: item.name,
+      image: sanitizePublicImageUrl(item.image),
+      isAnonymous: item.isAnonymous,
+      isVerified: item.isVerified,
+    }));
+  }
+
   const isVerified = !row.isAnonymous && row.emailVerified;
   const xp = isVerified ? row.xp : null;
   const level = isVerified && xp !== null ? levelFromXp(xp) : null;
@@ -175,9 +141,7 @@ usersRoutes.get("/users/:id", async (c) => {
     ? new Date(0).toISOString()
     : row.createdAt.toISOString();
 
-  c.header("Cache-Control", "private, no-store, max-age=0");
-  c.header("Pragma", "no-cache");
-  c.header("X-Robots-Tag", "noindex, nofollow");
+  applyPrivateNoStoreHeaders(c);
 
   const payload: PublicUserProfileResponse = {
     user: {
@@ -194,7 +158,12 @@ usersRoutes.get("/users/:id", async (c) => {
         gamesWon,
         winRate,
       },
-      isSelf: viewer.id === row.userId,
+      isSelf,
+      relationship,
+      presence,
+      customStatus,
+      mutualFriendsCount,
+      mutualFriends,
     },
   };
 

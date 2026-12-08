@@ -181,6 +181,29 @@
     font-family: var(--font-retro);
   }
 
+  /* Animated typing indicator shimmer matching shadcn MarkerContent */
+  .shimmer {
+    background: linear-gradient(90deg,
+        #7d7068 0%,
+        #7d7068 38%,
+        #ec561a 50%,
+        #7d7068 62%,
+        #7d7068 100%);
+    background-size: 200% auto;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    animation: shimmer 2s linear infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .shimmer {
+      animation: none;
+      background: none;
+      color: var(--muted-foreground);
+    }
+  }
+
   /* Cozy tactile cards */
   .cozy-card {
     background-color: #ffffff;
@@ -311,6 +334,7 @@
 }
 
 @layer utilities {
+
   /* Hide native scrollbars while preserving smooth touch, trackpad, and wheel scrolling */
   .no-scrollbar {
     scrollbar-width: none;

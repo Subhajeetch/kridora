@@ -17,9 +17,17 @@ export const PASSWORD_MAX_LENGTH = 128;
 export const NOTIFICATIONS_PAGE_SIZE = 24;
 export const NOTIFICATION_MAX_ACTION_BUTTONS = 2;
 
+export const CUSTOM_STATUS_MAX_LENGTH = 80;
+export const CUSTOM_STATUS_TTL_MS = 24 * 60 * 60 * 1000;
+export const CHAT_MESSAGE_MAX_LENGTH = 2000;
+export const CHAT_MESSAGES_PAGE_SIZE = 30;
+export const MESSAGE_MAX_DISTINCT_REACTIONS = 10;
+export const MUTUAL_FRIENDS_PREVIEW_LIMIT = 12;
+
 /** URL segments that can never be used as a game slug because the web app already routes them. */
 export const RESERVED_SLUGS = [
   "games",
+  "chats",
   "profile",
   "user",
   "users",

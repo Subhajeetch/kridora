@@ -21,10 +21,15 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { AuthDialog } from "@/components/AuthDialog";
+import { MutualFriendsSection } from "@/components/social/MutualFriendsSection";
+import { PresencePill } from "@/components/social/PresenceAvatar";
+import { RelationshipActions } from "@/components/social/RelationshipActions";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { usePublicProfile } from "@/hooks/usePublicProfile";
+import { useLivePresenceOverride } from "@/hooks/useSocial";
 import { authClient } from "@/lib/auth-client";
 import { computeXpProgress, getPlayerInitial } from "@/lib/profile-utils";
+import { getActiveCustomStatus } from "@/lib/social-api";
 import {
   formatMemberFullDate,
   formatMemberSince,
@@ -88,6 +93,9 @@ export default function UserProfilePage() {
   const { profile, loading, refreshing, error, refresh } = usePublicProfile(
     id ?? null,
     { enabled: isAuthenticated && Boolean(id) },
+  );
+  const livePresenceOverride = useLivePresenceOverride(
+    profile?.numericId ?? id,
   );
 
   const [failedAvatarSrc, setFailedAvatarSrc] = useState<string | null>(null);
@@ -309,6 +317,19 @@ export default function UserProfilePage() {
       ? computeXpProgress(level, xp)
       : null;
 
+  const isBlockedEitherWay =
+    profile.relationship === "blocked" || profile.relationship === "restricted";
+  const effectivePresence = isBlockedEitherWay
+    ? "offline"
+    : (livePresenceOverride?.presence ?? profile.presence);
+  const activeCustomStatus = isBlockedEitherWay
+    ? null
+    : getActiveCustomStatus(
+        livePresenceOverride
+          ? livePresenceOverride.customStatus
+          : profile.customStatus,
+      );
+
   const refreshErrorCopy = error ? getPublicProfileErrorCopy(error) : null;
 
   return (
@@ -415,7 +436,7 @@ export default function UserProfilePage() {
           className="pointer-events-none absolute -top-24 -right-20 size-72 rounded-full bg-[radial-gradient(circle,rgba(255,225,198,0.6)_0%,rgba(255,225,198,0)_68%)]"
         />
 
-        <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 items-center gap-4 sm:gap-5">
             <div className="relative shrink-0">
               {hasAvatar ? (
@@ -454,6 +475,10 @@ export default function UserProfilePage() {
               </div>
 
               <div className="mt-2 flex flex-wrap items-center gap-2">
+                {!isBlockedEitherWay && (
+                  <PresencePill presence={effectivePresence} />
+                )}
+
                 {profile.isAnonymous ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fde5cf] px-2.5 py-0.5 text-[11px] font-semibold text-[#9a3f12]">
                     <span className="size-1.5 rounded-full bg-[#ec561a]" />
@@ -490,7 +515,43 @@ export default function UserProfilePage() {
               </div>
             </div>
           </div>
+
+          {!profile.isSelf && (
+            <div className="shrink-0">
+              <RelationshipActions
+                targetNumericId={profile.numericId}
+                targetName={profile.name}
+                relationship={profile.relationship}
+                onChanged={refresh}
+              />
+            </div>
+          )}
         </div>
+
+        {/* Active 24h Custom Status Note */}
+        {activeCustomStatus && (
+          <div className="relative z-10 mt-5 rounded-2xl border border-primary/20 bg-[#fff4ea] px-4 py-3">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-primary">
+              24-Hour Status Note
+            </p>
+            <p className="mt-0.5 text-sm font-semibold text-foreground">
+              {activeCustomStatus.text}
+            </p>
+          </div>
+        )}
+
+        {/* Mutual Friends Section */}
+        {!profile.isSelf && profile.mutualFriendsCount > 0 && (
+          <div className="relative z-10 mt-5">
+            <MutualFriendsSection
+              count={profile.mutualFriendsCount}
+              mutualFriends={profile.mutualFriends}
+              onSelectFriend={(friend) =>
+                void navigate(`/user/${encodeURIComponent(friend.numericId)}`)
+              }
+            />
+          </div>
+        )}
 
         {/* XP Level Progression Bar for Verified Players */}
         {xpProgress ? (

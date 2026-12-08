@@ -2,6 +2,16 @@ import { z } from "zod";
 import type { AckFn } from "./errors";
 import type { NotificationDTO } from "./notifications";
 import type { RoomSnapshot } from "./room";
+import type {
+  ChatConversationUpdatedEventPayload,
+  ChatMessageEventPayload,
+  ChatReactionEventPayload,
+  ChatTypingEventPayload,
+  ChatTypingPayload,
+  FriendsUpdatedEventPayload,
+  MyStatusDTO,
+  PresenceUpdateEventPayload,
+} from "./social";
 import { roomCodeSchema } from "./validation";
 import type { LudoColor, LudoGameState } from "./games/ludo";
 import {
@@ -247,6 +257,10 @@ export interface ClientToServerEvents {
     payload: ChangeGamePayload,
     ack: AckFn<RoomSnapshot>,
   ) => void;
+  "chat:typing": (
+    payload: ChatTypingPayload,
+    ack: AckFn<{ ok: boolean }>,
+  ) => void;
   "ludo:get-state": (payload: EmptyPayload, ack: AckFn<LudoGameState>) => void;
   "ludo:roll": (payload: EmptyPayload, ack: AckFn<LudoGameState>) => void;
   "ludo:move": (payload: LudoMovePayload, ack: AckFn<LudoGameState>) => void;
@@ -370,6 +384,22 @@ export interface ServerToClientEvents {
   }) => void;
   /** Cross-tab sync when all notifications are marked as read. */
   "notification:read-all": (payload: { unreadCount: number }) => void;
+  /** Targeted presence or 24h status update pushed to online friends. */
+  "presence:update": (payload: PresenceUpdateEventPayload) => void;
+  /** Cross-tab sync when the current user updates their own presence or 24h status. */
+  "status:self-updated": (payload: MyStatusDTO) => void;
+  /** Targeted signal to refresh friends/requests/blocks state after social changes. */
+  "friends:updated": (payload: FriendsUpdatedEventPayload) => void;
+  /** Real-time direct chat message delivered directly over WebSocket (never persisted to notifications). */
+  "chat:message": (payload: ChatMessageEventPayload) => void;
+  /** Real-time Discord-style reaction toggle update. */
+  "chat:reaction": (payload: ChatReactionEventPayload) => void;
+  /** Ephemeral typing indicator forwarded through RealtimeHub (0 D1 writes). */
+  "chat:typing": (payload: ChatTypingEventPayload) => void;
+  /** Cross-tab sync for per-conversation mute state. */
+  "chat:conversation-updated": (
+    payload: ChatConversationUpdatedEventPayload,
+  ) => void;
   "ludo:state": (state: LudoGameState) => void;
   "ludo:rolling": (payload: { color: LudoColor; userId: string }) => void;
   "ludo:emote": (payload: { userId: string; emoji: string }) => void;

@@ -3,6 +3,7 @@ import { Route, Routes } from "react-router";
 import { AppShell } from "@/components/AppShell";
 import { lazyWithRetry } from "@/lib/chunk-reload";
 import {
+  loadChatsPage,
   loadInviteJoinPage,
   loadNotificationsPage,
   loadResetPasswordPage,
@@ -18,6 +19,7 @@ import { RealtimeProvider } from "@/providers/RealtimeProvider";
 
 const RoomPage = lazyWithRetry(loadRoomPage);
 const NotificationsPage = lazyWithRetry(loadNotificationsPage);
+const ChatsPage = lazyWithRetry(loadChatsPage);
 const InviteJoinPage = lazyWithRetry(loadInviteJoinPage);
 const ResetPasswordPage = lazyWithRetry(loadResetPasswordPage);
 const UserProfilePage = lazyWithRetry(loadUserProfilePage);
@@ -26,7 +28,9 @@ const UserProfilePage = lazyWithRetry(loadUserProfilePage);
  * Routes:
  *   /                      home
  *   /games                 browse games
- *   /profile               player profile & sign-in
+ *   /chats                 direct messages & 24h status strip
+ *   /chats/:chatId         individual direct message thread
+ *   /profile               player profile, friends & sign-in
  *   /user/:id              public player profile view
  *   /notifs                user notifications inbox
  *   /reset-password        password reset (link from the email)
@@ -43,6 +47,8 @@ function App() {
           <Route element={<AppShell />}>
             <Route index element={<HomePage />} />
             <Route path="games" element={<GamesPage />} />
+            <Route path="chats" element={<ChatsPage />} />
+            <Route path="chats/:chatId" element={<ChatsPage />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="user/:id" element={<UserProfilePage />} />
             <Route path="notifs" element={<NotificationsPage />} />

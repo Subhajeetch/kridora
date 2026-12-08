@@ -1,4 +1,9 @@
-import { NotificationServiceError, RingsError } from "@kridora/db";
+import {
+  ChatServiceError,
+  NotificationServiceError,
+  RingsError,
+  SocialServiceError,
+} from "@kridora/db";
 import type { Ack, ErrorCode, ErrorPayload } from "@kridora/shared";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -28,6 +33,17 @@ export const ERROR_CODE_TO_STATUS: Record<ErrorCode, ContentfulStatusCode> = {
   NOTIFICATION_EXPIRED: 410,
   NOTIFICATION_ACTION_ALREADY_TAKEN: 409,
   NOTIFICATION_INVALID_ACTION: 400,
+  NOT_FRIENDS: 403,
+  ALREADY_FRIENDS: 409,
+  FRIEND_REQUEST_NOT_FOUND: 404,
+  FRIEND_REQUEST_ALREADY_EXISTS: 409,
+  USER_BLOCKED: 403,
+  CANNOT_TARGET_SELF: 400,
+  CANNOT_MESSAGE_SELF: 400,
+  REACTION_LIMIT_REACHED: 422,
+  CONVERSATION_NOT_FOUND: 404,
+  MESSAGE_NOT_FOUND: 404,
+  INVALID_EMOJI: 400,
   CONFLICT: 409,
   INTERNAL_ERROR: 500,
 };
@@ -109,6 +125,39 @@ export function toErrorPayload(err: unknown): ErrorPayload {
       code: codeMap[err.code],
       message: err.message,
       details: { notificationCode: err.code },
+    };
+  }
+  if (err instanceof SocialServiceError) {
+    const codeMap: Record<SocialServiceError["code"], ErrorCode> = {
+      VALIDATION_ERROR: "VALIDATION_ERROR",
+      USER_NOT_FOUND: "USER_NOT_FOUND",
+      CANNOT_TARGET_SELF: "CANNOT_TARGET_SELF",
+      ALREADY_FRIENDS: "ALREADY_FRIENDS",
+      NOT_FRIENDS: "NOT_FRIENDS",
+      FRIEND_REQUEST_NOT_FOUND: "FRIEND_REQUEST_NOT_FOUND",
+      FRIEND_REQUEST_ALREADY_EXISTS: "FRIEND_REQUEST_ALREADY_EXISTS",
+      USER_BLOCKED: "USER_BLOCKED",
+    };
+    return {
+      code: codeMap[err.code],
+      message: err.message,
+    };
+  }
+  if (err instanceof ChatServiceError) {
+    const codeMap: Record<ChatServiceError["code"], ErrorCode> = {
+      VALIDATION_ERROR: "VALIDATION_ERROR",
+      INVALID_CURSOR: "VALIDATION_ERROR",
+      CANNOT_MESSAGE_SELF: "CANNOT_MESSAGE_SELF",
+      NOT_FRIENDS: "NOT_FRIENDS",
+      USER_BLOCKED: "USER_BLOCKED",
+      CONVERSATION_NOT_FOUND: "CONVERSATION_NOT_FOUND",
+      MESSAGE_NOT_FOUND: "MESSAGE_NOT_FOUND",
+      REACTION_LIMIT_REACHED: "REACTION_LIMIT_REACHED",
+      FORBIDDEN: "FORBIDDEN",
+    };
+    return {
+      code: codeMap[err.code],
+      message: err.message,
     };
   }
   if (err instanceof RingsError) {
