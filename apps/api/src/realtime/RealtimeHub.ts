@@ -1,5 +1,13 @@
 import {
+  canUserTypeInConversation,
+  getOrCreateNumericId,
+  getUserFriendIds,
+  getUserStatus,
+} from "@kridora/db";
+import {
   changeGameSchema,
+  chatTypingSchema,
+  computeEffectivePresence,
   createRoomSchema,
   emptySchema,
   inviteUserSchema,
@@ -8,12 +16,15 @@ import {
   setReadySchema,
   setVisibilitySchema,
   targetPlayerSchema,
+  type ChatTypingEventPayload,
+  type PresenceUpdateEventPayload,
   type SocketUser,
 } from "@kridora/shared";
 import { DurableObject } from "cloudflare:workers";
 import { recordMatchRewards } from "../games/match-rewards";
 import { getServerGameModule } from "../games/registry";
 import type { GameActionContext, RealtimeTickContext } from "../games/types";
+import { withDb } from "../lib/db";
 import { ApiError, errAck, okAck, toErrorPayload } from "../lib/errors";
 import { RoomManager } from "../rooms/room-manager";
 import type { InternalRoom } from "../rooms/types";
@@ -27,6 +38,14 @@ import {
 } from "./protocol";
 
 const REALTIME_TICK_INTERVAL_MS = 50; // 20 Hz network tick (60 Hz internal Planck substeps)
+const CHAT_PAIR_CACHE_TTL_MS = 30_000;
+const CHAT_PAIR_CACHE_MAX_ENTRIES = 1_500;
+
+interface CachedChatPairAuth {
+  allowed: boolean;
+  peerUserId: string | null;
+  expiresAt: number;
+}
 
 export class RealtimeHub extends DurableObject<Env> {
   private readonly roomManager: RoomManager;
@@ -34,7 +53,11 @@ export class RealtimeHub extends DurableObject<Env> {
   private readonly wsLimiter = new SlidingWindowLimiter(5_000, 35);
   /** Dedicated high-frequency limiter for unpersisted binary game input packets (75/sec). */
   private readonly rtLimiter = new SlidingWindowLimiter(1_000, 75);
+  /** Dedicated limiter for ephemeral typing indicators (12 events per 5s). */
+  private readonly typingLimiter = new SlidingWindowLimiter(5_000, 12);
   private readonly nameChangeBuckets = new Map<string, number>();
+  /** Short-lived cache for typing authorization; hydrated from D1 on miss after DO hibernation. */
+  private readonly chatPairCache = new Map<string, CachedChatPairAuth>();
   private scheduledAlarmTimestamp: number | null = null;
   private realtimeLoopTimer: ReturnType<typeof setInterval> | null = null;
   private lastRealtimeTickAt = 0;
@@ -177,6 +200,102 @@ export class RealtimeHub extends DurableObject<Env> {
     this.syncRealtimeLoop();
   }
 
+  private pruneChatPairCache(now: number): void {
+    for (const [k, v] of this.chatPairCache.entries()) {
+      if (now >= v.expiresAt) {
+        this.chatPairCache.delete(k);
+      }
+    }
+    if (this.chatPairCache.size > CHAT_PAIR_CACHE_MAX_ENTRIES) {
+      this.chatPairCache.clear();
+    }
+  }
+
+  private invalidateChatPairCacheForUsers(userA: string, userB: string): void {
+    const prefixA = `${userA}:`;
+    const prefixB = `${userB}:`;
+    for (const [key, entry] of this.chatPairCache.entries()) {
+      if (
+        (key.startsWith(prefixA) && entry.peerUserId === userB) ||
+        (key.startsWith(prefixB) && entry.peerUserId === userA)
+      ) {
+        this.chatPairCache.delete(key);
+      }
+    }
+  }
+
+  /**
+   * Targeted O(online_friends) presence fanout when a user's first socket connects
+   * or last socket disconnects. Respects `presenceMode === "offline"` (appear offline).
+   */
+  private async broadcastPresenceTransition(
+    user: SocketUser,
+    isConnected: boolean,
+  ): Promise<void> {
+    try {
+      // Confirm socket state hasn't already flipped back while D1 query runs
+      const currentlyOpen = this.getOpenSockets(user.id).length > 0;
+      if (currentlyOpen !== isConnected) {
+        return;
+      }
+
+      const data = await withDb(this.env, async (db) => {
+        const [status, friendIds, numericId] = await Promise.all([
+          getUserStatus(db, user.id),
+          getUserFriendIds(db, user.id),
+          user.numericId
+            ? Promise.resolve(user.numericId)
+            : getOrCreateNumericId(db, user.id).catch(() => null),
+        ]);
+        return { status, friendIds, numericId };
+      });
+
+      if (!data.numericId || data.friendIds.length === 0) return;
+
+      // Appear-offline users never transition online/offline to friends
+      if (data.status.presenceMode === "offline") return;
+
+      // Re-verify live socket count after async D1 roundtrip
+      const stillMatches =
+        this.getOpenSockets(user.id).length > 0 === isConnected;
+      if (!stillMatches) return;
+
+      const payload: PresenceUpdateEventPayload = {
+        numericId: data.numericId,
+        presence: computeEffectivePresence(
+          data.status.presenceMode,
+          isConnected,
+        ),
+        customStatus: data.status.customStatus
+          ? {
+              text: data.status.customStatus.text,
+              expiresAt: data.status.customStatus.expiresAt.toISOString(),
+            }
+          : null,
+      };
+
+      const encoded = JSON.stringify({
+        type: "event",
+        event: "presence:update",
+        data: payload,
+      });
+
+      for (const friendId of data.friendIds) {
+        const sockets = this.getOpenSockets(friendId);
+        if (sockets.length === 0) continue;
+        for (const ws of sockets) {
+          try {
+            ws.send(encoded);
+          } catch {
+            // Cleaned up on close
+          }
+        }
+      }
+    } catch (err) {
+      console.error("[RealtimeHub] Presence fanout failed:", err);
+    }
+  }
+
   async alarm(): Promise<void> {
     this.scheduledAlarmTimestamp = null;
     const now = Date.now();
@@ -185,6 +304,8 @@ export class RealtimeHub extends DurableObject<Env> {
     }
     this.wsLimiter.prune();
     this.rtLimiter.prune();
+    this.typingLimiter.prune();
+    this.pruneChatPairCache(now);
 
     const changed = this.roomManager.processAlarms(now);
     if (changed) {
@@ -264,8 +385,14 @@ export class RealtimeHub extends DurableObject<Env> {
 
     if (url.pathname === "/internal/evict-user" && request.method === "POST") {
       const { userId } = (await request.json()) as { userId: string };
+      const sockets = this.ctx.getWebSockets(userId);
+      let evictedUser: SocketUser | null = null;
 
-      for (const ws of this.ctx.getWebSockets(userId)) {
+      for (const ws of sockets) {
+        if (!evictedUser) {
+          const att = ws.deserializeAttachment() as SocketAttachment | null;
+          if (att?.user) evictedUser = att.user;
+        }
         try {
           ws.close(1000, "Signed out");
         } catch {
@@ -275,6 +402,12 @@ export class RealtimeHub extends DurableObject<Env> {
 
       this.roomManager.leaveRoom(userId);
       await this.persistAndSchedule();
+
+      if (evictedUser) {
+        this.ctx.waitUntil(
+          this.broadcastPresenceTransition(evictedUser, false),
+        );
+      }
       return Response.json({ ok: true });
     }
 
@@ -294,6 +427,56 @@ export class RealtimeHub extends DurableObject<Env> {
     }
 
     if (
+      url.pathname === "/internal/push-multi-user-event" &&
+      request.method === "POST"
+    ) {
+      const { deliveries } = (await request.json()) as {
+        deliveries: Array<{ userId: string; event: string; data: unknown }>;
+      };
+      if (Array.isArray(deliveries)) {
+        for (const item of deliveries) {
+          if (item?.userId && item?.event) {
+            this.sendEventToUser(item.userId, item.event, item.data);
+          }
+        }
+      }
+      return Response.json({ ok: true });
+    }
+
+    if (
+      url.pathname === "/internal/presence/check" &&
+      request.method === "POST"
+    ) {
+      const { userIds } = (await request.json()) as { userIds: string[] };
+      const onlineUserIds: string[] = [];
+      if (Array.isArray(userIds)) {
+        const seen = new Set<string>();
+        for (const id of userIds) {
+          if (typeof id !== "string" || !id || seen.has(id)) continue;
+          seen.add(id);
+          if (this.getOpenSockets(id).length > 0) {
+            onlineUserIds.push(id);
+          }
+        }
+      }
+      return Response.json({ onlineUserIds });
+    }
+
+    if (
+      url.pathname === "/internal/invalidate-chat-pair" &&
+      request.method === "POST"
+    ) {
+      const { userA, userB } = (await request.json()) as {
+        userA: string;
+        userB: string;
+      };
+      if (userA && userB) {
+        this.invalidateChatPairCacheForUsers(userA, userB);
+      }
+      return Response.json({ ok: true });
+    }
+
+    if (
       url.pathname === "/ws" &&
       request.headers.get("Upgrade")?.toLowerCase() === "websocket"
     ) {
@@ -308,6 +491,9 @@ export class RealtimeHub extends DurableObject<Env> {
       } catch {
         return new Response("Invalid user payload", { status: 400 });
       }
+
+      // Check existing open sockets BEFORE accepting so multi-tab connects don't duplicate fanout
+      const wasOnline = this.getOpenSockets(user.id).length > 0;
 
       const pair = new WebSocketPair();
       const client = pair[0];
@@ -339,6 +525,10 @@ export class RealtimeHub extends DurableObject<Env> {
 
       server.send(JSON.stringify({ type: "ready" }));
 
+      if (!wasOnline) {
+        this.ctx.waitUntil(this.broadcastPresenceTransition(user, true));
+      }
+
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -368,7 +558,7 @@ export class RealtimeHub extends DurableObject<Env> {
       return;
     }
 
-    // --- STANDARD JSON PATH (Room & Turn-Based Games) ---
+    // --- STANDARD JSON PATH (Room, Chat Typing & Turn-Based Games) ---
     if (message === "ping") {
       ws.send("pong");
       return;
@@ -407,7 +597,7 @@ export class RealtimeHub extends DurableObject<Env> {
     }
 
     try {
-      const data = await this.dispatchEvent(user, event, payload ?? {});
+      const data = await this.dispatchEvent(ws, user, event, payload ?? {});
       if (id !== undefined) {
         this.sendAck(ws, id, okAck(data));
       }
@@ -508,9 +698,86 @@ export class RealtimeHub extends DurableObject<Env> {
     if (this.roomManager.onUserLastSocketDisconnected(userId)) {
       await this.persistAndSchedule();
     }
+
+    this.ctx.waitUntil(
+      this.broadcastPresenceTransition(attachment.user, false),
+    );
+  }
+
+  private async handleChatAction(
+    ws: WebSocket,
+    user: SocketUser,
+    action: string,
+    rawPayload: unknown,
+  ): Promise<unknown> {
+    if (action !== "typing") {
+      throw new ApiError(
+        "VALIDATION_ERROR",
+        `Unknown chat action "${action}".`,
+      );
+    }
+
+    if (!this.typingLimiter.allow(user.id)) {
+      throw new ApiError(
+        "RATE_LIMITED",
+        "Typing updates are being sent too quickly.",
+      );
+    }
+
+    const input = chatTypingSchema.parse(rawPayload);
+    const cacheKey = `${user.id}:${input.conversationId}`;
+    const now = Date.now();
+    let cached = this.chatPairCache.get(cacheKey);
+
+    if (!cached || now >= cached.expiresAt) {
+      this.pruneChatPairCache(now);
+      const auth = await withDb(this.env, (db) =>
+        canUserTypeInConversation(db, input.conversationId, user.id),
+      );
+      cached = {
+        allowed: auth.allowed,
+        peerUserId: auth.peerUserId,
+        expiresAt: now + CHAT_PAIR_CACHE_TTL_MS,
+      };
+      this.chatPairCache.set(cacheKey, cached);
+    }
+
+    if (!cached.allowed || !cached.peerUserId) {
+      throw new ApiError(
+        "NOT_FRIENDS",
+        "You cannot send typing indicators in this conversation.",
+      );
+    }
+
+    let senderNumericId = user.numericId ?? null;
+    if (!senderNumericId) {
+      senderNumericId = await withDb(this.env, (db) =>
+        getOrCreateNumericId(db, user.id),
+      ).catch(() => null);
+      if (senderNumericId) {
+        const att = ws.deserializeAttachment() as SocketAttachment | null;
+        if (att) {
+          att.user.numericId = senderNumericId;
+          ws.serializeAttachment(att);
+        }
+      }
+    }
+
+    if (senderNumericId) {
+      const eventPayload: ChatTypingEventPayload = {
+        conversationId: input.conversationId,
+        senderNumericId,
+        senderName: user.name,
+        isTyping: input.isTyping,
+      };
+      this.sendEventToUser(cached.peerUserId, "chat:typing", eventPayload);
+    }
+
+    return { ok: true };
   }
 
   private async dispatchEvent(
+    ws: WebSocket,
     user: SocketUser,
     event: string,
     rawPayload: unknown,
@@ -522,6 +789,10 @@ export class RealtimeHub extends DurableObject<Env> {
 
     const prefix = event.slice(0, colonIdx);
     const action = event.slice(colonIdx + 1);
+
+    if (prefix === "chat") {
+      return this.handleChatAction(ws, user, action, rawPayload);
+    }
 
     if (prefix === "room") {
       const result = await this.handleRoomAction(user, action, rawPayload);

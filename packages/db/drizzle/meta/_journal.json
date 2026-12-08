@@ -15,6 +15,13 @@
       "when": 1796315145224,
       "tag": "0001_silent_nehzno",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796747913911,
+      "tag": "0002_red_alice",
+      "breakpoints": true
     }
   ]
 }

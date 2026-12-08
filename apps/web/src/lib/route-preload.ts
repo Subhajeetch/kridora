@@ -1,9 +1,11 @@
 let roomPagePreload: Promise<unknown> | null = null;
 let notificationsPagePreload: Promise<unknown> | null = null;
+let chatsPagePreload: Promise<unknown> | null = null;
 let dialogsPreloaded = false;
 
 export const loadRoomPage = () => import("@/pages/RoomPage");
 export const loadNotificationsPage = () => import("@/pages/NotificationsPage");
+export const loadChatsPage = () => import("@/pages/ChatsPage");
 export const loadInviteJoinPage = () => import("@/pages/InviteJoinPage");
 export const loadResetPasswordPage = () => import("@/pages/ResetPasswordPage");
 export const loadUserProfilePage = () => import("@/pages/UserProfilePage");
@@ -30,6 +32,15 @@ export function preloadNotificationsPage(): void {
   if (!notificationsPagePreload) {
     notificationsPagePreload = loadNotificationsPage().catch(() => {
       notificationsPagePreload = null;
+    });
+  }
+}
+
+/** Preloads the ChatsPage chunk on dock hover or idle time. */
+export function preloadChatsPage(): void {
+  if (!chatsPagePreload) {
+    chatsPagePreload = loadChatsPage().catch(() => {
+      chatsPagePreload = null;
     });
   }
 }

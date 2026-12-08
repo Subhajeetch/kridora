@@ -1,17 +1,19 @@
 import type { RoomSnapshot } from "@kridora/shared";
+import { Gamepad2, Hash, Home, MessageCircle, Radio, User } from "lucide-react";
 import {
-  Gamepad2,
-  Hash,
-  Home,
-  Radio,
-  SlidersHorizontal,
-  User,
-} from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import { useLocation, useNavigate } from "react-router";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { getPlayerInitial } from "@/lib/profile-utils";
+import { preloadChatsPage } from "@/lib/route-preload";
 import { cn } from "@/lib/utils";
 
 interface LiquidGlassDockProps {
@@ -19,11 +21,12 @@ interface LiquidGlassDockProps {
   isSignedIn: boolean;
   userName?: string | null | undefined;
   userImage?: string | null | undefined;
+  hasChatsBadge?: boolean;
   onOpenJoin: () => void;
-  onOpenSettings: () => void;
+  onOpenQuickStatus: () => void;
 }
 
-type DockItemId = "home" | "games" | "room-or-join" | "audio" | "profile";
+type DockItemId = "home" | "games" | "room-or-join" | "chats" | "profile";
 
 interface DockItemConfig {
   id: DockItemId;
@@ -32,7 +35,11 @@ interface DockItemConfig {
   live?: boolean;
   icon: ReactNode;
   onClick: () => void;
+  onPointerEnter?: () => void;
 }
+
+const LONG_PRESS_DURATION_MS = 450;
+const LONG_PRESS_MOVE_TOLERANCE_PX = 10;
 
 /**
  * Responsive Apple Liquid Glass Navigation Dock:
@@ -44,8 +51,9 @@ export function LiquidGlassDock({
   isSignedIn,
   userName,
   userImage,
+  hasChatsBadge = false,
   onOpenJoin,
-  onOpenSettings,
+  onOpenQuickStatus,
 }: LiquidGlassDockProps) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -57,9 +65,23 @@ export function LiquidGlassDock({
   const activeButtonRef = useRef<HTMLButtonElement>(null);
   const hasPositionedRef = useRef(false);
 
+  // Long-press state refs for Profile dock button (accessed strictly inside handlers/effects)
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressTriggeredRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current) {
+        clearTimeout(longPressTimerRef.current);
+      }
+    };
+  }, []);
+
   const path = location.pathname;
   const isHome = path === "/";
   const isRoomRoute = path.endsWith("/room");
+  const isChats = path === "/chats" || path.startsWith("/chats/");
   const isProfile = path === "/profile";
   const isUtilityRoute =
     path === "/notifs" ||
@@ -67,16 +89,21 @@ export function LiquidGlassDock({
     path.startsWith("/user/") ||
     path.startsWith("/join/") ||
     path.includes("/join/");
-  const isGames = !isHome && !isRoomRoute && !isProfile && !isUtilityRoute;
-  const activeTab: "home" | "games" | "room" | "profile" | "none" = isHome
-    ? "home"
-    : isRoomRoute
-      ? "room"
-      : isProfile
-        ? "profile"
-        : isGames
-          ? "games"
-          : "none";
+  const isGames =
+    !isHome && !isRoomRoute && !isChats && !isProfile && !isUtilityRoute;
+
+  const activeTab: "home" | "games" | "room" | "chats" | "profile" | "none" =
+    isHome
+      ? "home"
+      : isRoomRoute
+        ? "room"
+        : isChats
+          ? "chats"
+          : isProfile
+            ? "profile"
+            : isGames
+              ? "games"
+              : "none";
 
   const hasAvatar = Boolean(isSignedIn && userImage && !imgError);
   const hasActiveRoom = Boolean(activeRoom);
@@ -125,6 +152,65 @@ export function LiquidGlassDock({
     return () => observer.disconnect();
   }, [activeTab, hasActiveRoom, isSignedIn]);
 
+  const clearLongPressTimer = useCallback(() => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressOriginRef.current = null;
+  }, []);
+
+  const handleProfilePointerDown = useCallback(
+    (e: PointerEvent<HTMLButtonElement>) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      clearLongPressTimer();
+      longPressTriggeredRef.current = false;
+      longPressOriginRef.current = { x: e.clientX, y: e.clientY };
+
+      longPressTimerRef.current = setTimeout(() => {
+        longPressTimerRef.current = null;
+        longPressOriginRef.current = null;
+        longPressTriggeredRef.current = true;
+        onOpenQuickStatus();
+      }, LONG_PRESS_DURATION_MS);
+    },
+    [clearLongPressTimer, onOpenQuickStatus],
+  );
+
+  const handleProfilePointerMove = useCallback(
+    (e: PointerEvent<HTMLButtonElement>) => {
+      const origin = longPressOriginRef.current;
+      if (!origin) return;
+      const distance = Math.hypot(e.clientX - origin.x, e.clientY - origin.y);
+      if (distance > LONG_PRESS_MOVE_TOLERANCE_PX) {
+        clearLongPressTimer();
+      }
+    },
+    [clearLongPressTimer],
+  );
+
+  const handleProfilePointerEnd = useCallback(() => {
+    clearLongPressTimer();
+  }, [clearLongPressTimer]);
+
+  const handleProfileClick = useCallback(() => {
+    if (longPressTriggeredRef.current) {
+      longPressTriggeredRef.current = false;
+      return;
+    }
+    void navigate("/profile");
+  }, [navigate]);
+
+  const handleProfileContextMenu = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      clearLongPressTimer();
+      longPressTriggeredRef.current = false;
+      onOpenQuickStatus();
+    },
+    [clearLongPressTimer, onOpenQuickStatus],
+  );
+
   const items: DockItemConfig[] = [
     {
       id: "home",
@@ -170,11 +256,25 @@ export function LiquidGlassDock({
           onClick: onOpenJoin,
         },
     {
-      id: "audio",
-      label: "Audio",
-      active: false,
-      icon: <SlidersHorizontal className="size-[20px]" strokeWidth={1.9} />,
-      onClick: onOpenSettings,
+      id: "chats",
+      label: "Chats",
+      active: isChats,
+      icon: (
+        <span className="relative inline-flex items-center justify-center">
+          <MessageCircle
+            className="size-[21px]"
+            strokeWidth={isChats ? 2.3 : 1.9}
+          />
+          {isSignedIn && hasChatsBadge && !isChats && (
+            <span
+              aria-label="New activity in Chats"
+              className="absolute -top-0.5 -right-1 size-2 rounded-full bg-primary ring-2 ring-white"
+            />
+          )}
+        </span>
+      ),
+      onPointerEnter: preloadChatsPage,
+      onClick: () => void navigate("/chats"),
     },
     {
       id: "profile",
@@ -256,47 +356,66 @@ export function LiquidGlassDock({
               className="liquid-glass-lens pointer-events-none absolute top-0 left-0 -z-10 rounded-2xl transition-[transform,width,height,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none sm:rounded-full"
             />
 
-            {items.map((item) => (
-              <li key={item.id} className="flex justify-center">
-                <button
-                  ref={item.active ? activeButtonRef : undefined}
-                  type="button"
-                  onClick={item.onClick}
-                  aria-current={item.active ? "page" : undefined}
-                  className={cn(
-                    "group relative flex w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl px-2 py-1.5 transition-colors duration-150 outline-none select-none",
-                    "sm:min-w-[74px] sm:flex-row sm:gap-2 sm:rounded-full sm:px-4 sm:py-2.5",
-                    "focus-visible:ring-2 focus-visible:ring-primary/40 active:scale-[0.96]",
-                    item.active
-                      ? "text-[#e54d14]"
-                      : item.live
-                        ? "text-[#1b6b3a] hover:text-[#14532d]"
-                        : "text-[#463a33] hover:text-[#1f1916]",
-                  )}
-                >
-                  {/* Soft hover glass sheen for inactive items */}
-                  {!item.active && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 -z-10 rounded-2xl bg-white/0 transition-colors duration-150 group-hover:bg-white/45 sm:rounded-full"
-                    />
-                  )}
-
-                  <span className="transition-transform duration-150 group-hover:scale-105">
-                    {item.icon}
-                  </span>
-
-                  <span
+            {items.map((item) => {
+              const isProfileItem = item.id === "profile";
+              return (
+                <li key={item.id} className="flex justify-center">
+                  <button
+                    ref={item.active ? activeButtonRef : undefined}
+                    type="button"
+                    onClick={isProfileItem ? handleProfileClick : item.onClick}
+                    onPointerEnter={item.onPointerEnter}
+                    onPointerDown={
+                      isProfileItem ? handleProfilePointerDown : undefined
+                    }
+                    onPointerMove={
+                      isProfileItem ? handleProfilePointerMove : undefined
+                    }
+                    onPointerUp={
+                      isProfileItem ? handleProfilePointerEnd : undefined
+                    }
+                    onPointerCancel={
+                      isProfileItem ? handleProfilePointerEnd : undefined
+                    }
+                    onContextMenu={
+                      isProfileItem ? handleProfileContextMenu : undefined
+                    }
+                    aria-current={item.active ? "page" : undefined}
                     className={cn(
-                      "text-[10px] leading-tight tracking-tight sm:text-[13px]",
-                      item.active ? "font-semibold" : "font-medium",
+                      "group relative flex w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl px-2 py-1.5 transition-colors duration-150 outline-none select-none",
+                      "sm:min-w-[74px] sm:flex-row sm:gap-2 sm:rounded-full sm:px-4 sm:py-2.5",
+                      "focus-visible:ring-2 focus-visible:ring-primary/40 active:scale-[0.96]",
+                      item.active
+                        ? "text-[#e54d14]"
+                        : item.live
+                          ? "text-[#1b6b3a] hover:text-[#14532d]"
+                          : "text-[#463a33] hover:text-[#1f1916]",
                     )}
                   >
-                    {item.label}
-                  </span>
-                </button>
-              </li>
-            ))}
+                    {/* Soft hover glass sheen for inactive items */}
+                    {!item.active && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 -z-10 rounded-2xl bg-white/0 transition-colors duration-150 group-hover:bg-white/45 sm:rounded-full"
+                      />
+                    )}
+
+                    <span className="transition-transform duration-150 group-hover:scale-105">
+                      {item.icon}
+                    </span>
+
+                    <span
+                      className={cn(
+                        "text-[10px] leading-tight tracking-tight sm:text-[13px]",
+                        item.active ? "font-semibold" : "font-medium",
+                      )}
+                    >
+                      {item.label}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </nav>
       </LiquidGlass>

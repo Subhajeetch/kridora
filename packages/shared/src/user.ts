@@ -1,4 +1,14 @@
 import { z } from "zod";
+import {
+  customStatusSchema,
+  effectivePresenceSchema,
+  mutualFriendSchema,
+  relationshipStatusSchema,
+  type CustomStatusDTO,
+  type EffectivePresence,
+  type MutualFriendDTO,
+  type RelationshipStatus,
+} from "./social";
 
 /**
  * Validates a public numeric Player User ID (e.g. "104829").
@@ -26,6 +36,11 @@ export interface PublicUserProfile {
   memberSince: string;
   stats: PublicUserStats;
   isSelf: boolean;
+  relationship: RelationshipStatus;
+  presence: EffectivePresence;
+  customStatus: CustomStatusDTO | null;
+  mutualFriendsCount: number;
+  mutualFriends: MutualFriendDTO[];
 }
 
 export interface PublicUserProfileResponse {
@@ -49,6 +64,11 @@ export const publicUserProfileSchema = z.object({
   memberSince: z.string().min(1),
   stats: publicUserStatsSchema,
   isSelf: z.boolean(),
+  relationship: relationshipStatusSchema,
+  presence: effectivePresenceSchema,
+  customStatus: customStatusSchema.nullable(),
+  mutualFriendsCount: z.number().int().min(0),
+  mutualFriends: z.array(mutualFriendSchema),
 });
 
 export const publicUserProfileResponseSchema = z.object({

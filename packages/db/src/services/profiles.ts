@@ -1,15 +1,24 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import type { Database } from "../client";
 import {
   account,
+  conversationMembers,
+  conversations,
+  friendRequests,
+  friendships,
   matchPlayers,
+  messageReactions,
+  messages,
   notifications,
   playerProfiles,
   ringTransactions,
   session,
   user,
+  userBlocks,
+  userStatuses,
   type PlayerProfile,
 } from "../schema";
+import { canonicalPair, canonicalPairKey } from "./social";
 
 function generateNumericId(): string {
   // Generates 6 digits between 100000 and 999999
@@ -240,8 +249,9 @@ export async function grantXp(
 }
 
 /**
- * Merges a guest user's profile, numericId, ring transactions, and match history
- * into a newly created permanent user account.
+ * Merges a guest user's profile, numericId, ring transactions, match history,
+ * social graph (friends, requests, blocks, status), and DM chats into a newly
+ * created permanent user account without violating canonical pair constraints.
  * Atomically removes the temporary guest user row and its sessions.
  */
 export async function mergeGuestProfileIntoUser(
@@ -310,8 +320,273 @@ export async function mergeGuestProfileIntoUser(
     }
   }
 
-  // 2. Transfer ring transactions, match history & notifications, and clean up guest user atomically in a single batch
+  // 2. Migrate guest status if new user doesn't have one yet
+  const [guestStatus] = await db
+    .select()
+    .from(userStatuses)
+    .where(eq(userStatuses.userId, guestUserId))
+    .limit(1);
+  if (guestStatus) {
+    await db
+      .insert(userStatuses)
+      .values({
+        userId: newUserId,
+        presenceMode: guestStatus.presenceMode,
+        customText: guestStatus.customText,
+        customTextExpiresAt: guestStatus.customTextExpiresAt,
+        updatedAt: guestStatus.updatedAt,
+      })
+      .onConflictDoNothing();
+  }
+
+  // 3. Re-canonicalize blocks, friendships, and friend requests safely
+  const [guestBlocks, guestFriends, guestRequests, guestConvs] =
+    await Promise.all([
+      db
+        .select()
+        .from(userBlocks)
+        .where(
+          or(
+            eq(userBlocks.blockerId, guestUserId),
+            eq(userBlocks.blockedId, guestUserId),
+          ),
+        ),
+      db
+        .select()
+        .from(friendships)
+        .where(
+          or(
+            eq(friendships.userLowId, guestUserId),
+            eq(friendships.userHighId, guestUserId),
+          ),
+        ),
+      db
+        .select()
+        .from(friendRequests)
+        .where(
+          or(
+            eq(friendRequests.senderId, guestUserId),
+            eq(friendRequests.receiverId, guestUserId),
+          ),
+        ),
+      db
+        .select()
+        .from(conversations)
+        .where(
+          or(
+            eq(conversations.dmUserLowId, guestUserId),
+            eq(conversations.dmUserHighId, guestUserId),
+          ),
+        ),
+    ]);
+
+  const blockedPeers = new Set<string>();
+  for (const row of guestBlocks) {
+    const nextBlocker =
+      row.blockerId === guestUserId ? newUserId : row.blockerId;
+    const nextBlocked =
+      row.blockedId === guestUserId ? newUserId : row.blockedId;
+    if (nextBlocker === nextBlocked) continue;
+    blockedPeers.add(nextBlocker === newUserId ? nextBlocked : nextBlocker);
+    await db
+      .insert(userBlocks)
+      .values({
+        blockerId: nextBlocker,
+        blockedId: nextBlocked,
+        createdAt: row.createdAt,
+      })
+      .onConflictDoNothing();
+  }
+
+  for (const row of guestFriends) {
+    const otherId =
+      row.userLowId === guestUserId ? row.userHighId : row.userLowId;
+    if (otherId === newUserId || blockedPeers.has(otherId)) continue;
+    const [low, high] = canonicalPair(newUserId, otherId);
+    await db
+      .insert(friendships)
+      .values({
+        userLowId: low,
+        userHighId: high,
+        createdAt: row.createdAt,
+      })
+      .onConflictDoNothing();
+  }
+
+  // Delete old guest friend requests before re-inserting re-canonicalized ones
+  if (guestRequests.length > 0) {
+    await db
+      .delete(friendRequests)
+      .where(
+        or(
+          eq(friendRequests.senderId, guestUserId),
+          eq(friendRequests.receiverId, guestUserId),
+        ),
+      );
+
+    for (const row of guestRequests) {
+      const nextSender =
+        row.senderId === guestUserId ? newUserId : row.senderId;
+      const nextReceiver =
+        row.receiverId === guestUserId ? newUserId : row.receiverId;
+      if (nextSender === nextReceiver) continue;
+      const otherId = nextSender === newUserId ? nextReceiver : nextSender;
+      if (blockedPeers.has(otherId)) continue;
+
+      const [low, high] = canonicalPair(nextSender, nextReceiver);
+      const [alreadyFriend] = await db
+        .select({ userLowId: friendships.userLowId })
+        .from(friendships)
+        .where(
+          and(eq(friendships.userLowId, low), eq(friendships.userHighId, high)),
+        )
+        .limit(1);
+      if (alreadyFriend) continue;
+
+      await db
+        .insert(friendRequests)
+        .values({
+          id: row.id,
+          pairKey: `${low}:${high}`,
+          senderId: nextSender,
+          receiverId: nextReceiver,
+          createdAt: row.createdAt,
+        })
+        .onConflictDoNothing();
+    }
+  }
+
+  // 4. Re-canonicalize guest DM conversations & merge messages safely
+  for (const conv of guestConvs) {
+    const otherId =
+      conv.dmUserLowId === guestUserId ? conv.dmUserHighId : conv.dmUserLowId;
+    if (otherId === newUserId) {
+      await db.delete(conversations).where(eq(conversations.id, conv.id));
+      continue;
+    }
+
+    const [low, high] = canonicalPair(newUserId, otherId);
+    const nextPairKey = canonicalPairKey(newUserId, otherId);
+
+    const [existingTargetConv] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.dmPairKey, nextPairKey))
+      .limit(1);
+
+    if (existingTargetConv && existingTargetConv.id !== conv.id) {
+      await db
+        .update(messages)
+        .set({
+          conversationId: existingTargetConv.id,
+          senderId: sql`CASE WHEN ${messages.senderId} = ${guestUserId} THEN ${newUserId} ELSE ${messages.senderId} END`,
+        })
+        .where(eq(messages.conversationId, conv.id));
+
+      const guestTime = conv.lastMessageAt?.getTime() ?? 0;
+      const targetTime = existingTargetConv.lastMessageAt?.getTime() ?? 0;
+      if (guestTime > targetTime) {
+        await db
+          .update(conversations)
+          .set({
+            lastMessageId: conv.lastMessageId,
+            lastMessagePreview: conv.lastMessagePreview,
+            lastMessageSenderId:
+              conv.lastMessageSenderId === guestUserId
+                ? newUserId
+                : conv.lastMessageSenderId,
+            lastMessageAt: conv.lastMessageAt,
+            updatedAt: new Date(),
+          })
+          .where(eq(conversations.id, existingTargetConv.id));
+      }
+
+      await db.delete(conversations).where(eq(conversations.id, conv.id));
+    } else {
+      await db.batch([
+        db
+          .update(conversations)
+          .set({
+            dmPairKey: nextPairKey,
+            dmUserLowId: low,
+            dmUserHighId: high,
+            lastMessageSenderId:
+              conv.lastMessageSenderId === guestUserId
+                ? newUserId
+                : conv.lastMessageSenderId,
+          })
+          .where(eq(conversations.id, conv.id)),
+        db
+          .update(conversationMembers)
+          .set({ userId: newUserId })
+          .where(
+            and(
+              eq(conversationMembers.conversationId, conv.id),
+              eq(conversationMembers.userId, guestUserId),
+            ),
+          ),
+        db
+          .update(messages)
+          .set({ senderId: newUserId })
+          .where(
+            and(
+              eq(messages.conversationId, conv.id),
+              eq(messages.senderId, guestUserId),
+            ),
+          ),
+      ]);
+    }
+  }
+
+  // Query remaining guest reactions after self-DM conversation cleanup to satisfy FK constraints
+  const guestReactions = await db
+    .select()
+    .from(messageReactions)
+    .where(eq(messageReactions.userId, guestUserId));
+
+  for (const reaction of guestReactions) {
+    await db
+      .insert(messageReactions)
+      .values({
+        messageId: reaction.messageId,
+        userId: newUserId,
+        emoji: reaction.emoji,
+        createdAt: reaction.createdAt,
+      })
+      .onConflictDoNothing();
+  }
+
+  // 5. Transfer ring transactions, match history & notifications, and clean up guest user atomically
   await db.batch([
+    db.delete(messageReactions).where(eq(messageReactions.userId, guestUserId)),
+    db
+      .delete(conversationMembers)
+      .where(eq(conversationMembers.userId, guestUserId)),
+    db
+      .delete(conversations)
+      .where(
+        or(
+          eq(conversations.dmUserLowId, guestUserId),
+          eq(conversations.dmUserHighId, guestUserId),
+        ),
+      ),
+    db
+      .delete(friendships)
+      .where(
+        or(
+          eq(friendships.userLowId, guestUserId),
+          eq(friendships.userHighId, guestUserId),
+        ),
+      ),
+    db
+      .delete(userBlocks)
+      .where(
+        or(
+          eq(userBlocks.blockerId, guestUserId),
+          eq(userBlocks.blockedId, guestUserId),
+        ),
+      ),
+    db.delete(userStatuses).where(eq(userStatuses.userId, guestUserId)),
     db
       .update(ringTransactions)
       .set({ userId: newUserId })
@@ -333,7 +608,8 @@ export async function mergeGuestProfileIntoUser(
 
 /**
  * Safely discards an anonymous guest account when a user logs into an existing account or signs out.
- * Completely clears profile, ring transactions, match associations, account credentials, sessions, and the user row.
+ * Completely clears profile, social graph, DM chats, ring transactions, match associations,
+ * account credentials, sessions, and the user row.
  */
 export async function discardGuestAccount(
   db: Database,
@@ -342,6 +618,42 @@ export async function discardGuestAccount(
   if (!guestUserId) return;
 
   await db.batch([
+    // Delete guest chat reactions & conversations (cascades conversation_members & messages)
+    db.delete(messageReactions).where(eq(messageReactions.userId, guestUserId)),
+    db
+      .delete(conversations)
+      .where(
+        or(
+          eq(conversations.dmUserLowId, guestUserId),
+          eq(conversations.dmUserHighId, guestUserId),
+        ),
+      ),
+    // Delete guest social graph & status
+    db
+      .delete(friendRequests)
+      .where(
+        or(
+          eq(friendRequests.senderId, guestUserId),
+          eq(friendRequests.receiverId, guestUserId),
+        ),
+      ),
+    db
+      .delete(friendships)
+      .where(
+        or(
+          eq(friendships.userLowId, guestUserId),
+          eq(friendships.userHighId, guestUserId),
+        ),
+      ),
+    db
+      .delete(userBlocks)
+      .where(
+        or(
+          eq(userBlocks.blockerId, guestUserId),
+          eq(userBlocks.blockedId, guestUserId),
+        ),
+      ),
+    db.delete(userStatuses).where(eq(userStatuses.userId, guestUserId)),
     // Delete ephemeral guest ring transactions so onDelete: restrict doesn't block deletion
     db.delete(ringTransactions).where(eq(ringTransactions.userId, guestUserId)),
     // Dissociate match_players

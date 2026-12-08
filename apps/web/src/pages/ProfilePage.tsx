@@ -1,8 +1,16 @@
-import { DISPLAY_NAME_MAX_LENGTH, GAME_DEFINITIONS } from "@kridora/shared";
 import {
+  CUSTOM_STATUS_MAX_LENGTH,
+  DISPLAY_NAME_MAX_LENGTH,
+  GAME_DEFINITIONS,
+  type PresenceMode,
+} from "@kridora/shared";
+import {
+  AlertCircle,
   ArrowUpRight,
+  Ban,
   Check,
   ChevronRight,
+  Clock,
   Coins,
   Copy,
   Crown,
@@ -10,32 +18,64 @@ import {
   Home,
   Loader2,
   LogOut,
+  MessageCircle,
   Pencil,
   RefreshCw,
   ShieldCheck,
+  ShieldOff,
+  SlidersHorizontal,
   Sparkles,
+  Trash2,
   Trophy,
   User as UserIcon,
+  UserMinus,
   UserPlus,
+  Users,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { AuthDialog } from "@/components/AuthDialog";
 import { AuthPanel } from "@/components/AuthPanel";
+import {
+  PresenceAvatar,
+  PresencePill,
+} from "@/components/social/PresenceAvatar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { openOrCreateDmConversation, resetChatsStore } from "@/hooks/useChats";
 import { invalidateProfileCache, useProfile } from "@/hooks/useProfile";
 import { invalidatePublicProfileCache } from "@/hooks/usePublicProfile";
+import {
+  requestOpenSettingsDialog,
+  resetSocialStore,
+  useSocial,
+} from "@/hooks/useSocial";
 import { authClient } from "@/lib/auth-client";
 import {
   computeXpProgress,
   getPlayerInitial,
   updatePlayerDisplayName,
 } from "@/lib/profile-utils";
+import {
+  formatStatusTimeRemaining,
+  getActiveCustomStatus,
+} from "@/lib/social-api";
 import { request } from "@/lib/socket";
 import { cn } from "@/lib/utils";
 import { useRealtime } from "@/providers/realtime-context";
+
+type SocialTab = "friends" | "requests" | "blocked";
+
+const PRESENCE_OPTIONS: readonly {
+  mode: PresenceMode;
+  label: string;
+  dotClass: string;
+}[] = [
+  { mode: "online", label: "Online", dotClass: "bg-emerald-500" },
+  { mode: "idle", label: "Idle", dotClass: "bg-amber-400" },
+  { mode: "offline", label: "Offline", dotClass: "bg-[#a39489]" },
+];
 
 function ProfileSkeleton() {
   return (
@@ -65,6 +105,7 @@ function ProfileSkeleton() {
 }
 
 export default function ProfilePage() {
+  const navigate = useNavigate();
   const {
     data: rawSession,
     isPending: isSessionPending,
@@ -79,6 +120,7 @@ export default function ProfilePage() {
       : null;
 
   const { me, refresh: refreshProfile } = useProfile();
+  const social = useSocial();
   const { activeRoom, setActiveRoom } = useRealtime();
 
   const [failedAvatarSrc, setFailedAvatarSrc] = useState<string | null>(null);
@@ -96,6 +138,40 @@ export default function ProfilePage() {
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "signup">("signup");
 
+  // Status editor state synchronized from server status without useEffect setState
+  const serverActiveCustom = getActiveCustomStatus(
+    social.myStatus?.customStatus,
+  );
+  const serverPresence: PresenceMode =
+    social.myStatus?.presenceMode ?? "online";
+  const serverNote = serverActiveCustom?.text ?? "";
+  const [statusSyncKey, setStatusSyncKey] = useState("");
+  const [presenceInput, setPresenceInput] =
+    useState<PresenceMode>(serverPresence);
+  const [statusNoteInput, setStatusNoteInput] = useState(serverNote);
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [statusFeedback, setStatusFeedback] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const nextStatusSyncKey = `${session?.user.id ?? ""}:${serverPresence}:${serverNote}`;
+  if (nextStatusSyncKey !== statusSyncKey) {
+    setStatusSyncKey(nextStatusSyncKey);
+    setPresenceInput(serverPresence);
+    setStatusNoteInput(serverNote);
+  }
+
+  // Friends management state
+  const [socialTab, setSocialTab] = useState<SocialTab>("friends");
+  const [addFriendId, setAddFriendId] = useState("");
+  const [addingFriend, setAddingFriend] = useState(false);
+  const [socialActionBusy, setSocialActionBusy] = useState<string | null>(null);
+  const [socialFeedback, setSocialFeedback] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
+
   useEffect(() => {
     return () => {
       if (copyTimerRef.current) {
@@ -112,7 +188,7 @@ export default function ProfilePage() {
     return (
       <section className="w-full pt-2 sm:pt-4">
         <div className="grid gap-5 lg:grid-cols-12 lg:items-start lg:gap-6">
-          {/* Left Column: Cozy Profile Benefits & Quick Navigation */}
+          {/* Left Column: Cozy Profile Benefits & Audio Settings */}
           <div className="cozy-card relative overflow-hidden rounded-[32px] p-6 sm:p-8 lg:col-span-5">
             <div
               aria-hidden="true"
@@ -130,7 +206,8 @@ export default function ProfilePage() {
 
               <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
                 Sign in with Google or email, create a new account, or jump
-                right in as a guest to manage your player card and game stats.
+                right in as a guest to add friends, chat in real time, and track
+                your stats.
               </p>
 
               <ul className="mt-6 space-y-2.5">
@@ -154,11 +231,11 @@ export default function ProfilePage() {
                   </span>
                   <div>
                     <p className="font-display text-sm font-semibold text-foreground">
-                      Direct Friend Invites
+                      Friends &amp; Real-Time Chats
                     </p>
                     <p className="text-xs leading-relaxed text-muted-foreground">
-                      Get a unique 6-digit Player User ID friends can invite
-                      anytime.
+                      Share your 6-digit Player User ID to add friends, post
+                      24-hour status notes, and message anytime.
                     </p>
                   </div>
                 </li>
@@ -179,10 +256,19 @@ export default function ProfilePage() {
               </ul>
 
               <div className="mt-6 flex flex-wrap gap-2.5 border-t border-[#7c4e2e]/10 pt-5">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={requestOpenSettingsDialog}
+                >
+                  <SlidersHorizontal className="size-3.5 text-primary" />
+                  <span>Audio &amp; Settings</span>
+                </Button>
                 <Link
                   to="/games"
                   className={buttonVariants({
-                    variant: "secondary",
+                    variant: "outline",
                     size: "sm",
                   })}
                 >
@@ -242,6 +328,13 @@ export default function ProfilePage() {
       ? computeXpProgress(me.profile.level, me.profile.xp)
       : null;
 
+  const statusRemaining = serverActiveCustom
+    ? formatStatusTimeRemaining(serverActiveCustom.expiresAt)
+    : null;
+
+  const totalPendingRequests =
+    social.incomingRequests.length + social.outgoingRequests.length;
+
   function handleStartEdit() {
     setNameInput(currentName);
     setNameError(null);
@@ -282,6 +375,117 @@ export default function ProfilePage() {
     setSavingName(false);
   }
 
+  async function handleSaveStatus(e: FormEvent) {
+    e.preventDefault();
+    if (savingStatus) return;
+    setSavingStatus(true);
+    setStatusFeedback(null);
+    try {
+      const trimmed = statusNoteInput.trim();
+      await social.saveMyStatus({
+        presenceMode: presenceInput,
+        customText: trimmed.length > 0 ? trimmed : null,
+      });
+      setStatusFeedback({ kind: "success", text: "Status saved!" });
+    } catch (err) {
+      setStatusFeedback({
+        kind: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Could not save status. Please try again.",
+      });
+    } finally {
+      setSavingStatus(false);
+    }
+  }
+
+  async function handleClearStatusNote() {
+    if (savingStatus) return;
+    setSavingStatus(true);
+    setStatusFeedback(null);
+    try {
+      await social.saveMyStatus({ customText: null });
+      setStatusNoteInput("");
+      setStatusFeedback({ kind: "success", text: "Status note cleared." });
+    } catch (err) {
+      setStatusFeedback({
+        kind: "error",
+        text:
+          err instanceof Error ? err.message : "Could not clear status note.",
+      });
+    } finally {
+      setSavingStatus(false);
+    }
+  }
+
+  async function handleAddFriendSubmit(e: FormEvent) {
+    e.preventDefault();
+    const cleanId = addFriendId.trim();
+    if (!cleanId || cleanId.length < 4 || addingFriend) {
+      setSocialFeedback({
+        kind: "error",
+        text: "Enter a valid 4 to 10 digit numeric Player ID.",
+      });
+      return;
+    }
+
+    setAddingFriend(true);
+    setSocialFeedback(null);
+    try {
+      const res = await social.sendFriendRequest(cleanId);
+      setAddFriendId("");
+      setSocialFeedback({
+        kind: "success",
+        text:
+          res.outcome === "accepted"
+            ? "Reciprocal request accepted — you are now friends!"
+            : "Friend request sent!",
+      });
+    } catch (err) {
+      setSocialFeedback({
+        kind: "error",
+        text:
+          err instanceof Error ? err.message : "Could not send friend request.",
+      });
+    } finally {
+      setAddingFriend(false);
+    }
+  }
+
+  async function runSocialRowAction(
+    key: string,
+    task: () => Promise<void>,
+    successMsg?: string,
+  ) {
+    if (socialActionBusy) return;
+    setSocialActionBusy(key);
+    setSocialFeedback(null);
+    try {
+      await task();
+      if (successMsg) {
+        setSocialFeedback({ kind: "success", text: successMsg });
+      }
+    } catch (err) {
+      setSocialFeedback({
+        kind: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Action failed. Please try again.",
+      });
+    } finally {
+      setSocialActionBusy(null);
+    }
+  }
+
+  async function handleQuickMessage(targetNumericId: string) {
+    await runSocialRowAction(`msg:${targetNumericId}`, async () => {
+      const conv = await openOrCreateDmConversation(targetNumericId);
+      void navigate(`/chats/${encodeURIComponent(conv.id)}`);
+    });
+  }
+
   async function handleRefresh() {
     if (refreshing) return;
     setRefreshing(true);
@@ -289,6 +493,7 @@ export default function ProfilePage() {
       await Promise.all([
         refetchSession?.().catch(() => {}),
         refreshProfile().catch(() => {}),
+        social.refresh().catch(() => {}),
       ]);
     } finally {
       setRefreshing(false);
@@ -318,6 +523,8 @@ export default function ProfilePage() {
       await authClient.signOut();
       invalidateProfileCache();
       invalidatePublicProfileCache();
+      resetSocialStore(null);
+      resetChatsStore(null);
       await refetchSession?.().catch(() => {});
     } finally {
       setLoggingOut(false);
@@ -469,6 +676,8 @@ export default function ProfilePage() {
               )}
 
               <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <PresencePill presence={serverPresence} />
+
                 {isGuest ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fde5cf] px-2.5 py-0.5 text-[11px] font-semibold text-[#9a3f12]">
                     <span className="size-1.5 rounded-full bg-[#ec561a]" />
@@ -500,8 +709,18 @@ export default function ProfilePage() {
             </div>
           </div>
 
-          {/* Right: Refresh & Sign Out Actions */}
+          {/* Right: Refresh, Audio & Sign Out Actions */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={requestOpenSettingsDialog}
+            >
+              <SlidersHorizontal className="size-3.5 text-primary" />
+              <span>Audio &amp; Settings</span>
+            </Button>
+
             <Button
               type="button"
               variant="secondary"
@@ -573,8 +792,449 @@ export default function ProfilePage() {
 
       {/* Main 2-Column Content */}
       <div className="grid items-start gap-5 lg:grid-cols-12">
-        {/* Left Column: Stats & Guest Upgrade */}
+        {/* Left Column: Friends Management + Stats & Guest Upgrade */}
         <div className="space-y-5 lg:col-span-7">
+          {/* Friends & Friend Requests Management Card */}
+          <div className="cozy-card rounded-[28px] p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="grid size-9 place-items-center rounded-2xl bg-[#fde5cf] text-primary">
+                  <Users className="size-4.5" />
+                </span>
+                <div>
+                  <h2 className="font-display text-lg font-bold tracking-tight text-foreground">
+                    Friends &amp; Requests
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    {social.friends.length}{" "}
+                    {social.friends.length === 1 ? "friend" : "friends"}
+                    {social.incomingRequests.length > 0
+                      ? ` · ${social.incomingRequests.length} incoming`
+                      : ""}
+                  </p>
+                </div>
+              </div>
+
+              <Link
+                to="/chats"
+                className={buttonVariants({ variant: "secondary", size: "xs" })}
+              >
+                <MessageCircle className="size-3.5 text-primary" />
+                <span>Open Chats</span>
+              </Link>
+            </div>
+
+            {/* Quick Add Friend by 6-digit Player ID */}
+            <form
+              onSubmit={(e) => void handleAddFriendSubmit(e)}
+              className="mt-4 flex items-center gap-2"
+            >
+              <Input
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                value={addFriendId}
+                onChange={(e) => {
+                  setAddFriendId(e.target.value.replace(/\D/g, ""));
+                  if (socialFeedback) setSocialFeedback(null);
+                }}
+                maxLength={10}
+                placeholder="Add friend by Player ID (e.g. 104829)"
+                disabled={addingFriend}
+                className="h-10 rounded-full text-xs sm:text-sm"
+              />
+              <Button
+                type="submit"
+                size="sm"
+                disabled={addingFriend || addFriendId.length < 4}
+                className="h-10 shrink-0 px-4"
+              >
+                {addingFriend ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <UserPlus className="size-3.5" />
+                )}
+                <span>Add</span>
+              </Button>
+            </form>
+
+            {socialFeedback && (
+              <div
+                role={socialFeedback.kind === "error" ? "alert" : "status"}
+                className={cn(
+                  "mt-3 flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 text-xs font-medium",
+                  socialFeedback.kind === "error"
+                    ? "border-rose-200 bg-rose-50 text-rose-700"
+                    : "border-emerald-200 bg-[#dcf5e4] text-[#1b6b3a]",
+                )}
+              >
+                <span className="flex items-center gap-1.5">
+                  {socialFeedback.kind === "error" ? (
+                    <AlertCircle className="size-3.5 shrink-0" />
+                  ) : (
+                    <Check className="size-3.5 shrink-0" />
+                  )}
+                  <span>{socialFeedback.text}</span>
+                </span>
+                <button
+                  type="button"
+                  aria-label="Dismiss"
+                  onClick={() => setSocialFeedback(null)}
+                  className="cursor-pointer rounded-full p-0.5 hover:bg-black/5"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Tabs */}
+            <div
+              role="tablist"
+              aria-label="Friends tabs"
+              className="mt-4 flex flex-wrap gap-1.5"
+            >
+              {(
+                [
+                  {
+                    id: "friends",
+                    label: "Friends",
+                    count: social.friends.length,
+                  },
+                  {
+                    id: "requests",
+                    label: "Requests",
+                    count: totalPendingRequests,
+                  },
+                  {
+                    id: "blocked",
+                    label: "Blocked",
+                    count: social.blocked.length,
+                  },
+                ] as const
+              ).map((tab) => {
+                const active = socialTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setSocialTab(tab.id)}
+                    className={cn(
+                      "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                      active
+                        ? "bg-gradient-to-b from-[#f4682a] to-[#e54d14] text-white shadow-xs"
+                        : "bg-[#fcf7f2] text-[#675a52] ring-1 ring-[#7c4e2e]/10 hover:bg-[#f4eae1]/70 hover:text-foreground",
+                    )}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.count > 0 && (
+                      <span
+                        className={cn(
+                          "rounded-full px-1.5 py-0.25 text-[10px] tabular-nums",
+                          active
+                            ? "bg-white/25 text-white"
+                            : "bg-[#fde5cf] text-[#a84214]",
+                        )}
+                      >
+                        {tab.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Tab Content */}
+            <div className="mt-4">
+              {socialTab === "friends" &&
+                (social.friends.length === 0 ? (
+                  <p className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] px-4 py-6 text-center text-xs text-muted-foreground">
+                    No friends added yet. Enter a Player User ID above or add
+                    players from any game room.
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {social.friends.map((friend) => {
+                      const note = getActiveCustomStatus(friend.customStatus);
+                      const isMsgBusy =
+                        socialActionBusy === `msg:${friend.numericId}`;
+                      const isRemoveBusy =
+                        socialActionBusy === `unfriend:${friend.numericId}`;
+
+                      return (
+                        <li
+                          key={friend.numericId}
+                          className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] px-3.5 py-2.5"
+                        >
+                          <Link
+                            to={`/user/${encodeURIComponent(friend.numericId)}`}
+                            className="flex min-w-0 flex-1 items-center gap-3 outline-none"
+                          >
+                            <PresenceAvatar
+                              name={friend.name}
+                              image={friend.image}
+                              presence={friend.presence}
+                              size="lg"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate font-display text-sm font-bold text-foreground hover:text-primary">
+                                {friend.name}
+                              </p>
+                              <p className="truncate text-[11px] text-muted-foreground">
+                                {note
+                                  ? note.text
+                                  : `#${friend.numericId} · ${friend.presence === "online" ? "Online" : friend.presence === "idle" ? "Idle" : "Offline"}`}
+                              </p>
+                            </div>
+                          </Link>
+
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="xs"
+                              disabled={socialActionBusy !== null}
+                              onClick={() =>
+                                void handleQuickMessage(friend.numericId)
+                              }
+                            >
+                              {isMsgBusy ? (
+                                <Loader2 className="size-3 animate-spin" />
+                              ) : (
+                                <MessageCircle className="size-3" />
+                              )}
+                              <span>Message</span>
+                            </Button>
+
+                            <Link
+                              to={`/user/${encodeURIComponent(friend.numericId)}`}
+                              className={buttonVariants({
+                                variant: "outline",
+                                size: "xs",
+                              })}
+                            >
+                              <span>Profile</span>
+                            </Link>
+
+                            <button
+                              type="button"
+                              aria-label={`Unfriend ${friend.name}`}
+                              title="Unfriend"
+                              disabled={socialActionBusy !== null}
+                              onClick={() =>
+                                void runSocialRowAction(
+                                  `unfriend:${friend.numericId}`,
+                                  () => social.unfriendUser(friend.numericId),
+                                  `Removed ${friend.name} from friends.`,
+                                )
+                              }
+                              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-[#9b8d83] transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                            >
+                              {isRemoveBusy ? (
+                                <Loader2 className="size-3.5 animate-spin" />
+                              ) : (
+                                <UserMinus className="size-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ))}
+
+              {socialTab === "requests" && (
+                <div className="space-y-4">
+                  {/* Incoming Requests */}
+                  <div>
+                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#8c4c22]">
+                      Incoming ({social.incomingRequests.length})
+                    </p>
+                    {social.incomingRequests.length === 0 ? (
+                      <p className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] px-4 py-4 text-center text-xs text-muted-foreground">
+                        No incoming friend requests.
+                      </p>
+                    ) : (
+                      <ul className="space-y-2">
+                        {social.incomingRequests.map((req) => (
+                          <li
+                            key={req.requestId}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] px-3.5 py-2.5"
+                          >
+                            <Link
+                              to={`/user/${encodeURIComponent(req.numericId)}`}
+                              className="flex min-w-0 flex-1 items-center gap-3"
+                            >
+                              <PresenceAvatar
+                                name={req.name}
+                                image={req.image}
+                                showPresenceDot={false}
+                                size="lg"
+                              />
+                              <div className="min-w-0">
+                                <p className="truncate font-display text-sm font-bold text-foreground hover:text-primary">
+                                  {req.name}
+                                </p>
+                                <p className="font-mono text-[11px] text-muted-foreground">
+                                  #{req.numericId}
+                                </p>
+                              </div>
+                            </Link>
+
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="xs"
+                                disabled={socialActionBusy !== null}
+                                onClick={() =>
+                                  void runSocialRowAction(
+                                    `accept:${req.numericId}`,
+                                    () =>
+                                      social.acceptFriendRequest(req.numericId),
+                                    `You and ${req.name} are now friends!`,
+                                  )
+                                }
+                              >
+                                <Check className="size-3" />
+                                <span>Accept</span>
+                              </Button>
+
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="xs"
+                                disabled={socialActionBusy !== null}
+                                onClick={() =>
+                                  void runSocialRowAction(
+                                    `decline:${req.numericId}`,
+                                    () =>
+                                      social.declineFriendRequest(
+                                        req.numericId,
+                                      ),
+                                  )
+                                }
+                              >
+                                <X className="size-3" />
+                                <span>Decline</span>
+                              </Button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  {/* Outgoing Requests */}
+                  <div>
+                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#8c4c22]">
+                      Sent ({social.outgoingRequests.length})
+                    </p>
+                    {social.outgoingRequests.length === 0 ? (
+                      <p className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] px-4 py-4 text-center text-xs text-muted-foreground">
+                        No pending sent requests.
+                      </p>
+                    ) : (
+                      <ul className="space-y-2">
+                        {social.outgoingRequests.map((req) => (
+                          <li
+                            key={req.requestId}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] px-3.5 py-2.5"
+                          >
+                            <Link
+                              to={`/user/${encodeURIComponent(req.numericId)}`}
+                              className="flex min-w-0 flex-1 items-center gap-3"
+                            >
+                              <PresenceAvatar
+                                name={req.name}
+                                image={req.image}
+                                showPresenceDot={false}
+                                size="lg"
+                              />
+                              <div className="min-w-0">
+                                <p className="truncate font-display text-sm font-bold text-foreground hover:text-primary">
+                                  {req.name}
+                                </p>
+                                <p className="font-mono text-[11px] text-muted-foreground">
+                                  #{req.numericId} · Pending
+                                </p>
+                              </div>
+                            </Link>
+
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              disabled={socialActionBusy !== null}
+                              onClick={() =>
+                                void runSocialRowAction(
+                                  `cancel:${req.numericId}`,
+                                  () =>
+                                    social.cancelFriendRequest(req.numericId),
+                                  "Friend request cancelled.",
+                                )
+                              }
+                            >
+                              <X className="size-3" />
+                              <span>Cancel</span>
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {socialTab === "blocked" &&
+                (social.blocked.length === 0 ? (
+                  <p className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] px-4 py-6 text-center text-xs text-muted-foreground">
+                    You have not blocked any players.
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {social.blocked.map((blockedUser) => (
+                      <li
+                        key={blockedUser.numericId}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] px-3.5 py-2.5"
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-rose-100 text-rose-600">
+                            <Ban className="size-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate font-display text-sm font-bold text-foreground">
+                              {blockedUser.name}
+                            </p>
+                            <p className="font-mono text-[11px] text-muted-foreground">
+                              #{blockedUser.numericId}
+                            </p>
+                          </div>
+                        </div>
+
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          disabled={socialActionBusy !== null}
+                          onClick={() =>
+                            void runSocialRowAction(
+                              `unblock:${blockedUser.numericId}`,
+                              () => social.unblockUser(blockedUser.numericId),
+                              `Unblocked ${blockedUser.name}.`,
+                            )
+                          }
+                        >
+                          <ShieldOff className="size-3" />
+                          <span>Unblock</span>
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                ))}
+            </div>
+          </div>
+
+          {/* Lifetime Stats */}
           <div className="cozy-card rounded-[28px] p-5 sm:p-6">
             <div className="mb-4 flex items-center justify-between gap-2">
               <h2 className="font-display text-lg font-bold tracking-tight text-foreground">
@@ -657,8 +1317,8 @@ export default function ProfilePage() {
                   <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
                     Guest profiles inactive for 5 days are automatically
                     cleared, and XP levels are unlocked once you upgrade to a
-                    permanent account. Your Rings, wins, and Player User ID
-                    transfer over automatically.
+                    permanent account. Your Rings, wins, friends, chats, and
+                    Player User ID transfer over automatically.
                   </p>
                 </div>
               </div>
@@ -692,8 +1352,8 @@ export default function ProfilePage() {
           )}
         </div>
 
-        {/* Right Column: Numeric User ID */}
-        <div className="lg:col-span-5">
+        {/* Right Column: Numeric User ID, Presence/24h Status Editor & Audio Settings */}
+        <div className="space-y-5 lg:col-span-5">
           {/* Numeric User ID Callout Strip */}
           <div className="cozy-apricot-strip rounded-[28px] p-5 sm:p-6">
             <div className="flex items-center justify-between gap-3">
@@ -728,8 +1388,8 @@ export default function ProfilePage() {
             </div>
 
             <p className="mt-3 text-xs leading-relaxed text-[#7c4928]">
-              Share this ID with friends so they can invite you directly from
-              any game room.
+              Share this ID with friends so they can add you or invite you
+              directly from any game room.
             </p>
 
             {numericId && (
@@ -744,6 +1404,143 @@ export default function ProfilePage() {
               </div>
             )}
           </div>
+
+          {/* Presence & 24h Custom Status Editor */}
+          <div className="cozy-card rounded-[28px] p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-bold tracking-tight text-foreground">
+                Live Status
+              </h2>
+              <span className="text-[11px] font-medium text-muted-foreground">
+                24h auto-expire
+              </span>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSaveStatus(e)}
+              className="mt-4 space-y-3.5"
+            >
+              <div className="grid grid-cols-3 gap-2">
+                {PRESENCE_OPTIONS.map((opt) => {
+                  const active = presenceInput === opt.mode;
+                  return (
+                    <button
+                      key={opt.mode}
+                      type="button"
+                      onClick={() => setPresenceInput(opt.mode)}
+                      className={cn(
+                        "flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                        active
+                          ? "border-primary bg-[#fff4ea] text-foreground ring-1 ring-primary/20"
+                          : "border-[#7c4e2e]/12 bg-[#fcf7f2] text-[#675a52] hover:bg-white",
+                      )}
+                    >
+                      <span
+                        className={cn("size-2 rounded-full", opt.dotClass)}
+                      />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <label
+                    htmlFor="profile-status-note"
+                    className="font-semibold text-[#5e5149]"
+                  >
+                    Custom Note
+                  </label>
+                  <span className="tabular-nums text-[11px] text-muted-foreground">
+                    {statusNoteInput.length}/{CUSTOM_STATUS_MAX_LENGTH}
+                  </span>
+                </div>
+                <Input
+                  id="profile-status-note"
+                  type="text"
+                  value={statusNoteInput}
+                  onChange={(e) => {
+                    setStatusNoteInput(e.target.value);
+                    if (statusFeedback) setStatusFeedback(null);
+                  }}
+                  maxLength={CUSTOM_STATUS_MAX_LENGTH}
+                  placeholder="Share a short note with friends..."
+                  disabled={savingStatus}
+                />
+              </div>
+
+              {statusRemaining && (
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-[#fcf7f2] px-3 py-1.5 text-[11px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock className="size-3 text-primary" />
+                    <span>Expires in {statusRemaining}</span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={savingStatus}
+                    onClick={() => void handleClearStatusNote()}
+                    className="inline-flex cursor-pointer items-center gap-1 font-semibold text-rose-600 hover:underline disabled:opacity-50"
+                  >
+                    <Trash2 className="size-3" />
+                    <span>Clear</span>
+                  </button>
+                </div>
+              )}
+
+              {statusFeedback && (
+                <p
+                  role={statusFeedback.kind === "error" ? "alert" : "status"}
+                  className={cn(
+                    "text-xs font-semibold",
+                    statusFeedback.kind === "error"
+                      ? "text-rose-600"
+                      : "text-[#1b6b3a]",
+                  )}
+                >
+                  {statusFeedback.text}
+                </p>
+              )}
+
+              <Button
+                type="submit"
+                size="sm"
+                disabled={savingStatus}
+                className="w-full"
+              >
+                {savingStatus ? (
+                  <>
+                    <Loader2 className="size-3.5 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  <span>Update Status</span>
+                )}
+              </Button>
+            </form>
+          </div>
+
+          {/* Audio & Settings Card */}
+          <button
+            type="button"
+            onClick={requestOpenSettingsDialog}
+            className="cozy-card cozy-card-hover flex w-full cursor-pointer items-center justify-between gap-3 rounded-[28px] p-5 text-left outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          >
+            <div className="flex items-center gap-3.5">
+              <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#fde5cf] text-primary">
+                <SlidersHorizontal className="size-5" />
+              </span>
+              <div>
+                <p className="font-display text-base font-bold text-foreground">
+                  Audio &amp; Settings
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Adjust music, sound effects, and device preferences
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="size-4.5 shrink-0 text-muted-foreground" />
+          </button>
         </div>
       </div>
 
@@ -755,6 +1552,7 @@ export default function ProfilePage() {
           void Promise.all([
             refetchSession?.().catch(() => {}),
             refreshProfile().catch(() => {}),
+            social.refresh().catch(() => {}),
           ]);
         }}
       />
