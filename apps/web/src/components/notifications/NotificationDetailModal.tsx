@@ -39,6 +39,7 @@ interface NotificationDetailModalProps {
     notificationId: string,
     button: NotificationActionButton,
   ) => Promise<NotificationActionButton | null>;
+  onNavigated?: () => void;
 }
 
 export function NotificationDetailModal({
@@ -46,6 +47,7 @@ export function NotificationDetailModal({
   open,
   onOpenChange,
   onExecuteAction,
+  onNavigated,
 }: NotificationDetailModalProps) {
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const [actionError, setActionError] = useState<string | null>(null);
@@ -113,11 +115,10 @@ export function NotificationDetailModal({
       onExecuteAction={onExecuteAction}
       onError={setActionError}
       onCompleted={(acted) => {
-        if (
-          acted.type === "dismiss" ||
-          acted.type === "navigate" ||
-          acted.type === "external_link"
-        ) {
+        if (acted.type === "navigate" || acted.type === "external_link") {
+          onOpenChange(false);
+          onNavigated?.();
+        } else if (acted.type === "dismiss") {
           onOpenChange(false);
         }
       }}

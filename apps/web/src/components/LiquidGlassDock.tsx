@@ -1,16 +1,18 @@
 import type { RoomSnapshot } from "@kridora/shared";
-import { Gamepad2, Hash, Home, MessageCircle, Radio, User } from "lucide-react";
+import { Gamepad2, Home, MessageCircle, Plus, Radio, User } from "lucide-react";
 import {
   useCallback,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
-  type PointerEvent,
   type ReactNode,
 } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
+import {
+  resolveActiveNavTab,
+  useProfileButtonHandlers,
+} from "@/hooks/useNavGestures";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { getPlayerInitial } from "@/lib/profile-utils";
 import { preloadChatsPage } from "@/lib/route-preload";
@@ -38,13 +40,9 @@ interface DockItemConfig {
   onPointerEnter?: () => void;
 }
 
-const LONG_PRESS_DURATION_MS = 450;
-const LONG_PRESS_MOVE_TOLERANCE_PX = 10;
-
 /**
- * Responsive Apple Liquid Glass Navigation Dock:
- * - Phone (< 640px): Edge-docked bottom bar with safe-area padding & specular top rim.
- * - Tablet & Desktop (>= 640px): Detached floating pill capsule hovering over content.
+ * Responsive Apple Liquid Glass Bottom Navigation Dock for mobile (< 768px).
+ * Desktop (>= 768px) uses the full-height left vertical `DesktopNavRail`.
  */
 export function LiquidGlassDock({
   activeRoom,
@@ -65,45 +63,12 @@ export function LiquidGlassDock({
   const activeButtonRef = useRef<HTMLButtonElement>(null);
   const hasPositionedRef = useRef(false);
 
-  // Long-press state refs for Profile dock button (accessed strictly inside handlers/effects)
-  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
-  const longPressTriggeredRef = useRef(false);
-
-  useEffect(() => {
-    return () => {
-      if (longPressTimerRef.current) {
-        clearTimeout(longPressTimerRef.current);
-      }
-    };
-  }, []);
-
-  const path = location.pathname;
-  const isHome = path === "/";
-  const isRoomRoute = path.endsWith("/room");
-  const isChats = path === "/chats" || path.startsWith("/chats/");
-  const isProfile = path === "/profile";
-  const isUtilityRoute =
-    path === "/notifs" ||
-    path === "/reset-password" ||
-    path.startsWith("/user/") ||
-    path.startsWith("/join/") ||
-    path.includes("/join/");
-  const isGames =
-    !isHome && !isRoomRoute && !isChats && !isProfile && !isUtilityRoute;
-
-  const activeTab: "home" | "games" | "room" | "chats" | "profile" | "none" =
-    isHome
-      ? "home"
-      : isRoomRoute
-        ? "room"
-        : isChats
-          ? "chats"
-          : isProfile
-            ? "profile"
-            : isGames
-              ? "games"
-              : "none";
+  const activeTab = resolveActiveNavTab(location.pathname);
+  const isHome = activeTab === "home";
+  const isGames = activeTab === "games";
+  const isRoomRoute = activeTab === "room";
+  const isChats = activeTab === "chats";
+  const isProfile = activeTab === "profile";
 
   const hasAvatar = Boolean(isSignedIn && userImage && !imgError);
   const hasActiveRoom = Boolean(activeRoom);
@@ -152,63 +117,13 @@ export function LiquidGlassDock({
     return () => observer.disconnect();
   }, [activeTab, hasActiveRoom, isSignedIn]);
 
-  const clearLongPressTimer = useCallback(() => {
-    if (longPressTimerRef.current) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-    longPressOriginRef.current = null;
-  }, []);
-
-  const handleProfilePointerDown = useCallback(
-    (e: PointerEvent<HTMLButtonElement>) => {
-      if (e.button !== 0 && e.pointerType === "mouse") return;
-      clearLongPressTimer();
-      longPressTriggeredRef.current = false;
-      longPressOriginRef.current = { x: e.clientX, y: e.clientY };
-
-      longPressTimerRef.current = setTimeout(() => {
-        longPressTimerRef.current = null;
-        longPressOriginRef.current = null;
-        longPressTriggeredRef.current = true;
-        onOpenQuickStatus();
-      }, LONG_PRESS_DURATION_MS);
-    },
-    [clearLongPressTimer, onOpenQuickStatus],
-  );
-
-  const handleProfilePointerMove = useCallback(
-    (e: PointerEvent<HTMLButtonElement>) => {
-      const origin = longPressOriginRef.current;
-      if (!origin) return;
-      const distance = Math.hypot(e.clientX - origin.x, e.clientY - origin.y);
-      if (distance > LONG_PRESS_MOVE_TOLERANCE_PX) {
-        clearLongPressTimer();
-      }
-    },
-    [clearLongPressTimer],
-  );
-
-  const handleProfilePointerEnd = useCallback(() => {
-    clearLongPressTimer();
-  }, [clearLongPressTimer]);
-
-  const handleProfileClick = useCallback(() => {
-    if (longPressTriggeredRef.current) {
-      longPressTriggeredRef.current = false;
-      return;
-    }
+  const navigateProfile = useCallback(() => {
     void navigate("/profile");
   }, [navigate]);
 
-  const handleProfileContextMenu = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.preventDefault();
-      clearLongPressTimer();
-      longPressTriggeredRef.current = false;
-      onOpenQuickStatus();
-    },
-    [clearLongPressTimer, onOpenQuickStatus],
+  const profileHandlers = useProfileButtonHandlers(
+    navigateProfile,
+    onOpenQuickStatus,
   );
 
   const items: DockItemConfig[] = [
@@ -252,7 +167,7 @@ export function LiquidGlassDock({
           id: "room-or-join",
           label: "Join",
           active: false,
-          icon: <Hash className="size-[21px]" strokeWidth={1.95} />,
+          icon: <Plus className="size-[21px]" strokeWidth={2.05} />,
           onClick: onOpenJoin,
         },
     {
@@ -311,7 +226,7 @@ export function LiquidGlassDock({
   ];
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center sm:bottom-5 sm:px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center sm:bottom-5 sm:px-4 md:hidden">
       <LiquidGlass
         radius={isDesktopPill ? 999 : 28}
         roundedBottom={isDesktopPill}
@@ -363,22 +278,26 @@ export function LiquidGlassDock({
                   <button
                     ref={item.active ? activeButtonRef : undefined}
                     type="button"
-                    onClick={isProfileItem ? handleProfileClick : item.onClick}
+                    onClick={
+                      isProfileItem ? profileHandlers.onClick : item.onClick
+                    }
                     onPointerEnter={item.onPointerEnter}
                     onPointerDown={
-                      isProfileItem ? handleProfilePointerDown : undefined
+                      isProfileItem ? profileHandlers.onPointerDown : undefined
                     }
                     onPointerMove={
-                      isProfileItem ? handleProfilePointerMove : undefined
+                      isProfileItem ? profileHandlers.onPointerMove : undefined
                     }
                     onPointerUp={
-                      isProfileItem ? handleProfilePointerEnd : undefined
+                      isProfileItem ? profileHandlers.onPointerUp : undefined
                     }
                     onPointerCancel={
-                      isProfileItem ? handleProfilePointerEnd : undefined
+                      isProfileItem
+                        ? profileHandlers.onPointerCancel
+                        : undefined
                     }
                     onContextMenu={
-                      isProfileItem ? handleProfileContextMenu : undefined
+                      isProfileItem ? profileHandlers.onContextMenu : undefined
                     }
                     aria-current={item.active ? "page" : undefined}
                     className={cn(

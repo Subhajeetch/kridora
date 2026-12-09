@@ -40,7 +40,6 @@ import { cn } from "@/lib/utils";
 import { useRealtime } from "@/providers/realtime-context";
 import type { GameComponentProps } from "../types";
 import { ludoAudio } from "./audio";
-import { AudioSettingsDialog } from "./components/AudioSettingsDialog";
 import { LeaveConfirmDialog } from "./components/LeaveConfirmDialog";
 import { LudoBoard } from "./components/LudoBoard";
 import { MobileNocturneDrawer } from "./components/MobileNocturneDrawer";
@@ -65,7 +64,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
   const { setActiveRoom } = useRealtime();
   const { onBackToRoom, playerCount, maxPlayers, roomCode, game } =
     useInGameRoom();
-  const { isMuted, toggleMute, setSfxVolume } = useGameAudio();
+  const { isMuted, toggleMute } = useGameAudio();
 
   const [state, setState] = useState<LudoGameState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +76,6 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   const [rankingModalOpen, setRankingModalOpen] = useState(false);
-  const [audioDialogOpen, setAudioDialogOpen] = useState(false);
   const [dismissedWinnerKey, setDismissedWinnerKey] = useState<string | null>(
     null,
   );
@@ -855,9 +853,9 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setAudioDialogOpen(true)}
-            aria-label="Open game audio settings"
-            title="Game audio settings"
+            onClick={toggleMute}
+            aria-label={isMuted ? "Unmute game audio" : "Mute game audio"}
+            title={isMuted ? "Unmute game audio" : "Mute game audio"}
             className="flex size-7 sm:size-8 cursor-pointer items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 shadow-sm transition-all hover:border-white/20 hover:bg-white/10 hover:text-amber-400 active:scale-95 touch-manipulation"
           >
             {isMuted ? (
@@ -878,16 +876,6 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
           </button>
         </div>
       </header>
-
-      {/* Dedicated Ludo Audio & Sound Effects Settings Dialog */}
-      <AudioSettingsDialog
-        open={audioDialogOpen}
-        onOpenChange={setAudioDialogOpen}
-        audioSettings={audio}
-        isMuted={isMuted}
-        toggleMute={toggleMute}
-        setSfxVolume={setSfxVolume}
-      />
 
       {/* Realtime Toasts for Room Joins / Leaves */}
       <RoomToast players={room.players} audioSettings={audio} />

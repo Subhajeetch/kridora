@@ -11,6 +11,7 @@ import {
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { AuthDialog } from "@/components/AuthDialog";
 import { Background } from "@/components/Background";
+import { DesktopNavRail } from "@/components/DesktopNavRail";
 import { JoinRoomDialog } from "@/components/JoinRoomDialog";
 import { LiquidGlassDock } from "@/components/LiquidGlassDock";
 import { Logo } from "@/components/Logo";
@@ -27,19 +28,19 @@ import { useChatsRealtimeSync } from "@/hooks/useChats";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useNotificationRealtimeSync } from "@/hooks/useNotifications";
 import { useProfile } from "@/hooks/useProfile";
-import {
-  subscribeOpenSettingsDialog,
-  useSocialRealtimeSync,
-} from "@/hooks/useSocial";
+import { useSocialRealtimeSync } from "@/hooks/useSocial";
 import { authClient } from "@/lib/auth-client";
 import { playNotificationSound } from "@/lib/audio-settings";
 import { lazyWithRetry } from "@/lib/chunk-reload";
 import { getPlayerInitial } from "@/lib/profile-utils";
 import {
-  loadSettingsDialog,
+  loadNotificationsDialog,
+  loadSearchGamesDialog,
   preloadChatsPage,
+  preloadNotificationsDialog,
   preloadNotificationsPage,
   preloadRoomPage,
+  preloadSearchGamesDialog,
   preloadShellDialogs,
 } from "@/lib/route-preload";
 import { socket } from "@/lib/socket";
@@ -47,7 +48,8 @@ import { cn } from "@/lib/utils";
 import { useGameLayout } from "@/providers/game-layout-context";
 import { useRealtime } from "@/providers/realtime-context";
 
-const SettingsDialog = lazyWithRetry(loadSettingsDialog);
+const SearchGamesDialog = lazyWithRetry(loadSearchGamesDialog);
+const NotificationsDialog = lazyWithRetry(loadNotificationsDialog);
 
 /** Layout shared by every page: cozy background, top bar, Liquid Glass dock, dialogs & toasts. */
 export function AppShell() {
@@ -69,8 +71,12 @@ export function AppShell() {
     dismissToast,
     markAsRead: markNotifAsRead,
   } = useNotificationRealtimeSync();
-  const { incomingRequestCount, quickStatusOpen, setQuickStatusOpen } =
-    useSocialRealtimeSync();
+  const {
+    incomingRequestCount,
+    myStatus,
+    quickStatusOpen,
+    setQuickStatusOpen,
+  } = useSocialRealtimeSync();
   const { unreadChatCount, latestMessageToast, dismissMessageToast } =
     useChatsRealtimeSync();
   const { activeRoom, notice, dismissNotice, connection } = useRealtime();
@@ -82,9 +88,23 @@ export function AppShell() {
     "guest",
   );
   const [joinOpen, setJoinOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsMounted, setSettingsMounted] = useState(false);
+  const [searchDialogMounted, setSearchDialogMounted] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [notifsDialogMounted, setNotifsDialogMounted] = useState(false);
+  const [notifsOpen, setNotifsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+
+  const openSearchDialog = useCallback(() => {
+    setSearchDialogMounted(true);
+    setNotifsOpen(false);
+    setSearchOpen(true);
+  }, []);
+
+  const openNotifsDialog = useCallback(() => {
+    setNotifsDialogMounted(true);
+    setSearchOpen(false);
+    setNotifsOpen(true);
+  }, []);
 
   const location = useLocation();
   const currentLocationKey = location.pathname + location.search;
@@ -190,12 +210,35 @@ export function AppShell() {
     !isMobileActiveChat &&
     (Boolean(session?.user) || isPending);
 
+  const isProfileRoute =
+    location.pathname === "/profile" ||
+    location.pathname.startsWith("/profile/");
+
+  const isMobileActiveProfileSection =
+    !inGameMode &&
+    !isTabletOrDesktop &&
+    location.pathname.startsWith("/profile/") &&
+    location.pathname.length > "/profile/".length;
+
+  const isFixedProfileLayout =
+    !inGameMode &&
+    isProfileRoute &&
+    !isMobileActiveProfileSection &&
+    (Boolean(session?.user) || isPending);
+
+  const isFixedWorkspaceLayout = isFixedChatsLayout || isFixedProfileLayout;
+
   // Reset scroll instantaneously on route change without transition blocking
   useEffect(() => {
-    if (!inGameMode && !isFixedChatsLayout && !isMobileActiveChat) {
+    if (!inGameMode && !isFixedWorkspaceLayout && !isMobileActiveChat) {
       window.scrollTo({ top: 0, behavior: "instant" });
     }
-  }, [location.pathname, inGameMode, isFixedChatsLayout, isMobileActiveChat]);
+  }, [
+    location.pathname,
+    inGameMode,
+    isFixedWorkspaceLayout,
+    isMobileActiveChat,
+  ]);
 
   // Preload RoomPage when entering a lobby, joining, or holding an active room
   useEffect(() => {
@@ -207,6 +250,7 @@ export function AppShell() {
         location.pathname !== "/chats" &&
         !location.pathname.startsWith("/chats/") &&
         location.pathname !== "/profile" &&
+        !location.pathname.startsWith("/profile/") &&
         !location.pathname.startsWith("/user/") &&
         location.pathname !== "/notifs" &&
         location.pathname !== "/reset-password")
@@ -257,221 +301,274 @@ export function AppShell() {
     return () => clearTimeout(timer);
   }, [latestMessageToast, dismissMessageToast]);
 
-  const openSettings = useCallback(() => {
-    setSettingsMounted(true);
-    setSettingsOpen(true);
-  }, []);
-
-  useEffect(() => {
-    return subscribeOpenSettingsDialog(openSettings);
-  }, [openSettings]);
-
   const unreadBadge = formatUnreadBadgeCount(unreadCount);
   const isNotifsRoute = location.pathname === "/notifs";
   const hidePlatformChrome = inGameMode || isMobileActiveChat;
-  const useFixedViewport = hidePlatformChrome || isFixedChatsLayout;
+  const useFixedViewport = hidePlatformChrome || isFixedWorkspaceLayout;
   const baseToastBottomClass = hidePlatformChrome
     ? "bottom-4 sm:bottom-6"
-    : "bottom-24 sm:bottom-26";
+    : "bottom-24 md:bottom-6";
   const stackedToastBottomClass = hidePlatformChrome
     ? "bottom-40 sm:bottom-44"
-    : "bottom-60 sm:bottom-64";
+    : "bottom-60 md:bottom-44";
+  const myEffectivePresence =
+    myStatus?.effectivePresence ?? myStatus?.presenceMode ?? "online";
+
+  // Global Cmd/Ctrl+K shortcut for tablet/desktop SearchGamesDialog
+  useEffect(() => {
+    if (!isTabletOrDesktop || hidePlatformChrome) return;
+
+    function handleGlobalKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSearchDialogMounted(true);
+        setNotifsOpen(false);
+        setSearchOpen((prev) => !prev);
+      }
+    }
+
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, [isTabletOrDesktop, hidePlatformChrome]);
 
   return (
     <div
       className={cn(
-        "relative flex w-full min-w-full flex-col",
-        useFixedViewport
-          ? "h-dvh max-h-dvh w-screen max-w-full overflow-hidden"
-          : "min-h-dvh",
+        "relative flex w-full max-w-full",
+        useFixedViewport ? "h-dvh max-h-dvh overflow-hidden" : "min-h-dvh",
       )}
     >
       {!hidePlatformChrome && <Background />}
       <MusicController />
 
-      {!hidePlatformChrome && (
-        <header className="relative z-20 mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 pt-4 pb-2 sm:py-5">
-          {/* Brand Wordmark */}
-          <Link
-            to="/"
-            aria-label="Kridora home"
-            className="shrink-0 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-          >
-            <Logo />
-          </Link>
-
-          {/* Search & Account HUD */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            <div ref={searchContainerRef} className="sm:relative">
-              {/* Mobile Search Toggle */}
-              <button
-                type="button"
-                onClick={() => setIsMobileSearchOpen((prev) => !prev)}
-                aria-label={
-                  isMobileSearchOpen ? "Close search" : "Search games"
-                }
-                aria-expanded={isMobileSearchOpen}
-                className={cn(
-                  "liquid-glass-chip inline-flex size-9.5 shrink-0 items-center justify-center rounded-full transition-all duration-150 active:scale-95 cursor-pointer sm:hidden",
-                  isMobileSearchOpen
-                    ? "bg-primary text-white border-primary/40"
-                    : "text-[#5e5149] hover:text-foreground",
-                )}
-              >
-                {isMobileSearchOpen ? (
-                  <X className="size-4" />
-                ) : (
-                  <Search className="size-4" />
-                )}
-              </button>
-
-              {/* Desktop Inline Search Pill */}
-              <form
-                onSubmit={handleSearchSubmit}
-                className="liquid-glass-chip hidden h-10 w-56 items-center rounded-full px-3.5 transition-all focus-within:ring-3 focus-within:ring-primary/20 sm:flex md:w-64"
-              >
-                <Search className="mr-2 size-4 shrink-0 text-muted-foreground" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search games..."
-                  className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground/80 outline-none"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    aria-label="Clear search"
-                    onClick={() => setSearchQuery("")}
-                    className="ml-1 rounded-full p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
-                  >
-                    <X className="size-3.5" />
-                  </button>
-                )}
-              </form>
-
-              {/* Mobile Floating Search Sheet */}
-              {isMobileSearchOpen && (
-                <div className="cozy-card absolute top-full right-4 left-4 z-50 mt-2.5 rounded-3xl p-2.5 animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 duration-150 sm:hidden">
-                  <form
-                    onSubmit={handleSearchSubmit}
-                    className="flex items-center gap-2"
-                  >
-                    <div className="flex h-10 flex-1 items-center rounded-2xl border border-[#7c4e2e]/14 bg-[#fcf7f2] px-3 focus-within:border-primary focus-within:bg-white">
-                      <Search className="mr-2 size-4 shrink-0 text-muted-foreground" />
-                      <input
-                        ref={mobileInputRef}
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search games..."
-                        className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground/80 outline-none"
-                      />
-                      {searchQuery && (
-                        <button
-                          type="button"
-                          aria-label="Clear search"
-                          onClick={() => setSearchQuery("")}
-                          className="ml-1 shrink-0 p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
-                        >
-                          <X className="size-3.5" />
-                        </button>
-                      )}
-                    </div>
-
-                    <Button type="submit" size="sm" className="h-10 px-4">
-                      Go
-                    </Button>
-                  </form>
-                </div>
-              )}
-            </div>
-
-            {/* Notifications Button (replaces header profile dialog button) */}
-            <Link
-              to="/notifs"
-              onPointerEnter={preloadNotificationsPage}
-              onFocus={preloadNotificationsPage}
-              aria-label={
-                session?.user && unreadCount > 0
-                  ? `Notifications (${unreadCount} unread)`
-                  : "Notifications"
-              }
-              title="Notifications"
-              className={cn(
-                "liquid-glass-chip relative inline-flex size-9.5 shrink-0 items-center justify-center rounded-full transition-all duration-150 active:scale-95 sm:size-10",
-                isNotifsRoute
-                  ? "border-primary/45 bg-[#fff3e6] text-primary"
-                  : "text-[#5e5149] hover:bg-white/95 hover:text-foreground",
-              )}
-            >
-              <Bell
-                className="size-4.5"
-                strokeWidth={isNotifsRoute ? 2.3 : 1.95}
-              />
-              {session?.user && unreadBadge && (
-                <span className="absolute -top-1 -right-1 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-gradient-to-b from-[#f4682a] to-[#e54d14] px-1 font-display text-[10px] leading-none font-bold tabular-nums text-white shadow-xs ring-2 ring-white">
-                  {unreadBadge}
-                </span>
-              )}
-            </Link>
-
-            {session?.user ? (
-              <RingsBadge rings={me?.profile.rings} />
-            ) : isPending ? (
-              <div
-                aria-hidden="true"
-                className="h-9.5 w-20 animate-pulse rounded-full bg-[#f4eae1]/90 sm:h-10 sm:w-22"
-              />
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                className="h-9.5 px-4 text-xs sm:h-10 sm:px-5 sm:text-sm"
-                onClick={() => {
-                  setAuthMode("login");
-                  setAuthOpen(true);
-                }}
-              >
-                Sign in
-              </Button>
-            )}
-          </div>
-        </header>
+      {/* Left Vertical Navigation Rail (Tablet & Desktop >= 768px) */}
+      {!hidePlatformChrome && isTabletOrDesktop && (
+        <DesktopNavRail
+          activeRoom={activeRoom}
+          isSignedIn={Boolean(session?.user)}
+          userName={session?.user?.name}
+          userImage={session?.user?.image}
+          presence={myEffectivePresence}
+          hasChatsBadge={unreadChatCount > 0 || incomingRequestCount > 0}
+          unreadNotifCount={unreadCount}
+          isSearchOpen={searchOpen}
+          isNotifsOpen={notifsOpen}
+          onOpenJoin={() => setJoinOpen(true)}
+          onOpenSearch={openSearchDialog}
+          onOpenNotifs={openNotifsDialog}
+          onPreloadSearch={preloadSearchGamesDialog}
+          onPreloadNotifs={preloadNotificationsDialog}
+          onOpenQuickStatus={() => setQuickStatusOpen(true)}
+        />
       )}
 
-      {session && connection === "disconnected" && !hidePlatformChrome && (
-        <div
-          role="status"
-          className="mx-auto mb-2 inline-flex w-fit items-center gap-2 rounded-full border border-amber-300/70 bg-amber-50 px-4 py-1.5 text-xs font-semibold text-amber-800 shadow-xs"
-        >
-          <WifiOff className="size-3.5 shrink-0" />
-          <span>Connection lost. Reconnecting...</span>
-        </div>
-      )}
-
-      <main
+      {/* Main App Content Column */}
+      <div
         className={cn(
-          "flex w-full min-w-full flex-1 flex-col",
-          useFixedViewport && "min-h-0 overflow-hidden",
+          "flex min-w-0 flex-1 flex-col",
+          useFixedViewport && "h-full min-h-0 overflow-hidden",
         )}
       >
-        <div
+        {/* Top Header Bar strictly on Mobile (< 768px); tablet/desktop use left rail & modals */}
+        {!hidePlatformChrome && !isTabletOrDesktop && (
+          <header
+            className={cn(
+              "relative z-20 w-full shrink-0 md:hidden",
+              isFixedWorkspaceLayout &&
+                "border-b border-[#7c4e2e]/10 bg-white/60 backdrop-blur-sm",
+            )}
+          >
+            <div
+              className={cn(
+                "mx-auto flex w-full items-center justify-between gap-3 px-4 sm:px-6 lg:px-8",
+                isFixedWorkspaceLayout
+                  ? "max-w-none py-3"
+                  : "max-w-[2360px] pt-4 pb-2 md:py-4",
+              )}
+            >
+              {/* Brand Wordmark (full mark on phone; wordmark on desktop where rail holds mark) */}
+              <Link
+                to="/"
+                aria-label="Kridora home"
+                className="shrink-0 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                <Logo hideMarkOnDesktop />
+              </Link>
+
+              {/* Search & Account HUD */}
+              <div className="flex items-center gap-2 sm:gap-3">
+                <div ref={searchContainerRef} className="sm:relative">
+                  {/* Mobile Search Toggle */}
+                  <button
+                    type="button"
+                    onClick={() => setIsMobileSearchOpen((prev) => !prev)}
+                    aria-label={
+                      isMobileSearchOpen ? "Close search" : "Search games"
+                    }
+                    aria-expanded={isMobileSearchOpen}
+                    className={cn(
+                      "liquid-glass-chip inline-flex size-9.5 shrink-0 items-center justify-center rounded-full transition-all duration-150 active:scale-95 cursor-pointer sm:hidden",
+                      isMobileSearchOpen
+                        ? "bg-primary text-white border-primary/40"
+                        : "text-[#5e5149] hover:text-foreground",
+                    )}
+                  >
+                    {isMobileSearchOpen ? (
+                      <X className="size-4" />
+                    ) : (
+                      <Search className="size-4" />
+                    )}
+                  </button>
+
+                  {/* Desktop Inline Search Pill */}
+                  <form
+                    onSubmit={handleSearchSubmit}
+                    className="liquid-glass-chip hidden h-10 w-56 items-center rounded-full px-3.5 transition-all focus-within:ring-3 focus-within:ring-primary/20 sm:flex md:w-72 lg:w-80 xl:w-96"
+                  >
+                    <Search className="mr-2 size-4 shrink-0 text-muted-foreground" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search games..."
+                      className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground/80 outline-none"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        aria-label="Clear search"
+                        onClick={() => setSearchQuery("")}
+                        className="ml-1 rounded-full p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    )}
+                  </form>
+
+                  {/* Mobile Floating Search Sheet */}
+                  {isMobileSearchOpen && (
+                    <div className="cozy-card absolute top-full right-4 left-4 z-50 mt-2.5 rounded-3xl p-2.5 animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 duration-150 sm:hidden">
+                      <form
+                        onSubmit={handleSearchSubmit}
+                        className="flex items-center gap-2"
+                      >
+                        <div className="flex h-10 flex-1 items-center rounded-2xl border border-[#7c4e2e]/14 bg-[#fcf7f2] px-3 focus-within:border-primary focus-within:bg-white">
+                          <Search className="mr-2 size-4 shrink-0 text-muted-foreground" />
+                          <input
+                            ref={mobileInputRef}
+                            type="text"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder="Search games..."
+                            className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground/80 outline-none"
+                          />
+                          {searchQuery && (
+                            <button
+                              type="button"
+                              aria-label="Clear search"
+                              onClick={() => setSearchQuery("")}
+                              className="ml-1 shrink-0 p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              <X className="size-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <Button type="submit" size="sm" className="h-10 px-4">
+                          Go
+                        </Button>
+                      </form>
+                    </div>
+                  )}
+                </div>
+
+                {/* Notifications Button (replaces header profile dialog button) */}
+                <Link
+                  to="/notifs"
+                  onPointerEnter={preloadNotificationsPage}
+                  onFocus={preloadNotificationsPage}
+                  aria-label={
+                    session?.user && unreadCount > 0
+                      ? `Notifications (${unreadCount} unread)`
+                      : "Notifications"
+                  }
+                  title="Notifications"
+                  className={cn(
+                    "liquid-glass-chip relative inline-flex size-9.5 shrink-0 items-center justify-center rounded-full transition-all duration-150 active:scale-95 sm:size-10",
+                    isNotifsRoute
+                      ? "border-primary/45 bg-[#fff3e6] text-primary"
+                      : "text-[#5e5149] hover:bg-white/95 hover:text-foreground",
+                  )}
+                >
+                  <Bell
+                    className="size-4.5"
+                    strokeWidth={isNotifsRoute ? 2.3 : 1.95}
+                  />
+                  {session?.user && unreadBadge && (
+                    <span className="absolute -top-1 -right-1 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-gradient-to-b from-[#f4682a] to-[#e54d14] px-1 font-display text-[10px] leading-none font-bold tabular-nums text-white shadow-xs ring-2 ring-white">
+                      {unreadBadge}
+                    </span>
+                  )}
+                </Link>
+
+                {session?.user ? (
+                  <RingsBadge rings={me?.profile.rings} />
+                ) : isPending ? (
+                  <div
+                    aria-hidden="true"
+                    className="h-9.5 w-20 animate-pulse rounded-full bg-[#f4eae1]/90 sm:h-10 sm:w-22"
+                  />
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-9.5 px-4 text-xs sm:h-10 sm:px-5 sm:text-sm"
+                    onClick={() => {
+                      setAuthMode("login");
+                      setAuthOpen(true);
+                    }}
+                  >
+                    Sign in
+                  </Button>
+                )}
+              </div>
+            </div>
+          </header>
+        )}
+
+        {session && connection === "disconnected" && !hidePlatformChrome && (
+          <div
+            role="status"
+            className="mx-auto mb-2 inline-flex w-fit items-center gap-2 rounded-full border border-amber-300/70 bg-amber-50 px-4 py-1.5 text-xs font-semibold text-amber-800 shadow-xs md:mt-4"
+          >
+            <WifiOff className="size-3.5 shrink-0" />
+            <span>Connection lost. Reconnecting...</span>
+          </div>
+        )}
+
+        <main
           className={cn(
-            "w-full",
-            hidePlatformChrome
-              ? "flex h-full max-h-full min-h-0 w-full min-w-full flex-1 flex-col overflow-hidden px-0 pb-0"
-              : isFixedChatsLayout
-                ? "mx-auto flex h-full min-h-0 w-full max-w-5xl flex-1 flex-col overflow-hidden px-4 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:pb-24"
-                : "mx-auto max-w-5xl px-4 pb-28 sm:pb-32",
+            "flex w-full min-w-0 flex-1 flex-col",
+            useFixedViewport && "min-h-0 overflow-hidden",
           )}
         >
-          <Outlet />
-        </div>
-      </main>
+          <div
+            className={cn(
+              "w-full min-w-0",
+              hidePlatformChrome
+                ? "flex h-full max-h-full min-h-0 w-full flex-1 flex-col overflow-hidden px-0 pb-0"
+                : isFixedWorkspaceLayout
+                  ? "flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden px-0 pb-0"
+                  : "mx-auto max-w-[2360px] px-4 pb-28 sm:px-6 md:pt-7 md:pb-12 lg:px-8",
+            )}
+          >
+            <Outlet />
+          </div>
+        </main>
+      </div>
 
-      {/* Bottom Dock (Phone) / Floating Apple Liquid Glass Dock (Tablet & Desktop) */}
-      {!hidePlatformChrome && (
+      {/* Bottom Dock for Mobile (< 768px) */}
+      {!hidePlatformChrome && !isTabletOrDesktop && (
         <LiquidGlassDock
           activeRoom={activeRoom}
           isSignedIn={Boolean(session?.user)}
@@ -675,7 +772,11 @@ export function AppShell() {
                     const id = latestToast.id;
                     dismissToast();
                     void markNotifAsRead(id).catch(() => undefined);
-                    void navigate("/notifs");
+                    if (isTabletOrDesktop) {
+                      openNotifsDialog();
+                    } else {
+                      void navigate("/notifs");
+                    }
                   }}
                   className="flex min-w-0 flex-1 items-start gap-3 text-left outline-none cursor-pointer"
                 >
@@ -733,9 +834,14 @@ export function AppShell() {
         open={quickStatusOpen}
         onOpenChange={setQuickStatusOpen}
       />
-      {settingsMounted && (
+      {searchDialogMounted && (
         <Suspense fallback={null}>
-          <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+          <SearchGamesDialog open={searchOpen} onOpenChange={setSearchOpen} />
+        </Suspense>
+      )}
+      {notifsDialogMounted && (
+        <Suspense fallback={null}>
+          <NotificationsDialog open={notifsOpen} onOpenChange={setNotifsOpen} />
         </Suspense>
       )}
     </div>

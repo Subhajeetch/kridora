@@ -449,8 +449,8 @@ export default function GamesPage() {
             className={cn(
               "grid",
               viewMode === "list"
-                ? "grid-cols-1 gap-3.5 md:grid-cols-2 md:gap-4"
-                : "grid-cols-2 gap-3.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 lg:gap-5",
+                ? "grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 md:gap-4"
+                : "grid-cols-2 gap-3.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 lg:gap-5",
             )}
           >
             {filteredGames.map((game, index) => (

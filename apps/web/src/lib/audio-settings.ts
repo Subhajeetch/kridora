@@ -9,7 +9,7 @@ export interface AudioSettings {
 }
 
 const STORAGE_KEY = "kridora:audio-settings";
-const DEFAULTS: AudioSettings = {
+export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   muted: false,
   musicVolume: 0.5,
   sfxVolume: 0.9,
@@ -24,15 +24,18 @@ function clamp01(value: unknown, fallback: number): number {
 function load(): AudioSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULTS;
+    if (!raw) return DEFAULT_AUDIO_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<AudioSettings>;
     return {
       muted: parsed.muted === true,
-      musicVolume: clamp01(parsed.musicVolume, DEFAULTS.musicVolume),
-      sfxVolume: clamp01(parsed.sfxVolume, DEFAULTS.sfxVolume),
+      musicVolume: clamp01(
+        parsed.musicVolume,
+        DEFAULT_AUDIO_SETTINGS.musicVolume,
+      ),
+      sfxVolume: clamp01(parsed.sfxVolume, DEFAULT_AUDIO_SETTINGS.sfxVolume),
     };
   } catch {
-    return DEFAULTS;
+    return DEFAULT_AUDIO_SETTINGS;
   }
 }
 
@@ -52,6 +55,10 @@ export function updateAudioSettings(patch: Partial<AudioSettings>) {
     // Storage can be unavailable (private mode); settings still work for this tab.
   }
   listeners.forEach((l) => l());
+}
+
+export function resetAudioSettings() {
+  updateAudioSettings(DEFAULT_AUDIO_SETTINGS);
 }
 
 export function useAudioSettings(): AudioSettings {

@@ -187,11 +187,11 @@ export default function ChatsPage() {
 
   if (isSessionPending && !session) {
     return (
-      <div className="flex h-full min-h-0 w-full overflow-hidden rounded-[28px] border border-[#7c4e2e]/12">
-        <aside className="flex h-full w-full flex-col border-[#7c4e2e]/10 md:w-[290px] md:shrink-0 md:border-r lg:w-[330px]">
+      <div className="flex h-full min-h-0 w-full overflow-hidden bg-white/40">
+        <aside className="flex h-full w-full flex-col border-[#7c4e2e]/10 bg-white/65 md:w-[290px] md:shrink-0 md:border-r lg:w-[330px] xl:w-[360px]">
           <ChatsListSkeleton />
         </aside>
-        <div className="hidden min-w-0 flex-1 items-center justify-center md:flex">
+        <div className="hidden min-w-0 flex-1 items-center justify-center bg-white/25 md:flex">
           <div className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-xs font-semibold text-muted-foreground shadow-xs ring-1 ring-[#7c4e2e]/10">
             <Loader2 className="size-4 animate-spin text-primary" />
             <span>Loading chats...</span>
@@ -410,7 +410,7 @@ export default function ChatsPage() {
       )}
 
       {/* Scrollable Conversations & Start-Chat Friends */}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-2">
         {chats.conversationsLoading && !chats.conversationsLoaded ? (
           <ChatsListSkeleton />
         ) : filteredConversations.length === 0 &&
@@ -429,7 +429,7 @@ export default function ChatsPage() {
             </p>
             {!normalizedSearch && (
               <Link
-                to="/profile"
+                to="/profile/friends"
                 className={buttonVariants({
                   variant: "secondary",
                   size: "sm",
@@ -594,7 +594,7 @@ export default function ChatsPage() {
   // PHONE LIST VIEW (< 768px at `/chats`)
   if (!isDesktop) {
     return (
-      <section className="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-[28px] border border-[#7c4e2e]/12">
+      <section className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-white/65">
         <h1 className="sr-only">Chats</h1>
         <div className="min-h-0 flex-1">{sidebarListPanel}</div>
       </section>
@@ -603,15 +603,15 @@ export default function ChatsPage() {
 
   // DESKTOP / TABLET CONSTRAINED TWO-PANE WORKSPACE (>= 768px)
   return (
-    <div className="flex h-full min-h-0 w-full overflow-hidden rounded-[28px] border border-[#7c4e2e]/12">
+    <div className="flex h-full min-h-0 w-full overflow-hidden bg-white/40">
       <h1 className="sr-only">Chats</h1>
       {/* Left Sidebar Pane */}
-      <aside className="flex h-full min-h-0 w-[290px] shrink-0 flex-col border-r border-[#7c4e2e]/10 lg:w-[330px]">
+      <aside className="flex h-full min-h-0 w-[290px] shrink-0 flex-col border-r border-[#7c4e2e]/10 bg-white/65 lg:w-[330px] xl:w-[360px]">
         <div className="min-h-0 flex-1">{sidebarListPanel}</div>
       </aside>
 
       {/* Right Main Conversation Pane */}
-      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-white/25">
         {activeConversation ? (
           <ChatThread
             conversation={activeConversation}
@@ -638,7 +638,7 @@ export default function ChatsPage() {
               strip above to start chatting in real time.
             </p>
             <Link
-              to="/profile"
+              to="/profile/friends"
               className={buttonVariants({
                 variant: "secondary",
                 size: "default",
