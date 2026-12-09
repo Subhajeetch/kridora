@@ -456,7 +456,7 @@ export function ChatThread({
             </p>
           </div>
         ) : (
-          <div className="mx-auto flex min-h-full w-full max-w-5xl flex-col justify-end gap-4">
+          <div className="mx-auto flex min-h-full w-full max-w-[1600px] flex-col justify-end gap-4">
             {/* Load Older Messages */}
             {thread.hasMore && (
               <div className="flex justify-center pb-2">
@@ -706,7 +706,7 @@ export function ChatThread({
         {conversation.canMessage ? (
           <form
             onSubmit={(e) => void handleSubmit(e)}
-            className="mx-auto flex w-full max-w-5xl items-end gap-2.5"
+            className="mx-auto flex w-full max-w-[1600px] items-end gap-2.5"
           >
             <EmojiPickerPopover
               side="top"
@@ -745,7 +745,7 @@ export function ChatThread({
             </Button>
           </form>
         ) : (
-          <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#7c4e2e]/12 bg-[#fcf7f2] px-4 py-2.5 text-xs text-[#6e5d53]">
+          <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#7c4e2e]/12 bg-[#fcf7f2] px-4 py-2.5 text-xs text-[#6e5d53]">
             <div className="flex items-center gap-2">
               {conversation.blockState !== "none" ? (
                 <Ban className="size-4 shrink-0 text-rose-600" />

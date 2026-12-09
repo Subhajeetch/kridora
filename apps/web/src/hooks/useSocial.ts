@@ -70,7 +70,6 @@ let inFlightOverview: { userId: string; promise: Promise<void> } | null = null;
 let inFlightStatus: { userId: string; promise: Promise<void> } | null = null;
 
 const listeners = new Set<() => void>();
-const settingsDialogListeners = new Set<() => void>();
 const socialMutationListeners = new Set<() => void>();
 
 function emit() {
@@ -110,20 +109,6 @@ export function subscribeSocialMutations(listener: () => void): () => void {
   socialMutationListeners.add(listener);
   return () => {
     socialMutationListeners.delete(listener);
-  };
-}
-
-/** Triggers AppShell's shared lazy-loaded SettingsDialog from ProfilePage or QuickStatusModal. */
-export function requestOpenSettingsDialog(): void {
-  for (const fn of settingsDialogListeners) {
-    fn();
-  }
-}
-
-export function subscribeOpenSettingsDialog(listener: () => void): () => void {
-  settingsDialogListeners.add(listener);
-  return () => {
-    settingsDialogListeners.delete(listener);
   };
 }
 

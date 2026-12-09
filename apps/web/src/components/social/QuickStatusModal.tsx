@@ -32,7 +32,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useProfile } from "@/hooks/useProfile";
-import { requestOpenSettingsDialog, useSocial } from "@/hooks/useSocial";
+import { useSocial } from "@/hooks/useSocial";
 import { authClient } from "@/lib/auth-client";
 import {
   formatStatusTimeRemaining,
@@ -184,7 +184,7 @@ export function QuickStatusModal({
 
   function handleOpenAudioSettings() {
     onOpenChange(false);
-    requestOpenSettingsDialog();
+    void navigate("/profile/audio");
   }
 
   const headerContent = session?.user ? (
@@ -404,7 +404,7 @@ export function QuickStatusModal({
           className="w-full"
         >
           <SlidersHorizontal className="size-3.5 text-primary" />
-          <span>Audio &amp; Settings</span>
+          <span>Audio Settings</span>
         </Button>
       </div>
     </form>
@@ -427,7 +427,7 @@ export function QuickStatusModal({
         className="w-full"
       >
         <SlidersHorizontal className="size-4 text-primary" />
-        <span>Audio &amp; Settings</span>
+        <span>Audio Settings</span>
       </Button>
     </div>
   );

@@ -1,6 +1,8 @@
 let roomPagePreload: Promise<unknown> | null = null;
 let notificationsPagePreload: Promise<unknown> | null = null;
 let chatsPagePreload: Promise<unknown> | null = null;
+let searchGamesDialogPreload: Promise<unknown> | null = null;
+let notificationsDialogPreload: Promise<unknown> | null = null;
 let dialogsPreloaded = false;
 
 export const loadRoomPage = () => import("@/pages/RoomPage");
@@ -9,13 +11,17 @@ export const loadChatsPage = () => import("@/pages/ChatsPage");
 export const loadInviteJoinPage = () => import("@/pages/InviteJoinPage");
 export const loadResetPasswordPage = () => import("@/pages/ResetPasswordPage");
 export const loadUserProfilePage = () => import("@/pages/UserProfilePage");
+export const loadSearchGamesDialog = () =>
+  import("@/components/SearchGamesDialog").then((m) => ({
+    default: m.SearchGamesDialog,
+  }));
+export const loadNotificationsDialog = () =>
+  import("@/components/notifications/NotificationsDialog").then((m) => ({
+    default: m.NotificationsDialog,
+  }));
 export const loadProfilePreview = () =>
   import("@/components/ProfilePreview").then((m) => ({
     default: m.ProfilePreview,
-  }));
-export const loadSettingsDialog = () =>
-  import("@/components/SettingsDialog").then((m) => ({
-    default: m.SettingsDialog,
   }));
 
 /** Preloads the RoomPage chunk once so entering a room displays RoomJoiningLoader immediately. */
@@ -45,14 +51,31 @@ export function preloadChatsPage(): void {
   }
 }
 
+/** Preloads the SearchGamesDialog chunk on hover/focus or idle time. */
+export function preloadSearchGamesDialog(): void {
+  if (!searchGamesDialogPreload) {
+    searchGamesDialogPreload = loadSearchGamesDialog().catch(() => {
+      searchGamesDialogPreload = null;
+    });
+  }
+}
+
+/** Preloads the NotificationsDialog chunk on hover/focus or idle time. */
+export function preloadNotificationsDialog(): void {
+  if (!notificationsDialogPreload) {
+    notificationsDialogPreload = loadNotificationsDialog().catch(() => {
+      notificationsDialogPreload = null;
+    });
+  }
+}
+
 /** Preloads secondary shell dialogs during browser idle time. */
 export function preloadShellDialogs(): void {
   if (dialogsPreloaded) return;
   dialogsPreloaded = true;
+  preloadSearchGamesDialog();
+  preloadNotificationsDialog();
   void loadProfilePreview().catch(() => {
-    dialogsPreloaded = false;
-  });
-  void loadSettingsDialog().catch(() => {
     dialogsPreloaded = false;
   });
 }

@@ -30,7 +30,8 @@ const UserProfilePage = lazyWithRetry(loadUserProfilePage);
  *   /games                 browse games
  *   /chats                 direct messages & 24h status strip
  *   /chats/:chatId         individual direct message thread
- *   /profile               player profile, friends & sign-in
+ *   /profile               player profile workspace & sidebar menu
+ *   /profile/:section      individual profile, social, stats & audio section
  *   /user/:id              public player profile view
  *   /notifs                user notifications inbox
  *   /reset-password        password reset (link from the email)
@@ -50,6 +51,7 @@ function App() {
             <Route path="chats" element={<ChatsPage />} />
             <Route path="chats/:chatId" element={<ChatsPage />} />
             <Route path="profile" element={<ProfilePage />} />
+            <Route path="profile/:section" element={<ProfilePage />} />
             <Route path="user/:id" element={<UserProfilePage />} />
             <Route path="notifs" element={<NotificationsPage />} />
             <Route path="reset-password" element={<ResetPasswordPage />} />
