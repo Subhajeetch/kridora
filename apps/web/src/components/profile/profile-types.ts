@@ -24,4 +24,6 @@ export interface ProfileSectionContext {
   refreshProfile: () => Promise<void>;
   refetchSession: (() => Promise<unknown>) | undefined;
   onOpenAuthDialog: (mode: "login" | "signup") => void;
+  /** Invoked when navigating outside the profile workspace (e.g. to `/chats` or `/user/:id`) so modal hosts can close. */
+  onNavigateOut?: () => void;
 }

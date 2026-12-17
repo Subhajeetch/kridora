@@ -3,11 +3,12 @@ import {
   emailSchema,
   passwordSchema,
 } from "@kridora/shared";
-import { AlertCircle, Loader2, MailCheck } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
+import { usePublicConfig } from "@/hooks/usePublicConfig";
 import { authClient, startGuestSession } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 
@@ -55,6 +56,7 @@ const TITLES: Record<AuthMode, string> = {
 function messageFor(error: {
   code?: string | undefined;
   message?: string | undefined;
+  status?: number | undefined;
 }): string {
   switch (error.code) {
     case "EMAIL_NOT_VERIFIED":
@@ -66,17 +68,55 @@ function messageFor(error: {
       return "An account with this email already exists. Try logging in instead.";
     case "PASSWORD_TOO_SHORT":
       return "Password must be at least 8 characters long.";
+    case "PASSWORD_TOO_LONG":
+      return "Password must be at most 128 characters long.";
     case "INVALID_EMAIL":
       return "Please enter a valid email address.";
+    case "TOO_MANY_REQUESTS":
+      return "Too many attempts. Please wait a moment and try again.";
+    case "PROVIDER_NOT_FOUND":
+      return "Google sign-in is not available right now. Please use email or guest mode.";
+    case "SOCIAL_ACCOUNT_ALREADY_LINKED":
+      return "This social account is already linked to another player.";
+    case "FAILED_TO_CREATE_USER":
+    case "FAILED_TO_CREATE_SESSION":
+      return "Could not complete sign-in right now. Please try again.";
+    case "INVALID_TOKEN":
+    case "SESSION_EXPIRED":
+      return "Your sign-in session expired. Please try again.";
     default:
+      if (error.status === 429) {
+        return "Too many attempts. Please wait a moment and try again.";
+      }
       return error.message || "Something went wrong. Please try again.";
   }
+}
+
+function formatCaughtError(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) return fallback;
+  const msg = err.message.trim();
+  if (
+    /failed to fetch|networkerror|load failed|network request failed/i.test(msg)
+  ) {
+    return "Could not reach the server. Check your connection and try again.";
+  }
+  return msg || fallback;
+}
+
+function buildCleanCallbackUrl(): string {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("authError");
+  url.searchParams.delete("error");
+  url.searchParams.delete("error_description");
+  return url.toString();
 }
 
 interface AuthPanelProps {
   initialMode?: AuthMode;
   variant?: "dialog" | "page";
+  hidePageTabsOnDesktop?: boolean;
   resetToken?: string | number | boolean;
+  onModeChange?: (mode: AuthMode) => void;
   onSuccess?: () => void;
   onClose?: () => void;
 }
@@ -84,11 +124,14 @@ interface AuthPanelProps {
 export function AuthPanel({
   initialMode = "guest",
   variant = "dialog",
+  hidePageTabsOnDesktop = false,
   resetToken,
+  onModeChange,
   onSuccess,
   onClose,
 }: AuthPanelProps) {
   const { data: rawSession } = authClient.useSession();
+  const { googleEnabled } = usePublicConfig();
   const isGuest = Boolean(rawSession?.user?.isAnonymous);
 
   const [mode, setMode] = useState<AuthMode>(() => {
@@ -99,6 +142,7 @@ export function AuthPanel({
   const [name, setName] = useState(rawSession?.user?.name ?? "");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -121,6 +165,7 @@ export function AuthPanel({
       if (rawSession?.user?.name && !name) {
         setName(rawSession.user.name);
       }
+      setShowPassword(false);
       setError(undefined);
       setFieldErrors({});
     }
@@ -128,8 +173,10 @@ export function AuthPanel({
 
   function go(next: AuthMode) {
     setMode(next);
+    setShowPassword(false);
     setError(undefined);
     setFieldErrors({});
+    onModeChange?.(next);
   }
 
   async function run(task: () => Promise<void>) {
@@ -139,9 +186,7 @@ export function AuthPanel({
       await task();
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Something went wrong. Please try again.",
+        formatCaughtError(err, "Something went wrong. Please try again."),
       );
     } finally {
       setBusy(false);
@@ -202,16 +247,27 @@ export function AuthPanel({
           callbackURL: `${window.location.origin}/`,
         });
         if (res.error) throw new Error(messageFor(res.error));
+        if (res.data && "token" in res.data && res.data.token) {
+          onClose?.();
+          onSuccess?.();
+          return;
+        }
         go("check-email");
       });
     } else if (mode === "forgot") {
       if (!validate({ email })) return;
       void run(async () => {
-        // Always show the same result so nobody can probe which emails have accounts.
-        await authClient.requestPasswordReset({
+        const res = await authClient.requestPasswordReset({
           email: emailSchema.parse(email),
           redirectTo: `${window.location.origin}/reset-password`,
         });
+        if (res.error) {
+          const status = (res.error as { status?: number }).status;
+          if (status === 429 || (status !== undefined && status >= 500)) {
+            throw new Error(messageFor(res.error));
+          }
+        }
+        // Always show the same result for missing emails so accounts cannot be probed.
         go("reset-sent");
       });
     }
@@ -222,17 +278,16 @@ export function AuthPanel({
     setGoogleBusy(true);
     setError(undefined);
     try {
+      const errorPath = variant === "page" ? "/profile" : "/";
       const res = await authClient.signIn.social({
         provider: "google",
-        callbackURL: window.location.href,
-        errorCallbackURL: `${window.location.origin}/?authError=google`,
+        callbackURL: buildCleanCallbackUrl(),
+        errorCallbackURL: `${window.location.origin}${errorPath}?authError=google`,
       });
       if (res.error) throw new Error(messageFor(res.error));
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Google sign-in failed. Please try again.",
+        formatCaughtError(err, "Google sign-in failed. Please try again."),
       );
       setGoogleBusy(false);
     }
@@ -284,7 +339,10 @@ export function AuthPanel({
         <div
           role="tablist"
           aria-label="Sign in options"
-          className="mb-5 grid grid-cols-3 gap-1 rounded-full bg-[#f4eae1] p-1"
+          className={cn(
+            "mb-5 grid grid-cols-3 gap-1 rounded-full bg-[#f4eae1] p-1",
+            hidePageTabsOnDesktop && "md:hidden",
+          )}
         >
           {pageTabs.map((tab) => {
             const active = mode === tab.value;
@@ -372,42 +430,43 @@ export function AuthPanel({
       {showForm && (
         <div className="mt-5 space-y-4">
           {/* Google Authentication Option */}
-          {(mode === "login" || mode === "signup" || mode === "guest") && (
-            <div className="space-y-4">
-              <button
-                type="button"
-                disabled={busy || googleBusy}
-                onClick={() => void continueWithGoogle()}
-                className="flex h-11.5 w-full items-center justify-center gap-2.5 rounded-full border border-[#7c4e2e]/14 bg-white px-4 text-sm font-semibold text-foreground shadow-[0_2px_6px_-2px_rgba(96,52,24,0.08)] transition-all duration-150 hover:border-[#c9b3a0] hover:bg-[#fcf7f2] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
-              >
-                {googleBusy ? (
-                  <Loader2 className="size-4 animate-spin text-muted-foreground" />
-                ) : (
-                  <GoogleIcon className="size-5 shrink-0" />
-                )}
-                <span>
-                  {googleBusy
-                    ? "Connecting to Google..."
-                    : mode === "login"
-                      ? "Log in with Google"
-                      : mode === "signup"
-                        ? "Sign up with Google"
-                        : "Continue with Google"}
-                </span>
-              </button>
+          {googleEnabled &&
+            (mode === "login" || mode === "signup" || mode === "guest") && (
+              <div className="space-y-4">
+                <button
+                  type="button"
+                  disabled={busy || googleBusy}
+                  onClick={() => void continueWithGoogle()}
+                  className="flex h-11.5 w-full items-center justify-center gap-2.5 rounded-full border border-[#7c4e2e]/14 bg-white px-4 text-sm font-semibold text-foreground shadow-[0_2px_6px_-2px_rgba(96,52,24,0.08)] transition-all duration-150 hover:border-[#c9b3a0] hover:bg-[#fcf7f2] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
+                >
+                  {googleBusy ? (
+                    <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                  ) : (
+                    <GoogleIcon className="size-5 shrink-0" />
+                  )}
+                  <span>
+                    {googleBusy
+                      ? "Connecting to Google..."
+                      : mode === "login"
+                        ? "Log in with Google"
+                        : mode === "signup"
+                          ? "Sign up with Google"
+                          : "Continue with Google"}
+                  </span>
+                </button>
 
-              <div className="relative flex items-center justify-center">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-[#7c4e2e]/10" />
+                <div className="relative flex items-center justify-center">
+                  <div className="absolute inset-0 flex items-center">
+                    <div className="w-full border-t border-[#7c4e2e]/10" />
+                  </div>
+                  <span className="relative bg-white px-3 text-xs font-medium text-muted-foreground">
+                    {mode === "guest"
+                      ? "or play as guest"
+                      : "or continue with email"}
+                  </span>
                 </div>
-                <span className="relative bg-white px-3 text-xs font-medium text-muted-foreground">
-                  {mode === "guest"
-                    ? "or play as guest"
-                    : "or continue with email"}
-                </span>
               </div>
-            </div>
-          )}
+            )}
 
           {/* Email / Password / Guest Form */}
           <form onSubmit={onSubmit} noValidate className="space-y-4">
@@ -463,25 +522,43 @@ export function AuthPanel({
 
             {(mode === "login" || mode === "signup") && (
               <Field label="Password" error={fieldErrors.password}>
-                <Input
-                  type="password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (fieldErrors.password)
-                      setFieldErrors((p) => ({ ...p, password: undefined }));
-                  }}
-                  placeholder={
-                    mode === "signup"
-                      ? "At least 8 characters"
-                      : "Enter your password"
-                  }
-                  autoComplete={
-                    mode === "signup" ? "new-password" : "current-password"
-                  }
-                  aria-invalid={Boolean(fieldErrors.password)}
-                  disabled={busy || googleBusy}
-                />
+                <div className="relative">
+                  <Input
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (fieldErrors.password)
+                        setFieldErrors((p) => ({ ...p, password: undefined }));
+                    }}
+                    placeholder={
+                      mode === "signup"
+                        ? "At least 8 characters"
+                        : "Enter your password"
+                    }
+                    autoComplete={
+                      mode === "signup" ? "new-password" : "current-password"
+                    }
+                    aria-invalid={Boolean(fieldErrors.password)}
+                    disabled={busy || googleBusy}
+                    className="pr-11"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    disabled={busy || googleBusy}
+                    aria-label={
+                      showPassword ? "Hide password" : "Show password"
+                    }
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-[#f4eae1] hover:text-foreground disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="size-4" />
+                    ) : (
+                      <Eye className="size-4" />
+                    )}
+                  </button>
+                </div>
               </Field>
             )}
 
@@ -530,7 +607,8 @@ export function AuthPanel({
             Already have an account?{" "}
             <button
               type="button"
-              className="font-semibold text-primary underline-offset-4 hover:underline cursor-pointer"
+              disabled={busy || googleBusy}
+              className="font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
               onClick={() => go("login")}
             >
               Log in
@@ -543,7 +621,8 @@ export function AuthPanel({
             <p>
               <button
                 type="button"
-                className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline cursor-pointer"
+                disabled={busy || googleBusy}
+                className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-50 cursor-pointer"
                 onClick={() => go("forgot")}
               >
                 Forgot your password?
@@ -553,7 +632,8 @@ export function AuthPanel({
               New here?{" "}
               <button
                 type="button"
-                className="font-semibold text-primary underline-offset-4 hover:underline cursor-pointer"
+                disabled={busy || googleBusy}
+                className="font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
                 onClick={() => go("signup")}
               >
                 Create an account
@@ -564,7 +644,8 @@ export function AuthPanel({
                   or{" "}
                   <button
                     type="button"
-                    className="font-semibold text-foreground underline-offset-4 hover:underline cursor-pointer"
+                    disabled={busy || googleBusy}
+                    className="font-semibold text-foreground underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
                     onClick={() => go("guest")}
                   >
                     play as a guest
@@ -580,7 +661,8 @@ export function AuthPanel({
             Already have an account?{" "}
             <button
               type="button"
-              className="font-semibold text-primary underline-offset-4 hover:underline cursor-pointer"
+              disabled={busy || googleBusy}
+              className="font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
               onClick={() => go("login")}
             >
               Log in
@@ -591,7 +673,8 @@ export function AuthPanel({
                 or{" "}
                 <button
                   type="button"
-                  className="font-semibold text-foreground underline-offset-4 hover:underline cursor-pointer"
+                  disabled={busy || googleBusy}
+                  className="font-semibold text-foreground underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
                   onClick={() => go("guest")}
                 >
                   play as a guest
@@ -607,7 +690,8 @@ export function AuthPanel({
           <p>
             <button
               type="button"
-              className="font-semibold text-primary underline-offset-4 hover:underline cursor-pointer"
+              disabled={busy || googleBusy}
+              className="font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
               onClick={() => go("login")}
             >
               Back to log in
