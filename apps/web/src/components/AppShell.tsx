@@ -35,10 +35,12 @@ import { lazyWithRetry } from "@/lib/chunk-reload";
 import { getPlayerInitial } from "@/lib/profile-utils";
 import {
   loadNotificationsDialog,
+  loadProfileDialog,
   loadSearchGamesDialog,
   preloadChatsPage,
   preloadNotificationsDialog,
   preloadNotificationsPage,
+  preloadProfileDialog,
   preloadRoomPage,
   preloadSearchGamesDialog,
   preloadShellDialogs,
@@ -50,6 +52,7 @@ import { useRealtime } from "@/providers/realtime-context";
 
 const SearchGamesDialog = lazyWithRetry(loadSearchGamesDialog);
 const NotificationsDialog = lazyWithRetry(loadNotificationsDialog);
+const ProfileDialog = lazyWithRetry(loadProfileDialog);
 
 /** Layout shared by every page: cozy background, top bar, Liquid Glass dock, dialogs & toasts. */
 export function AppShell() {
@@ -82,6 +85,7 @@ export function AppShell() {
   const { activeRoom, notice, dismissNotice, connection } = useRealtime();
   const { inGameMode } = useGameLayout();
   const isTabletOrDesktop = useMediaQuery("(min-width: 768px)");
+  const isLargeDesktop = useMediaQuery("(min-width: 1081px)");
 
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"guest" | "login" | "signup">(
@@ -92,18 +96,29 @@ export function AppShell() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifsDialogMounted, setNotifsDialogMounted] = useState(false);
   const [notifsOpen, setNotifsOpen] = useState(false);
+  const [profileDialogMounted, setProfileDialogMounted] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
   const openSearchDialog = useCallback(() => {
     setSearchDialogMounted(true);
     setNotifsOpen(false);
+    setProfileOpen(false);
     setSearchOpen(true);
   }, []);
 
   const openNotifsDialog = useCallback(() => {
     setNotifsDialogMounted(true);
     setSearchOpen(false);
+    setProfileOpen(false);
     setNotifsOpen(true);
+  }, []);
+
+  const openProfileDialog = useCallback(() => {
+    setProfileDialogMounted(true);
+    setSearchOpen(false);
+    setNotifsOpen(false);
+    setProfileOpen(true);
   }, []);
 
   const location = useLocation();
@@ -214,6 +229,10 @@ export function AppShell() {
     location.pathname === "/profile" ||
     location.pathname.startsWith("/profile/");
 
+  if ((!isLargeDesktop || inGameMode || isProfileRoute) && profileOpen) {
+    setProfileOpen(false);
+  }
+
   const isMobileActiveProfileSection =
     !inGameMode &&
     !isTabletOrDesktop &&
@@ -224,7 +243,7 @@ export function AppShell() {
     !inGameMode &&
     isProfileRoute &&
     !isMobileActiveProfileSection &&
-    (Boolean(session?.user) || isPending);
+    (isTabletOrDesktop || Boolean(session?.user) || isPending);
 
   const isFixedWorkspaceLayout = isFixedChatsLayout || isFixedProfileLayout;
 
@@ -323,6 +342,7 @@ export function AppShell() {
         event.preventDefault();
         setSearchDialogMounted(true);
         setNotifsOpen(false);
+        setProfileOpen(false);
         setSearchOpen((prev) => !prev);
       }
     }
@@ -353,12 +373,25 @@ export function AppShell() {
           unreadNotifCount={unreadCount}
           isSearchOpen={searchOpen}
           isNotifsOpen={notifsOpen}
-          onOpenJoin={() => setJoinOpen(true)}
+          isProfileOpen={profileOpen}
+          onOpenJoin={() => {
+            setProfileOpen(false);
+            setJoinOpen(true);
+          }}
           onOpenSearch={openSearchDialog}
           onOpenNotifs={openNotifsDialog}
+          onOpenProfile={
+            isLargeDesktop && !isProfileRoute ? openProfileDialog : undefined
+          }
           onPreloadSearch={preloadSearchGamesDialog}
           onPreloadNotifs={preloadNotificationsDialog}
-          onOpenQuickStatus={() => setQuickStatusOpen(true)}
+          onPreloadProfile={
+            isLargeDesktop && !isProfileRoute ? preloadProfileDialog : undefined
+          }
+          onOpenQuickStatus={() => {
+            setProfileOpen(false);
+            setQuickStatusOpen(true);
+          }}
         />
       )}
 
@@ -844,6 +877,14 @@ export function AppShell() {
           <NotificationsDialog open={notifsOpen} onOpenChange={setNotifsOpen} />
         </Suspense>
       )}
+      {profileDialogMounted &&
+        isLargeDesktop &&
+        !inGameMode &&
+        !isProfileRoute && (
+          <Suspense fallback={null}>
+            <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
+          </Suspense>
+        )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { GAME_DEFINITIONS, type RoomSnapshot } from "@kridora/shared";
 import {
+  AlertCircle,
   ArrowUpRight,
   ChevronRight,
   ExternalLink,
@@ -26,6 +27,9 @@ interface ProfileSidebarProps {
   activeRoom: RoomSnapshot | null;
   badgeContext: ProfileNavBadgeContext;
   loggingOut: boolean;
+  signOutError?: string | null;
+  onSelectSection?: (sectionId: ProfileSectionId) => void;
+  onNavigateOut?: () => void;
   onSignOut: () => void;
 }
 
@@ -36,6 +40,9 @@ export function ProfileSidebar({
   activeRoom,
   badgeContext,
   loggingOut,
+  signOutError,
+  onSelectSection,
+  onNavigateOut,
   onSignOut,
 }: ProfileSidebarProps) {
   const [failedAvatarSrc, setFailedAvatarSrc] = useState<string | null>(null);
@@ -95,6 +102,7 @@ export function ProfileSidebar({
             {activeRoom && (
               <Link
                 to={`/${activeRoom.gameSlug}/room`}
+                onClick={() => onNavigateOut?.()}
                 className="cozy-apricot-strip group flex items-center justify-between gap-2.5 rounded-2xl px-3.5 py-2.5 transition-all hover:brightness-[0.99] active:scale-[0.99]"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
@@ -123,6 +131,7 @@ export function ProfileSidebar({
             {identity.numericId && (
               <Link
                 to={`/user/${encodeURIComponent(identity.numericId)}`}
+                onClick={() => onNavigateOut?.()}
                 className="group flex items-center justify-between gap-2 rounded-2xl border border-[#ec561a]/25 bg-[#fff8f1] px-3.5 py-2.5 text-xs font-semibold text-[#b83e0e] transition-colors hover:border-[#ec561a]/45 hover:bg-[#fde5cf]/45"
               >
                 <span className="flex min-w-0 items-center gap-2">
@@ -156,50 +165,69 @@ export function ProfileSidebar({
                   const isActive = isDesktop && activeSectionId === item.id;
                   const badge = item.getBadge?.(badgeContext) ?? null;
 
+                  const itemClassName = cn(
+                    "group flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:text-sm",
+                    isActive
+                      ? "bg-[#fde5cf]/80 font-semibold text-foreground shadow-2xs ring-1 ring-[#ec561a]/15"
+                      : "font-medium text-[#4e4038] hover:bg-[#fde5cf]/40 hover:text-foreground",
+                  );
+
+                  const itemInner = (
+                    <>
+                      <Icon
+                        className={cn(
+                          "size-4 shrink-0 transition-colors",
+                          isActive
+                            ? "text-primary"
+                            : "text-[#8a7a70] group-hover:text-primary",
+                        )}
+                      />
+
+                      <span className="min-w-0 flex-1 truncate">
+                        {item.label}
+                      </span>
+
+                      {badge && (
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums",
+                            badge.tone === "primary"
+                              ? "bg-gradient-to-b from-[#f4682a] to-[#e54d14] text-white"
+                              : badge.tone === "success"
+                                ? "bg-[#dcf5e4] text-[#1b6b3a]"
+                                : "bg-[#f4eae1] text-[#7d7068]",
+                          )}
+                        >
+                          {badge.label}
+                        </span>
+                      )}
+
+                      {!isDesktop && (
+                        <ChevronRight className="size-4 shrink-0 text-[#b9aba0] transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                      )}
+                    </>
+                  );
+
                   return (
                     <li key={item.id}>
-                      <Link
-                        to={`/profile/${item.id}`}
-                        aria-current={isActive ? "page" : undefined}
-                        className={cn(
-                          "group flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:text-sm",
-                          isActive
-                            ? "bg-[#fde5cf]/80 font-semibold text-foreground shadow-2xs ring-1 ring-[#ec561a]/15"
-                            : "font-medium text-[#4e4038] hover:bg-[#fde5cf]/40 hover:text-foreground",
-                        )}
-                      >
-                        <Icon
-                          className={cn(
-                            "size-4 shrink-0 transition-colors",
-                            isActive
-                              ? "text-primary"
-                              : "text-[#8a7a70] group-hover:text-primary",
-                          )}
-                        />
-
-                        <span className="min-w-0 flex-1 truncate">
-                          {item.label}
-                        </span>
-
-                        {badge && (
-                          <span
-                            className={cn(
-                              "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums",
-                              badge.tone === "primary"
-                                ? "bg-gradient-to-b from-[#f4682a] to-[#e54d14] text-white"
-                                : badge.tone === "success"
-                                  ? "bg-[#dcf5e4] text-[#1b6b3a]"
-                                  : "bg-[#f4eae1] text-[#7d7068]",
-                            )}
-                          >
-                            {badge.label}
-                          </span>
-                        )}
-
-                        {!isDesktop && (
-                          <ChevronRight className="size-4 shrink-0 text-[#b9aba0] transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-                        )}
-                      </Link>
+                      {onSelectSection ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectSection(item.id)}
+                          aria-current={isActive ? "page" : undefined}
+                          className={itemClassName}
+                        >
+                          {itemInner}
+                        </button>
+                      ) : (
+                        <Link
+                          to={`/profile/${item.id}`}
+                          aria-current={isActive ? "page" : undefined}
+                          className={itemClassName}
+                        >
+                          {itemInner}
+                        </Link>
+                      )}
                     </li>
                   );
                 })}
@@ -211,6 +239,15 @@ export function ProfileSidebar({
 
       {/* Bottom Pinned Sign Out Footer */}
       <div className="shrink-0 border-t border-[#7c4e2e]/10 p-2.5 pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:pb-2.5">
+        {signOutError && (
+          <div
+            role="alert"
+            className="mb-2 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] leading-snug text-rose-700"
+          >
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+            <span>{signOutError}</span>
+          </div>
+        )}
         <button
           type="button"
           disabled={loggingOut}

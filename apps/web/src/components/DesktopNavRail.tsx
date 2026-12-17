@@ -34,11 +34,14 @@ interface DesktopNavRailProps {
   unreadNotifCount?: number;
   isSearchOpen?: boolean;
   isNotifsOpen?: boolean;
+  isProfileOpen?: boolean;
   onOpenJoin: () => void;
   onOpenSearch: () => void;
   onOpenNotifs: () => void;
+  onOpenProfile?: (() => void) | undefined;
   onPreloadSearch?: () => void;
   onPreloadNotifs?: () => void;
+  onPreloadProfile?: (() => void) | undefined;
   onOpenQuickStatus: () => void;
 }
 
@@ -75,11 +78,14 @@ export function DesktopNavRail({
   unreadNotifCount = 0,
   isSearchOpen = false,
   isNotifsOpen = false,
+  isProfileOpen = false,
   onOpenJoin,
   onOpenSearch,
   onOpenNotifs,
+  onOpenProfile,
   onPreloadSearch,
   onPreloadNotifs,
+  onPreloadProfile,
   onOpenQuickStatus,
 }: DesktopNavRailProps) {
   const location = useLocation();
@@ -88,12 +94,14 @@ export function DesktopNavRail({
 
   const activeTab = resolveActiveNavTab(location.pathname);
   const isNotifsRoute = location.pathname === "/notifs";
-  const hasModalActive = isSearchOpen || isNotifsOpen;
+  const hasModalActive = isSearchOpen || isNotifsOpen || isProfileOpen;
   const isHome = !hasModalActive && activeTab === "home";
   const isGames = !hasModalActive && activeTab === "games";
   const isRoom = !hasModalActive && activeTab === "room";
   const isChats = !hasModalActive && activeTab === "chats";
-  const isProfile = !hasModalActive && activeTab === "profile";
+  const isProfile =
+    isProfileOpen ||
+    (!isSearchOpen && !isNotifsOpen && activeTab === "profile");
   const isNotifsActive = isNotifsOpen || (!isSearchOpen && isNotifsRoute);
 
   const unreadBadge = formatUnreadBadgeCount(unreadNotifCount);
@@ -101,12 +109,16 @@ export function DesktopNavRail({
     isSignedIn && userImage && failedAvatarSrc !== userImage,
   );
 
-  const navigateProfile = useCallback(() => {
-    void navigate("/profile");
-  }, [navigate]);
+  const openOrNavigateProfile = useCallback(() => {
+    if (onOpenProfile) {
+      onOpenProfile();
+    } else {
+      void navigate("/profile");
+    }
+  }, [onOpenProfile, navigate]);
 
   const profileHandlers = useProfileButtonHandlers(
-    navigateProfile,
+    openOrNavigateProfile,
     onOpenQuickStatus,
   );
 
@@ -308,6 +320,9 @@ export function DesktopNavRail({
         <button
           type="button"
           {...profileHandlers}
+          onPointerEnter={onPreloadProfile}
+          onFocus={onPreloadProfile}
+          aria-expanded={onOpenProfile ? isProfileOpen : undefined}
           aria-current={isProfile ? "page" : undefined}
           aria-label={profileAriaLabel}
           className={cn(

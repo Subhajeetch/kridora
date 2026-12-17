@@ -3,6 +3,7 @@ let notificationsPagePreload: Promise<unknown> | null = null;
 let chatsPagePreload: Promise<unknown> | null = null;
 let searchGamesDialogPreload: Promise<unknown> | null = null;
 let notificationsDialogPreload: Promise<unknown> | null = null;
+let profileDialogPreload: Promise<unknown> | null = null;
 let dialogsPreloaded = false;
 
 export const loadRoomPage = () => import("@/pages/RoomPage");
@@ -18,6 +19,10 @@ export const loadSearchGamesDialog = () =>
 export const loadNotificationsDialog = () =>
   import("@/components/notifications/NotificationsDialog").then((m) => ({
     default: m.NotificationsDialog,
+  }));
+export const loadProfileDialog = () =>
+  import("@/components/profile/ProfileDialog").then((m) => ({
+    default: m.ProfileDialog,
   }));
 export const loadProfilePreview = () =>
   import("@/components/ProfilePreview").then((m) => ({
@@ -69,12 +74,22 @@ export function preloadNotificationsDialog(): void {
   }
 }
 
+/** Preloads the ProfileDialog chunk on hover/focus or idle time. */
+export function preloadProfileDialog(): void {
+  if (!profileDialogPreload) {
+    profileDialogPreload = loadProfileDialog().catch(() => {
+      profileDialogPreload = null;
+    });
+  }
+}
+
 /** Preloads secondary shell dialogs during browser idle time. */
 export function preloadShellDialogs(): void {
   if (dialogsPreloaded) return;
   dialogsPreloaded = true;
   preloadSearchGamesDialog();
   preloadNotificationsDialog();
+  preloadProfileDialog();
   void loadProfilePreview().catch(() => {
     dialogsPreloaded = false;
   });

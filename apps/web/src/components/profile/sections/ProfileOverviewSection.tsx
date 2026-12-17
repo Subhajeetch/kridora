@@ -39,6 +39,7 @@ export function ProfileOverviewSection({
   refreshProfile,
   refetchSession,
   onOpenAuthDialog,
+  onNavigateOut,
 }: ProfileSectionContext) {
   const [failedAvatarSrc, setFailedAvatarSrc] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -205,6 +206,7 @@ export function ProfileOverviewSection({
         {identity.numericId && (
           <Link
             to={`/user/${encodeURIComponent(identity.numericId)}`}
+            onClick={() => onNavigateOut?.()}
             className="inline-flex h-8.5 shrink-0 items-center justify-center gap-1.5 self-start rounded-full border border-[#7c4e2e]/14 px-3.5 text-xs font-semibold text-[#4e4038] transition-colors hover:border-primary/35 hover:bg-[#fde5cf]/40 hover:text-foreground sm:self-center"
           >
             <span>Public profile</span>

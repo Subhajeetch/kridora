@@ -21,7 +21,10 @@ import type { ProfileSectionContext } from "../profile-types";
 
 type SocialTab = "friends" | "requests" | "blocked";
 
-export function FriendsSection({ social }: ProfileSectionContext) {
+export function FriendsSection({
+  social,
+  onNavigateOut,
+}: ProfileSectionContext) {
   const navigate = useNavigate();
   const [socialTab, setSocialTab] = useState<SocialTab>("friends");
   const [addFriendId, setAddFriendId] = useState("");
@@ -98,6 +101,7 @@ export function FriendsSection({ social }: ProfileSectionContext) {
   async function handleQuickMessage(targetNumericId: string) {
     await runSocialRowAction(`msg:${targetNumericId}`, async () => {
       const conv = await openOrCreateDmConversation(targetNumericId);
+      onNavigateOut?.();
       void navigate(`/chats/${encodeURIComponent(conv.id)}`);
     });
   }
@@ -142,6 +146,7 @@ export function FriendsSection({ social }: ProfileSectionContext) {
 
         <Link
           to="/chats"
+          onClick={() => onNavigateOut?.()}
           className={cn(
             buttonVariants({ variant: "outline", size: "sm" }),
             "h-9.5 shrink-0",
@@ -263,6 +268,7 @@ export function FriendsSection({ social }: ProfileSectionContext) {
                   >
                     <Link
                       to={`/user/${encodeURIComponent(friend.numericId)}`}
+                      onClick={() => onNavigateOut?.()}
                       className="flex min-w-0 flex-1 items-center gap-3 outline-none"
                     >
                       <PresenceAvatar
@@ -302,6 +308,7 @@ export function FriendsSection({ social }: ProfileSectionContext) {
 
                       <Link
                         to={`/user/${encodeURIComponent(friend.numericId)}`}
+                        onClick={() => onNavigateOut?.()}
                         className={buttonVariants({
                           variant: "outline",
                           size: "xs",
@@ -357,6 +364,7 @@ export function FriendsSection({ social }: ProfileSectionContext) {
                     >
                       <Link
                         to={`/user/${encodeURIComponent(req.numericId)}`}
+                        onClick={() => onNavigateOut?.()}
                         className="flex min-w-0 flex-1 items-center gap-3"
                       >
                         <PresenceAvatar
@@ -432,6 +440,7 @@ export function FriendsSection({ social }: ProfileSectionContext) {
                     >
                       <Link
                         to={`/user/${encodeURIComponent(req.numericId)}`}
+                        onClick={() => onNavigateOut?.()}
                         className="flex min-w-0 flex-1 items-center gap-3"
                       >
                         <PresenceAvatar

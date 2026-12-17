@@ -14,7 +14,9 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -32,7 +34,6 @@ import {
   BubbleReactions,
 } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
-import { Marker, MarkerContent } from "@/components/ui/marker";
 import {
   Message,
   MessageAvatar,
@@ -141,6 +142,7 @@ export function ChatThread({
   const [reactionError, setReactionError] = useState<string | null>(null);
   const [reactingKey, setReactingKey] = useState<string | null>(null);
   const [prevConvId, setPrevConvId] = useState(conversation.id);
+  const shouldReduceMotion = useReducedMotion();
 
   if (prevConvId !== conversation.id) {
     setPrevConvId(conversation.id);
@@ -200,14 +202,14 @@ export function ChatThread({
     return () => clearTimeout(timer);
   }, [reactionError]);
 
-  // Smart scroll-to-bottom on initial load, new messages near bottom, or typing start
+  // Smart scroll-to-bottom on initial load or new messages near bottom
   useEffect(() => {
     const container = scrollContainerRef.current;
     if (!container) return;
 
     const switchedConv = lastScrolledConvRef.current !== conversation.id;
     const msgCount = thread.messages.length;
-    const grew = msgCount > prevMessageCountRef.current;
+    const prevCount = prevMessageCountRef.current;
     prevMessageCountRef.current = msgCount;
 
     if (switchedConv && thread.loaded) {
@@ -217,10 +219,17 @@ export function ChatThread({
       return;
     }
 
-    if ((grew || typingState) && wasNearBottomRef.current) {
+    const grew = !switchedConv && msgCount > prevCount;
+    if (grew && wasNearBottomRef.current) {
       bottomAnchorRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [conversation.id, thread.loaded, thread.messages.length, typingState]);
+  }, [conversation.id, thread.loaded, thread.messages.length]);
+
+  const syncBottomDuringTypingAnimation = useCallback(() => {
+    const container = scrollContainerRef.current;
+    if (!container || !wasNearBottomRef.current) return;
+    container.scrollTop = container.scrollHeight - container.clientHeight;
+  }, []);
 
   function handleScroll() {
     const el = scrollContainerRef.current;
@@ -456,10 +465,10 @@ export function ChatThread({
             </p>
           </div>
         ) : (
-          <div className="mx-auto flex min-h-full w-full max-w-[1600px] flex-col justify-end gap-4">
+          <div className="mx-auto flex min-h-full w-full max-w-[1600px] flex-col justify-end">
             {/* Load Older Messages */}
             {thread.hasMore && (
-              <div className="flex justify-center pb-2">
+              <div className="flex justify-center pb-5">
                 <Button
                   type="button"
                   variant="secondary"
@@ -562,7 +571,11 @@ export function ChatThread({
                       align={cluster.isSelf ? "end" : "start"}
                     >
                       {!cluster.isSelf && (
-                        <MessageAvatar>
+                        <MessageAvatar
+                          className={cn(
+                            lastMsg.reactions.length > 0 && "-translate-y-4",
+                          )}
+                        >
                           <Avatar size="default">
                             {peer.image && (
                               <AvatarImage src={peer.image} alt={peer.name} />
@@ -575,7 +588,7 @@ export function ChatThread({
                       )}
 
                       <MessageContent>
-                        <BubbleGroup className="gap-1.5">
+                        <BubbleGroup className="w-full gap-1.5">
                           {cluster.messages.map((msg) => {
                             const hasReactions = msg.reactions.length > 0;
                             const isPending =
@@ -591,7 +604,7 @@ export function ChatThread({
                               <div
                                 key={msg.id}
                                 className={cn(
-                                  "group/row flex items-center gap-1.5",
+                                  "group/row flex w-full items-center gap-1.5",
                                   cluster.isSelf
                                     ? "flex-row-reverse justify-start"
                                     : "flex-row justify-start",
@@ -602,9 +615,10 @@ export function ChatThread({
                                   variant={cluster.isSelf ? "default" : "muted"}
                                   align={cluster.isSelf ? "end" : "start"}
                                   className={cn(
+                                    "max-w-[78%] sm:max-w-[72%]",
                                     isPending && "opacity-75",
                                     msg.deliveryState === "failed" &&
-                                      "ring-2 ring-rose-300 rounded-3xl",
+                                      "rounded-3xl ring-2 ring-rose-300",
                                   )}
                                 >
                                   <BubbleContent
@@ -682,14 +696,91 @@ export function ChatThread({
               </MessageGroup>
             )}
 
-            {/* Real-Time Typing Indicator */}
-            {typingState && conversation.canMessage && (
-              <Marker role="status" className="px-1 pt-1">
-                <MarkerContent className="shimmer">
-                  <span className="font-medium">{peer.name}</span> is typing...
-                </MarkerContent>
-              </Marker>
-            )}
+            {/* Real-Time Typing Indicator (Avatar + Messenger-style 3 waving dots) */}
+            <AnimatePresence key={conversation.id} initial={false}>
+              {typingState && conversation.canMessage && (
+                <motion.div
+                  key="peer-typing"
+                  initial={
+                    shouldReduceMotion
+                      ? { opacity: 1 }
+                      : { height: 0, opacity: 0 }
+                  }
+                  animate={
+                    shouldReduceMotion
+                      ? { opacity: 1 }
+                      : { height: "auto", opacity: 1 }
+                  }
+                  exit={
+                    shouldReduceMotion
+                      ? { opacity: 0 }
+                      : { height: 0, opacity: 0 }
+                  }
+                  transition={
+                    shouldReduceMotion
+                      ? { duration: 0 }
+                      : {
+                          height: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
+                          opacity: { duration: 0.18, ease: "easeOut" },
+                        }
+                  }
+                  onUpdate={syncBottomDuringTypingAnimation}
+                  onAnimationComplete={syncBottomDuringTypingAnimation}
+                  className="overflow-hidden"
+                >
+                  <motion.div
+                    initial={shouldReduceMotion ? false : { y: 8 }}
+                    animate={{ y: 0 }}
+                    exit={shouldReduceMotion ? undefined : { y: 6 }}
+                    transition={
+                      shouldReduceMotion
+                        ? { duration: 0 }
+                        : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
+                    }
+                    className="pt-3.5"
+                  >
+                    <Message align="start">
+                      <MessageAvatar>
+                        <Avatar size="default">
+                          {peer.image && (
+                            <AvatarImage src={peer.image} alt={peer.name} />
+                          )}
+                          <AvatarFallback className="bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-xs font-bold text-white">
+                            {getPlayerInitial(peer.name)}
+                          </AvatarFallback>
+                        </Avatar>
+                      </MessageAvatar>
+
+                      <MessageContent>
+                        <div
+                          role="status"
+                          aria-live="polite"
+                          aria-label={`${peer.name} is typing`}
+                          className="inline-flex w-fit items-center gap-1.5 rounded-3xl border border-[#7c4e2e]/12 bg-[#f4eae1] px-4 py-3 shadow-[0_1px_2px_rgba(96,52,24,0.05)]"
+                        >
+                          <span className="sr-only">{peer.name} is typing</span>
+                          <span
+                            aria-hidden="true"
+                            className="typing-dot size-2 rounded-full bg-[#6e5d53]"
+                            style={{ animationDelay: "0ms" }}
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="typing-dot size-2 rounded-full bg-[#6e5d53]"
+                            style={{ animationDelay: "160ms" }}
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="typing-dot size-2 rounded-full bg-[#6e5d53]"
+                            style={{ animationDelay: "320ms" }}
+                          />
+                        </div>
+                      </MessageContent>
+                    </Message>
+                  </motion.div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             <div ref={bottomAnchorRef} />
           </div>
