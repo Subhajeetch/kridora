@@ -4,6 +4,7 @@ export * from "./validation";
 export * from "./room";
 export * from "./social";
 export * from "./user";
+export * from "./media";
 export * from "./notifications";
 export * from "./socket-events";
 export * from "./games";

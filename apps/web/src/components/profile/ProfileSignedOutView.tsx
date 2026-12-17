@@ -5,8 +5,6 @@ import {
   LogIn,
   RefreshCw,
   User as UserIcon,
-  UserCheck,
-  UserPlus,
   Volume2,
   X,
 } from "lucide-react";
@@ -29,17 +27,29 @@ interface ProfileSignedOutViewProps {
   onSignedIn: () => void;
 }
 
-type SidebarAuthTab = "login" | "signup" | "guest";
+function getAuthModeTitle(mode: AuthMode): string {
+  switch (mode) {
+    case "signup":
+    case "check-email":
+      return "Create account";
+    case "guest":
+      return "Play as guest";
+    case "forgot":
+    case "reset-sent":
+      return "Reset password";
+    case "login":
+      return "Log in";
+  }
+}
 
-const ACCOUNT_NAV_ITEMS: ReadonlyArray<{
-  id: SidebarAuthTab;
-  label: string;
-  icon: typeof LogIn;
-}> = [
-  { id: "login", label: "Log in", icon: LogIn },
-  { id: "signup", label: "Create account", icon: UserPlus },
-  { id: "guest", label: "Play as guest", icon: UserCheck },
-];
+function getSidebarNavClassName(active: boolean): string {
+  return cn(
+    "group flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:text-sm",
+    active
+      ? "bg-[#fde5cf]/80 font-semibold text-foreground shadow-2xs ring-1 ring-[#ec561a]/15"
+      : "font-medium text-[#4e4038] hover:bg-[#fde5cf]/40 hover:text-foreground",
+  );
+}
 
 function readAuthErrorFromParams(params: URLSearchParams): string | null {
   const authError = params.get("authError");
@@ -64,12 +74,6 @@ function readInitialModeFromParams(params: URLSearchParams): AuthMode {
   if (mode === "signup" || mode === "guest" || mode === "login") {
     return mode;
   }
-  return "login";
-}
-
-function resolveActiveSidebarTab(mode: AuthMode): SidebarAuthTab {
-  if (mode === "signup" || mode === "check-email") return "signup";
-  if (mode === "guest") return "guest";
   return "login";
 }
 
@@ -101,7 +105,6 @@ export function ProfileSignedOutView({
   const isAudioSection = isDialog
     ? dialogAudioOpen
     : activeSectionId === "audio";
-  const activeSidebarTab = resolveActiveSidebarTab(authMode);
 
   // Strip one-time OAuth error or mode query params once captured so refreshes stay clean.
   useEffect(() => {
@@ -128,9 +131,14 @@ export function ProfileSignedOutView({
     }
   }, [isAudioSection, authMode]);
 
-  function handleSelectAccountTab(tab: SidebarAuthTab) {
-    setAuthMode(tab);
+  function handleSelectSignIn() {
     setOauthError(null);
+    if (
+      isAudioSection &&
+      (authMode === "check-email" || authMode === "reset-sent")
+    ) {
+      setAuthMode("login");
+    }
     if (isDialog) {
       setDialogAudioOpen(false);
       return;
@@ -273,12 +281,23 @@ export function ProfileSignedOutView({
     );
   }
 
-  const audioNavClassName = cn(
-    "group flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:text-sm",
-    isAudioSection
-      ? "bg-[#fde5cf]/80 font-semibold text-foreground shadow-2xs ring-1 ring-[#ec561a]/15"
-      : "font-medium text-[#4e4038] hover:bg-[#fde5cf]/40 hover:text-foreground",
+  const signInNavClassName = getSidebarNavClassName(!isAudioSection);
+
+  const signInNavInner = (
+    <>
+      <LogIn
+        className={cn(
+          "size-4 shrink-0 transition-colors",
+          !isAudioSection
+            ? "text-primary"
+            : "text-[#8a7a70] group-hover:text-primary",
+        )}
+      />
+      <span className="min-w-0 flex-1 truncate">Sign in</span>
+    </>
   );
+
+  const audioNavClassName = getSidebarNavClassName(isAudioSection);
 
   const audioNavInner = (
     <>
@@ -330,38 +349,27 @@ export function ProfileSignedOutView({
                 Account
               </p>
               <ul className="space-y-0.5">
-                {ACCOUNT_NAV_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  const isActive =
-                    !isAudioSection && activeSidebarTab === item.id;
-                  return (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        onClick={() => handleSelectAccountTab(item.id)}
-                        aria-current={isActive ? "page" : undefined}
-                        className={cn(
-                          "group flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:text-sm",
-                          isActive
-                            ? "bg-[#fde5cf]/80 font-semibold text-foreground shadow-2xs ring-1 ring-[#ec561a]/15"
-                            : "font-medium text-[#4e4038] hover:bg-[#fde5cf]/40 hover:text-foreground",
-                        )}
-                      >
-                        <Icon
-                          className={cn(
-                            "size-4 shrink-0 transition-colors",
-                            isActive
-                              ? "text-primary"
-                              : "text-[#8a7a70] group-hover:text-primary",
-                          )}
-                        />
-                        <span className="min-w-0 flex-1 truncate">
-                          {item.label}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
+                <li>
+                  {isDialog ? (
+                    <button
+                      type="button"
+                      onClick={handleSelectSignIn}
+                      aria-current={!isAudioSection ? "page" : undefined}
+                      className={signInNavClassName}
+                    >
+                      {signInNavInner}
+                    </button>
+                  ) : (
+                    <Link
+                      to="/profile"
+                      onClick={handleSelectSignIn}
+                      aria-current={!isAudioSection ? "page" : undefined}
+                      className={signInNavClassName}
+                    >
+                      {signInNavInner}
+                    </Link>
+                  )}
+                </li>
               </ul>
             </div>
 
@@ -401,10 +409,7 @@ export function ProfileSignedOutView({
         {isDialog && (
           <div className="flex shrink-0 items-center border-b border-[#7c4e2e]/10 bg-white/75 px-7 py-3.5 pr-14">
             <p className="font-display text-base font-bold tracking-tight text-foreground">
-              {isAudioSection
-                ? "Audio Settings"
-                : (ACCOUNT_NAV_ITEMS.find((i) => i.id === activeSidebarTab)
-                    ?.label ?? "Account")}
+              {isAudioSection ? "Audio Settings" : getAuthModeTitle(authMode)}
             </p>
           </div>
         )}
@@ -417,9 +422,9 @@ export function ProfileSignedOutView({
               : "px-6 py-7 sm:px-9 sm:py-8 lg:px-14 lg:py-10",
           )}
         >
-          <div className="w-full max-w-2xl space-y-4">
+          <div className="w-full max-w-xl space-y-4">
             {isAudioSection ? (
-              <div className="cozy-card rounded-3xl p-6 sm:p-8">
+              <div>
                 <div className="mb-5 border-b border-[#7c4e2e]/10 pb-4">
                   <h1 className="font-display text-xl font-bold tracking-tight text-foreground">
                     Audio Settings
@@ -434,18 +439,16 @@ export function ProfileSignedOutView({
               <>
                 <h1 className="sr-only">Sign in to Kridora</h1>
                 {alertsBlock}
-                <div className="cozy-card rounded-3xl p-6 sm:p-8">
-                  <AuthPanel
-                    initialMode={authMode}
-                    variant="page"
-                    hidePageTabsOnDesktop
-                    onModeChange={(next) => {
-                      setAuthMode(next);
-                      setOauthError(null);
-                    }}
-                    onSuccess={onSignedIn}
-                  />
-                </div>
+                <AuthPanel
+                  initialMode={authMode}
+                  variant="page"
+                  hidePageTabsOnDesktop
+                  onModeChange={(next) => {
+                    setAuthMode(next);
+                    setOauthError(null);
+                  }}
+                  onSuccess={onSignedIn}
+                />
               </>
             )}
           </div>

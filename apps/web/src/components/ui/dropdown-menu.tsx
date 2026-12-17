@@ -25,6 +25,7 @@ export interface DropdownMenuContentProps extends ComponentProps<
   align?: ComponentProps<typeof MenuPrimitive.Positioner>["align"];
   side?: ComponentProps<typeof MenuPrimitive.Positioner>["side"];
   sideOffset?: ComponentProps<typeof MenuPrimitive.Positioner>["sideOffset"];
+  container?: ComponentProps<typeof MenuPrimitive.Portal>["container"];
 }
 
 export function DropdownMenuContent({
@@ -32,16 +33,17 @@ export function DropdownMenuContent({
   align = "end",
   side = "bottom",
   sideOffset = 8,
+  container,
   children,
   ...props
 }: DropdownMenuContentProps) {
   return (
-    <MenuPrimitive.Portal>
+    <MenuPrimitive.Portal container={container}>
       <MenuPrimitive.Positioner
         side={side}
         align={align}
         sideOffset={sideOffset}
-        className="z-50 outline-none"
+        className="z-[70] outline-none"
       >
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"

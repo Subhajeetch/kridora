@@ -22,6 +22,8 @@ export const playerProfiles = sqliteTable(
       .primaryKey()
       .references(() => user.id, { onDelete: "cascade" }),
     numericId: text("numeric_id").unique(),
+    bannerImage: text("banner_image"),
+    bannerColor: text("banner_color"),
     ringsBalance: integer("rings_balance").notNull().default(0),
     lifetimeRingsEarned: integer("lifetime_rings_earned").notNull().default(0),
     lifetimeRingsSpent: integer("lifetime_rings_spent").notNull().default(0),

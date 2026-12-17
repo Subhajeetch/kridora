@@ -455,15 +455,14 @@ export function AuthPanel({
                   </span>
                 </button>
 
-                <div className="relative flex items-center justify-center">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-[#7c4e2e]/10" />
-                  </div>
-                  <span className="relative bg-white px-3 text-xs font-medium text-muted-foreground">
+                <div className="flex items-center gap-3">
+                  <div className="h-px flex-1 bg-[#7c4e2e]/10" />
+                  <span className="text-xs font-medium text-muted-foreground">
                     {mode === "guest"
                       ? "or play as guest"
                       : "or continue with email"}
                   </span>
+                  <div className="h-px flex-1 bg-[#7c4e2e]/10" />
                 </div>
               </div>
             )}
@@ -603,17 +602,30 @@ export function AuthPanel({
 
       <div className="mt-5 space-y-1.5 text-center text-sm text-muted-foreground">
         {mode === "guest" && (
-          <p>
-            Already have an account?{" "}
-            <button
-              type="button"
-              disabled={busy || googleBusy}
-              className="font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
-              onClick={() => go("login")}
-            >
-              Log in
-            </button>
-          </p>
+          <>
+            <p>
+              Already have an account?{" "}
+              <button
+                type="button"
+                disabled={busy || googleBusy}
+                className="font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
+                onClick={() => go("login")}
+              >
+                Log in
+              </button>
+            </p>
+            <p>
+              Want to keep your stats?{" "}
+              <button
+                type="button"
+                disabled={busy || googleBusy}
+                className="font-semibold text-foreground underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
+                onClick={() => go("signup")}
+              >
+                Create an account
+              </button>
+            </p>
+          </>
         )}
 
         {mode === "login" && (

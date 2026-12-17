@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bannerColorSchema } from "./media";
 import {
   customStatusSchema,
   effectivePresenceSchema,
@@ -31,6 +32,8 @@ export interface PublicUserProfile {
   numericId: string;
   name: string;
   image: string | null;
+  bannerImage: string | null;
+  bannerColor: string | null;
   isAnonymous: boolean;
   isVerified: boolean;
   memberSince: string;
@@ -59,6 +62,8 @@ export const publicUserProfileSchema = z.object({
   numericId: numericUserIdSchema,
   name: z.string().min(1),
   image: z.string().nullable(),
+  bannerImage: z.string().nullable(),
+  bannerColor: bannerColorSchema.nullable(),
   isAnonymous: z.boolean(),
   isVerified: z.boolean(),
   memberSince: z.string().min(1),

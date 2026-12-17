@@ -8,11 +8,14 @@ export interface ProfileUserIdentity {
   id: string;
   name: string;
   image: string | null;
+  bannerImage: string | null;
+  bannerColor: string | null;
   email: string | null;
   numericId: string | null;
   isGuest: boolean;
   isVerified: boolean;
   presence: PresenceMode;
+  createdAt: string | null;
 }
 
 export interface ProfileSectionContext {

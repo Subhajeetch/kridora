@@ -1,6 +1,7 @@
 import { discardGuestAccount } from "@kridora/db";
 import { Hono } from "hono";
 import { createAuth } from "../../lib/auth";
+import { deleteUserAssetsFromR2 } from "../../lib/r2";
 import { invalidateSessionCache } from "../../middleware/security";
 import { evictUserFromHub } from "../../realtime/hub-client";
 import type { AppContext } from "../../types";
@@ -44,10 +45,18 @@ authRoutes.post("/auth/sign-out", async (c) => {
       console.error("[auth] Failed to evict user from hub on sign-out:", err);
     }
 
-    // 5. If this was an anonymous guest account, completely purge all guest data
+    // 5. If this was an anonymous guest account, completely purge all guest data & R2 assets
     if (isGuest) {
       try {
-        await discardGuestAccount(db, currentUserId);
+        await Promise.all([
+          discardGuestAccount(db, currentUserId),
+          deleteUserAssetsFromR2(c.env, currentUserId).catch((err) => {
+            console.error(
+              "[auth] Failed to delete guest R2 assets on sign-out:",
+              err,
+            );
+          }),
+        ]);
       } catch (err) {
         console.error(
           "[auth] Failed to discard guest account on sign-out:",

@@ -98,9 +98,11 @@ function DrawerContent({
   className,
   children,
   container,
+  backdropClassName,
   ...props
 }: DrawerPrimitive.Popup.Props & {
   container?: DrawerPrimitive.Portal.Props["container"];
+  backdropClassName?: string;
 }) {
   const { hasSnapPoints, modal, showSwipeHandle, swipeDirection } = useDrawer();
   const swipeAxis =
@@ -109,7 +111,11 @@ function DrawerContent({
   return (
     <DrawerPortal data-slot="drawer-portal" container={container}>
       {modal === true && (
-        <DrawerOverlay data-snap-points={hasSnapPoints ? "" : undefined} />
+        <DrawerOverlay
+          forceRender={Boolean(backdropClassName)}
+          data-snap-points={hasSnapPoints ? "" : undefined}
+          className={backdropClassName}
+        />
       )}
       <DrawerPrimitive.Viewport
         data-slot="drawer-viewport"

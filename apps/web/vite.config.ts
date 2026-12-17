@@ -7,6 +7,7 @@ const API_TARGET = "http://localhost:2020";
 
 const proxy = {
   "/api": { target: API_TARGET, xfwd: true },
+  "/assets": { target: API_TARGET, xfwd: true },
   "/ws": { target: API_TARGET, ws: true, xfwd: true },
 };
 

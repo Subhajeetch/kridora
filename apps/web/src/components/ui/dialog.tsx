@@ -28,6 +28,7 @@ export interface DialogContentProps extends ComponentProps<
 > {
   raw?: boolean;
   container?: DialogPrimitive.Portal.Props["container"];
+  backdropClassName?: string;
 }
 
 export function DialogContent({
@@ -35,6 +36,7 @@ export function DialogContent({
   children,
   raw,
   container,
+  backdropClassName,
   ...props
 }: DialogContentProps) {
   const classStr = typeof className === "string" ? className : "";
@@ -43,7 +45,13 @@ export function DialogContent({
   if (isRaw) {
     return (
       <DialogPrimitive.Portal container={container}>
-        <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-[#1f1611]/55 backdrop-blur-[4px] transition-opacity duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
+        <DialogPrimitive.Backdrop
+          forceRender={Boolean(backdropClassName)}
+          className={cn(
+            "fixed inset-0 z-50 bg-[#1f1611]/55 backdrop-blur-[4px] transition-opacity duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0",
+            backdropClassName,
+          )}
+        />
         <DialogPrimitive.Popup
           className={cn(
             "fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 outline-none",
@@ -60,7 +68,13 @@ export function DialogContent({
 
   return (
     <DialogPrimitive.Portal container={container}>
-      <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-[#1f1611]/45 backdrop-blur-[4px] transition-opacity duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
+      <DialogPrimitive.Backdrop
+        forceRender={Boolean(backdropClassName)}
+        className={cn(
+          "fixed inset-0 z-50 bg-[#1f1611]/45 backdrop-blur-[4px] transition-opacity duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0",
+          backdropClassName,
+        )}
+      />
       <DialogPrimitive.Popup
         className={cn(
           "fixed top-1/2 left-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto outline-none",

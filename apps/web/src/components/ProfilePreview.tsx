@@ -41,6 +41,10 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { useFullscreenElement } from "@/hooks/useFullscreenElement";
+import {
+  buildBannerGradient,
+  useImageHighlightColor,
+} from "@/hooks/useImageHighlightColor";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { usePublicProfile } from "@/hooks/usePublicProfile";
 import { useLivePresenceOverride } from "@/hooks/useSocial";
@@ -130,8 +134,14 @@ export function ProfilePreview({
   const livePresenceOverride = useLivePresenceOverride(activeNumericId);
 
   const [failedAvatarSrc, setFailedAvatarSrc] = useState<string | null>(null);
+  const [failedBannerSrc, setFailedBannerSrc] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const previewAvatarUrl = profile
+    ? profile.image
+    : (activeFallback?.image ?? null);
+  const { highlightColor } = useImageHighlightColor(previewAvatarUrl);
 
   useEffect(() => {
     return () => {
@@ -146,8 +156,12 @@ export function ProfilePreview({
 
   const resolvedNumericId = profile?.numericId || activeNumericId;
   const displayName = profile?.name || activeFallback?.name || "Player";
-  const avatarUrl = profile ? profile.image : (activeFallback?.image ?? null);
+  const avatarUrl = previewAvatarUrl;
   const hasAvatar = Boolean(avatarUrl && failedAvatarSrc !== avatarUrl);
+  const hasBannerImage = Boolean(
+    profile?.bannerImage && failedBannerSrc !== profile.bannerImage,
+  );
+  const effectiveBannerColor = profile?.bannerColor ?? highlightColor;
   const isGuest = profile
     ? profile.isAnonymous
     : Boolean(activeFallback?.isAnonymous);
@@ -215,6 +229,34 @@ export function ProfilePreview({
     void handleNavigate(`/user/${encodeURIComponent(resolvedNumericId)}`);
   }
 
+  const bannerStrip = (
+    <div
+      className={cn(
+        "relative w-full overflow-hidden",
+        isCompactLandscape ? "h-16" : "h-22",
+      )}
+      style={
+        hasBannerImage
+          ? undefined
+          : { background: buildBannerGradient(effectiveBannerColor) }
+      }
+    >
+      {hasBannerImage ? (
+        <img
+          src={profile!.bannerImage!}
+          alt={`${displayName}'s profile banner`}
+          onError={() => setFailedBannerSrc(profile?.bannerImage ?? null)}
+          className="size-full object-cover"
+        />
+      ) : (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.22),transparent_60%)]"
+        />
+      )}
+    </div>
+  );
+
   const headerVisual = (
     <div className="space-y-2.5">
       {inspectedFriend && (
@@ -231,26 +273,31 @@ export function ProfilePreview({
       <div
         className={cn(
           "flex items-center gap-3.5",
-          !useMobileDrawer && "pr-8",
+          !useMobileDrawer && "pr-4",
           isCompactLandscape && "gap-3",
         )}
       >
-        <div className="relative shrink-0">
+        <div
+          className={cn(
+            "relative z-10 shrink-0",
+            !inspectedFriend && (isCompactLandscape ? "-mt-8" : "-mt-10"),
+          )}
+        >
           {hasAvatar ? (
             <img
               src={avatarUrl!}
               alt={displayName}
               onError={() => setFailedAvatarSrc(avatarUrl ?? null)}
               className={cn(
-                "rounded-full object-cover ring-3 ring-[#fde5cf] shadow-sm",
-                isCompactLandscape ? "size-13" : "size-16",
+                "rounded-full bg-white object-cover ring-4 ring-white shadow-sm",
+                isCompactLandscape ? "size-14" : "size-18",
               )}
             />
           ) : (
             <div
               className={cn(
-                "grid place-items-center rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display font-bold text-white ring-3 ring-[#fde5cf] shadow-sm",
-                isCompactLandscape ? "size-13 text-xl" : "size-16 text-2xl",
+                "grid place-items-center rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display font-bold text-white ring-4 ring-white shadow-sm",
+                isCompactLandscape ? "size-14 text-xl" : "size-18 text-2xl",
               )}
             >
               {getPlayerInitial(displayName)}
@@ -591,34 +638,47 @@ export function ProfilePreview({
         <DialogContent
           container={portalContainer}
           className={cn(
-            "cozy-surface-reset max-w-md touch-auto overscroll-contain",
+            "cozy-surface-reset max-w-md touch-auto overflow-hidden overscroll-contain p-0 sm:p-0",
             isCompactLandscape &&
-              "max-h-[calc(100dvh-1.5rem)] w-[min(calc(100%-2rem),26rem)] p-4 sm:p-5",
+              "max-h-[calc(100dvh-1.5rem)] w-[min(calc(100%-2rem),26rem)]",
           )}
         >
-          <DialogCloseButton onClick={() => onOpenChange(false)} />
+          <DialogCloseButton
+            onClick={() => onOpenChange(false)}
+            className="bg-black/45 text-white hover:bg-black/65 hover:text-white"
+          />
 
-          {headerVisual}
-
-          <div className={cn(isCompactLandscape ? "mt-3" : "mt-5")}>
-            {bodyVisual}
-          </div>
+          {bannerStrip}
 
           <div
             className={cn(
-              "flex flex-wrap items-center justify-end gap-2 border-t border-[#7c4e2e]/10",
-              isCompactLandscape ? "mt-3.5 pt-3" : "mt-5 pt-4",
+              isCompactLandscape
+                ? "px-4 pb-4 sm:px-5 sm:pb-5"
+                : "px-6 pb-6 sm:px-7 sm:pb-7",
             )}
           >
-            <Button
-              type="button"
-              variant="secondary"
-              size={isCompactLandscape ? "sm" : "default"}
-              onClick={() => onOpenChange(false)}
+            {headerVisual}
+
+            <div className={cn(isCompactLandscape ? "mt-3" : "mt-5")}>
+              {bodyVisual}
+            </div>
+
+            <div
+              className={cn(
+                "flex flex-wrap items-center justify-end gap-2 border-t border-[#7c4e2e]/10",
+                isCompactLandscape ? "mt-3.5 pt-3" : "mt-5 pt-4",
+              )}
             >
-              Close
-            </Button>
-            {footerActions}
+              <Button
+                type="button"
+                variant="secondary"
+                size={isCompactLandscape ? "sm" : "default"}
+                onClick={() => onOpenChange(false)}
+              >
+                Close
+              </Button>
+              {footerActions}
+            </div>
           </div>
         </DialogContent>
       </Dialog>
@@ -629,8 +689,9 @@ export function ProfilePreview({
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent
         container={portalContainer}
-        className="cozy-surface-reset touch-auto"
+        className="cozy-surface-reset touch-auto overflow-hidden"
       >
+        {bannerStrip}
         <DrawerHeader className="text-left">{headerVisual}</DrawerHeader>
 
         <div className="px-5 pt-4">{bodyVisual}</div>

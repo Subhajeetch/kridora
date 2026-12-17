@@ -13,6 +13,7 @@
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
+    "@cf-wasm/photon": "^0.4.2",
     "@kridora/db": "workspace:*",
     "@kridora/shared": "workspace:*",
     "better-auth": "^1.2.7",

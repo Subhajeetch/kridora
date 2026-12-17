@@ -7,6 +7,8 @@ export interface HyperdriveBinding {
 export interface Env {
   REALTIME_HUB: DurableObjectNamespace;
   DB: D1Database;
+  ASSETS_BUCKET?: R2Bucket;
+  ASSETS_PUBLIC_URL?: string;
   DATABASE_URL?: string;
   HYPERDRIVE?: HyperdriveBinding;
   BETTER_AUTH_SECRET: string;
@@ -26,6 +28,7 @@ export interface AuthSessionUser {
   image: string | null;
   isAnonymous: boolean;
   role: string;
+  createdAt?: Date | string;
 }
 
 export interface AuthSession {

@@ -1,0 +1,1 @@
+ALTER TABLE `player_profiles` ADD `banner_color` text;

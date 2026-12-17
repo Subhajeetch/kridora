@@ -95,6 +95,7 @@ export async function resolveSessionFromRequest(
           (result.user as { isAnonymous?: boolean }).isAnonymous,
         ),
         role: (result.user as { role?: string }).role ?? "user",
+        ...(result.user.createdAt ? { createdAt: result.user.createdAt } : {}),
       };
       const session: AuthSession = {
         id: result.session.id,

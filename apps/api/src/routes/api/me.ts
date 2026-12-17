@@ -11,17 +11,26 @@ import {
   computeEffectivePresence,
   displayNameSchema,
   levelFromXp,
+  sanitizeBannerColor,
   updateMyStatusSchema,
+  updateProfileAppearanceSchema,
   type MyStatusDTO,
   type PresenceUpdateEventPayload,
+  type UpdateProfileAppearanceResponse,
 } from "@kridora/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { ApiError } from "../../lib/errors";
 import {
+  deleteImageFromR2,
+  extractAssetKeyFromUrl,
+  isAssetOwnedByUser,
+} from "../../lib/r2";
+import {
   applyPrivateNoStoreHeaders,
   createEndpointRateLimiter,
   getWaitUntilCtx,
+  sanitizePublicImageUrl,
 } from "../../lib/rate-limit";
 import {
   invalidateSessionCache,
@@ -44,6 +53,14 @@ const statusUpdateRateLimiter = createEndpointRateLimiter({
     "You are updating your status too quickly. Please wait a moment and try again.",
 });
 
+const profileAppearanceRateLimiter = createEndpointRateLimiter({
+  windowMs: 60_000,
+  userMax: 25,
+  ipMax: 60,
+  message:
+    "You are updating your profile appearance too quickly. Please wait a moment and try again.",
+});
+
 export const meRoutes = new Hono<AppContext>();
 
 meRoutes.use("/me/*", sessionMiddleware);
@@ -58,6 +75,13 @@ meRoutes.get("/me", requireAuth, async (c) => {
   const xp = isVerifiedAccount ? profile.xp : null;
   const level = isVerifiedAccount ? levelFromXp(profile.xp) : null;
 
+  const rawCreatedAt = user.createdAt ?? profile.createdAt;
+  const createdAtDate =
+    rawCreatedAt instanceof Date ? rawCreatedAt : new Date(rawCreatedAt);
+  const createdAt = Number.isNaN(createdAtDate.getTime())
+    ? null
+    : createdAtDate.toISOString();
+
   applyPrivateNoStoreHeaders(c);
 
   return c.json({
@@ -65,13 +89,16 @@ meRoutes.get("/me", requireAuth, async (c) => {
       id: user.id,
       numericId: profile.numericId,
       name: user.name,
-      image: user.image,
+      image: sanitizePublicImageUrl(user.image),
       isAnonymous: user.isAnonymous,
       email: user.isAnonymous ? null : user.email,
       emailVerified: user.emailVerified,
+      createdAt,
     },
     profile: {
       numericId: profile.numericId,
+      bannerImage: sanitizePublicImageUrl(profile.bannerImage),
+      bannerColor: sanitizeBannerColor(profile.bannerColor),
       rings: profile.ringsBalance,
       xp,
       level,
@@ -125,6 +152,118 @@ meRoutes.patch("/me/name", requireAuth, async (c) => {
   invalidateSessionCache();
 
   return c.json({ ok: true, name: parsed.data.name });
+});
+
+/**
+ * PATCH /api/me/profile
+ * Updates preset default avatar (`/avatars/male|female/pfp-X.webp` or `null`),
+ * custom hex `bannerColor` (or `null` for auto avatar highlight), and/or removes `bannerImage`.
+ * Automatically cleans up replaced R2 objects owned by the user.
+ */
+meRoutes.patch("/me/profile", requireAuth, async (c) => {
+  const user = c.get("user")!;
+  profileAppearanceRateLimiter.enforce(c, user.id);
+
+  const rawBody = await c.req.json().catch(() => null);
+  if (!rawBody || typeof rawBody !== "object") {
+    throw new ApiError(
+      "VALIDATION_ERROR",
+      "Expected a valid JSON payload for profile appearance update.",
+    );
+  }
+
+  const parsed = updateProfileAppearanceSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0];
+    throw new ApiError(
+      "VALIDATION_ERROR",
+      firstIssue?.message ?? "Invalid profile customization payload.",
+      firstIssue?.path.length
+        ? { field: firstIssue.path.join(".") }
+        : undefined,
+    );
+  }
+
+  const { avatarUrl, bannerColor, removeBannerImage } = parsed.data;
+  const db = c.get("getDb")();
+  const requestUrl = c.req.url;
+  const profile = await ensureProfile(db, user.id);
+
+  let previousAvatarUrl: string | null = null;
+  if (avatarUrl !== undefined) {
+    const [userRow] = await db
+      .select({ image: schema.user.image })
+      .from(schema.user)
+      .where(eq(schema.user.id, user.id))
+      .limit(1);
+    previousAvatarUrl = userRow?.image ?? user.image ?? null;
+  }
+
+  const previousBannerUrl =
+    removeBannerImage === true ? (profile.bannerImage ?? null) : null;
+
+  const now = new Date();
+  let nextImage = sanitizePublicImageUrl(user.image);
+
+  if (avatarUrl !== undefined) {
+    await db
+      .update(schema.user)
+      .set({ image: avatarUrl, updatedAt: now })
+      .where(eq(schema.user.id, user.id));
+    invalidateSessionCache();
+    nextImage = avatarUrl;
+  }
+
+  let nextBannerImage = sanitizePublicImageUrl(profile.bannerImage);
+  let nextBannerColor = sanitizeBannerColor(profile.bannerColor);
+
+  if (bannerColor !== undefined || removeBannerImage === true) {
+    const profilePatch: {
+      bannerColor?: string | null;
+      bannerImage?: string | null;
+      updatedAt: Date;
+    } = { updatedAt: now };
+
+    if (bannerColor !== undefined) {
+      profilePatch.bannerColor = bannerColor;
+      nextBannerColor = bannerColor;
+    }
+    if (removeBannerImage === true) {
+      profilePatch.bannerImage = null;
+      nextBannerImage = null;
+    }
+
+    await db
+      .update(schema.playerProfiles)
+      .set(profilePatch)
+      .where(eq(schema.playerProfiles.userId, user.id));
+  }
+
+  // Clean up replaced R2 assets after DB writes succeed
+  const urlsToClean = [
+    ...(previousAvatarUrl && previousAvatarUrl !== nextImage
+      ? [previousAvatarUrl]
+      : []),
+    ...(previousBannerUrl ? [previousBannerUrl] : []),
+  ];
+
+  for (const oldUrl of urlsToClean) {
+    const key = extractAssetKeyFromUrl(oldUrl, c.env, requestUrl);
+    if (key && isAssetOwnedByUser(key, user.id)) {
+      await deleteImageFromR2(c.env, key, requestUrl).catch(() => undefined);
+    }
+  }
+
+  applyPrivateNoStoreHeaders(c);
+
+  const response: UpdateProfileAppearanceResponse = {
+    ok: true,
+    image: nextImage,
+    bannerImage: nextBannerImage,
+    bannerColor: nextBannerColor,
+  };
+
+  return c.json(response);
 });
 
 /** GET /api/me/status — Returns current presence mode and active 24h custom status note. */

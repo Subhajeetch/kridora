@@ -3,11 +3,9 @@ import {
   AlertCircle,
   ArrowUpRight,
   ChevronRight,
-  ExternalLink,
   Gamepad2,
   Loader2,
   LogOut,
-  ShieldCheck,
 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -78,13 +76,24 @@ export function ProfileSidebar({
               </div>
             )}
 
-            {identity.isVerified && (
+            {identity.presence === "online" ? (
               <span
-                title="Verified Player"
-                className="absolute -right-0.5 -bottom-0.5 grid size-4.5 place-items-center rounded-full bg-[#dcf5e4] text-[#1b6b3a] ring-2 ring-white"
-              >
-                <ShieldCheck className="size-2.5" />
-              </span>
+                title="Online"
+                aria-label="Online"
+                className="absolute -right-0.5 -bottom-0.5 size-3.5 rounded-full bg-emerald-500 ring-2 ring-white"
+              />
+            ) : identity.presence === "idle" ? (
+              <span
+                title="Idle"
+                aria-label="Idle"
+                className="absolute -right-0.5 -bottom-0.5 size-3.5 rounded-full bg-amber-400 ring-2 ring-white"
+              />
+            ) : (
+              <span
+                title="Offline"
+                aria-label="Offline"
+                className="absolute -right-0.5 -bottom-0.5 size-3.5 rounded-full bg-[#b9aba0] ring-2 ring-white"
+              />
             )}
           </div>
 
@@ -96,53 +105,35 @@ export function ProfileSidebar({
           </div>
         </div>
 
-        {/* Featured Callouts below header (Active Room & Public Profile card) */}
-        {(activeRoom || identity.numericId) && (
-          <div className="mt-3.5 space-y-2">
-            {activeRoom && (
-              <Link
-                to={`/${activeRoom.gameSlug}/room`}
-                onClick={() => onNavigateOut?.()}
-                className="cozy-apricot-strip group flex items-center justify-between gap-2.5 rounded-2xl px-3.5 py-2.5 transition-all hover:brightness-[0.99] active:scale-[0.99]"
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="relative grid size-7.5 shrink-0 place-items-center rounded-xl bg-white/85 text-primary shadow-2xs">
-                    <Gamepad2 className="size-4" />
-                    <span className="absolute -top-0.5 -right-0.5 flex size-2">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                      <span className="relative inline-flex size-2 rounded-full bg-emerald-500 ring-1 ring-white" />
-                    </span>
+        {/* Active Room Callout below header */}
+        {activeRoom && (
+          <div className="mt-3.5">
+            <Link
+              to={`/${activeRoom.gameSlug}/room`}
+              onClick={() => onNavigateOut?.()}
+              className="cozy-apricot-strip group flex items-center justify-between gap-2.5 rounded-2xl px-3.5 py-2.5 transition-all hover:brightness-[0.99] active:scale-[0.99]"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="relative grid size-7.5 shrink-0 place-items-center rounded-xl bg-white/85 text-primary shadow-2xs">
+                  <Gamepad2 className="size-4" />
+                  <span className="absolute -top-0.5 -right-0.5 flex size-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex size-2 rounded-full bg-emerald-500 ring-1 ring-white" />
                   </span>
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#8c4c22]">
-                      Active room
-                    </p>
-                    <p className="truncate font-display text-xs font-bold text-[#2c190d]">
-                      {GAME_DEFINITIONS[activeRoom.gameSlug]?.name ??
-                        activeRoom.gameSlug}{" "}
-                      · {activeRoom.code}
-                    </p>
-                  </div>
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#8c4c22]">
+                    Active room
+                  </p>
+                  <p className="truncate font-display text-xs font-bold text-[#2c190d]">
+                    {GAME_DEFINITIONS[activeRoom.gameSlug]?.name ??
+                      activeRoom.gameSlug}{" "}
+                    · {activeRoom.code}
+                  </p>
                 </div>
-                <ArrowUpRight className="size-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-              </Link>
-            )}
-
-            {identity.numericId && (
-              <Link
-                to={`/user/${encodeURIComponent(identity.numericId)}`}
-                onClick={() => onNavigateOut?.()}
-                className="group flex items-center justify-between gap-2 rounded-2xl border border-[#ec561a]/25 bg-[#fff8f1] px-3.5 py-2.5 text-xs font-semibold text-[#b83e0e] transition-colors hover:border-[#ec561a]/45 hover:bg-[#fde5cf]/45"
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <ExternalLink className="size-3.5 shrink-0 text-primary" />
-                  <span className="truncate">Public Profile</span>
-                </span>
-                <span className="shrink-0 font-mono text-[11px] text-[#8c4c22]">
-                  #{identity.numericId}
-                </span>
-              </Link>
-            )}
+              </div>
+              <ArrowUpRight className="size-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+            </Link>
           </div>
         )}
       </div>

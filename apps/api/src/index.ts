@@ -19,6 +19,8 @@ app.use(
     xFrameOptions: "DENY",
     xContentTypeOptions: "nosniff",
     referrerPolicy: "strict-origin-when-cross-origin",
+    // Allow route handlers (such as GET /assets/*) to set Cross-Origin-Resource-Policy: cross-origin
+    overwrite: false,
   }),
 );
 
