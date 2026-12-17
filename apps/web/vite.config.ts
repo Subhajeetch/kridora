@@ -7,7 +7,10 @@ const API_TARGET = "http://localhost:2020";
 
 const proxy = {
   "/api": { target: API_TARGET, xfwd: true },
-  "/assets": { target: API_TARGET, xfwd: true },
+  // Only proxy R2 upload prefixes to the API; "/assets" must stay free for Vite bundles and public/assets/*
+  "/assets/avatars": { target: API_TARGET, xfwd: true },
+  "/assets/banners": { target: API_TARGET, xfwd: true },
+  "/assets/uploads": { target: API_TARGET, xfwd: true },
   "/ws": { target: API_TARGET, ws: true, xfwd: true },
 };
 

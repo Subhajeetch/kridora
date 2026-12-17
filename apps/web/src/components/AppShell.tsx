@@ -595,7 +595,19 @@ export function AppShell() {
                   : "mx-auto max-w-[2360px] px-4 pb-28 sm:px-6 md:pt-7 md:pb-12 lg:px-8",
             )}
           >
-            <Outlet />
+            <Suspense
+              fallback={
+                <div
+                  aria-busy="true"
+                  aria-label="Loading page"
+                  className="flex min-h-[40vh] flex-1 items-center justify-center"
+                >
+                  <div className="size-7 animate-spin rounded-full border-2 border-[#ec561a]/25 border-t-primary" />
+                </div>
+              }
+            >
+              <Outlet />
+            </Suspense>
           </div>
         </main>
       </div>
