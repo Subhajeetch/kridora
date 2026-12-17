@@ -7,12 +7,22 @@
   "observability": {
     "enabled": true
   },
+  "vars": {
+    "ASSETS_PUBLIC_URL": "https://assets.kridora.org"
+  },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "kridora",
       "database_id": "e2805504-460e-4bce-b8b8-3dc7d0594872",
       "migrations_dir": "../../packages/db/drizzle"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "ASSETS_BUCKET",
+      "bucket_name": "kridora",
+      "preview_bucket_name": "kridora-preview"
     }
   ],
   "durable_objects": {

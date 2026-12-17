@@ -25,6 +25,7 @@
     "phaser": "4.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-easy-crop": "^6.2.5",
     "react-router": "^8.5.2",
     "tailwind-merge": "^3.7.1",
     "three": "^0.187.0",

@@ -1,4 +1,9 @@
-import { displayNameSchema } from "@kridora/shared";
+import {
+  displayNameSchema,
+  updateProfileAppearanceSchema,
+  type UpdateProfileAppearanceInput,
+  type UpdateProfileAppearanceResponse,
+} from "@kridora/shared";
 import { API_URL } from "@/lib/api-url";
 
 export interface XpProgress {
@@ -95,6 +100,62 @@ export async function updatePlayerDisplayName(
     }
 
     return { ok: true, name: validation.data };
+  } catch {
+    return {
+      ok: false,
+      error: "Network connection error. Please try again.",
+    };
+  }
+}
+
+/** Updates preset avatar, custom banner hex color, or clears banner image via `PATCH /api/me/profile`. */
+export async function updateProfileAppearance(
+  input: UpdateProfileAppearanceInput,
+): Promise<
+  | { ok: true; data: UpdateProfileAppearanceResponse }
+  | { ok: false; error: string }
+> {
+  const parsed = updateProfileAppearanceSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error:
+        parsed.error.issues[0]?.message ?? "Invalid profile customization.",
+    };
+  }
+
+  try {
+    const res = await fetch(`${API_URL}/api/me/profile`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(parsed.data),
+    });
+
+    const data = (await res.json().catch(() => null)) as
+      UpdateProfileAppearanceResponse | { error?: { message?: string } } | null;
+
+    if (!res.ok) {
+      const errorMsg =
+        (data && "error" in data && data.error?.message) ||
+        (res.status === 401
+          ? "Please sign in first."
+          : res.status === 403
+            ? "You do not have permission to modify this profile."
+            : res.status === 429
+              ? "Too many profile updates. Please wait a moment."
+              : "Failed to update profile appearance.");
+      return { ok: false, error: errorMsg };
+    }
+
+    if (!data || !("ok" in data) || !data.ok) {
+      return {
+        ok: false,
+        error: "Unexpected server response while updating profile.",
+      };
+    }
+
+    return { ok: true, data };
   } catch {
     return {
       ok: false,

@@ -2,27 +2,45 @@ import { DISPLAY_NAME_MAX_LENGTH } from "@kridora/shared";
 import {
   AlertCircle,
   ArrowUpRight,
+  Calendar,
+  Camera,
   Check,
+  Coins,
   Copy,
+  Crown,
+  Gamepad2,
+  Hash,
+  Link2,
   Loader2,
   Mail,
+  Palette,
   Pencil,
-  ShieldCheck,
+  Trophy,
   User as UserIcon,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { GoogleIcon } from "@/components/AuthPanel";
-import { PresencePill } from "@/components/social/PresenceAvatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  buildBannerGradient,
+  useImageHighlightColor,
+} from "@/hooks/useImageHighlightColor";
+import { invalidateProfileCache } from "@/hooks/useProfile";
+import { useProfileMedia } from "@/hooks/useProfileMedia";
+import { invalidatePublicProfileCache } from "@/hooks/usePublicProfile";
 import { authClient } from "@/lib/auth-client";
 import {
-  computeXpProgress,
   getPlayerInitial,
   updatePlayerDisplayName,
+  updateProfileAppearance,
 } from "@/lib/profile-utils";
+import { formatMemberFullDate } from "@/lib/user-profile";
+import { cn } from "@/lib/utils";
+import { AvatarPickerDialog } from "../AvatarPickerDialog";
+import { BannerPickerDialog } from "../BannerPickerDialog";
 import { formatSessionTimestamp } from "../profile-helpers";
 import type { ProfileSectionContext } from "../profile-types";
 
@@ -42,16 +60,35 @@ export function ProfileOverviewSection({
   onNavigateOut,
 }: ProfileSectionContext) {
   const [failedAvatarSrc, setFailedAvatarSrc] = useState<string | null>(null);
+  const [failedBannerSrc, setFailedBannerSrc] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [isEditing, setIsEditing] = useState(false);
+  const [isEditingName, setIsEditingName] = useState(false);
   const [nameInput, setNameInput] = useState("");
   const [savingName, setSavingName] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
 
   const [accounts, setAccounts] = useState<LinkedAccountItem[] | null>(null);
   const [accountsError, setAccountsError] = useState<string | null>(null);
+
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [bannerPickerOpen, setBannerPickerOpen] = useState(false);
+  const [appearanceBusy, setAppearanceBusy] = useState(false);
+  const [appearanceError, setAppearanceError] = useState<string | null>(null);
+
+  const {
+    uploadAvatar,
+    removeAvatar,
+    uploadBanner,
+    removeBanner,
+    avatarBusy,
+    bannerBusy,
+    error: mediaError,
+    reset: resetMediaError,
+  } = useProfileMedia();
+
+  const { highlightColor } = useImageHighlightColor(identity.image);
 
   useEffect(() => {
     return () => {
@@ -87,21 +124,123 @@ export function ProfileOverviewSection({
   const hasAvatar = Boolean(
     identity.image && failedAvatarSrc !== identity.image,
   );
-  const xpProgress =
-    identity.isVerified &&
-    typeof me?.profile.level === "number" &&
-    typeof me?.profile.xp === "number"
-      ? computeXpProgress(me.profile.level, me.profile.xp)
-      : null;
+  const hasBannerImage = Boolean(
+    identity.bannerImage && failedBannerSrc !== identity.bannerImage,
+  );
+  const effectiveBannerColor = identity.bannerColor ?? highlightColor;
 
-  function handleStartEdit() {
-    setNameInput(identity.name);
-    setNameError(null);
-    setIsEditing(true);
+  const combinedAppearanceError = appearanceError ?? mediaError;
+  const anyAvatarBusy = avatarBusy || appearanceBusy;
+  const anyBannerBusy = bannerBusy || appearanceBusy;
+
+  const joinedDateText = identity.createdAt
+    ? formatMemberFullDate(identity.createdAt)
+    : null;
+  const ringsCount = me?.profile.rings ?? 0;
+  const gamesPlayed = me?.profile.gamesPlayed ?? 0;
+  const gamesWon = Math.min(me?.profile.gamesWon ?? 0, gamesPlayed);
+  const winRate =
+    gamesPlayed > 0
+      ? Math.min(100, Math.round((gamesWon / gamesPlayed) * 100))
+      : 0;
+
+  async function syncCachesAfterAppearanceChange(includeSession: boolean) {
+    invalidateProfileCache();
+    invalidatePublicProfileCache();
+    await Promise.all([
+      includeSession
+        ? refetchSession?.().catch(() => undefined)
+        : Promise.resolve(),
+      refreshProfile().catch(() => undefined),
+    ]);
   }
 
-  function handleCancelEdit() {
-    setIsEditing(false);
+  async function handleSelectPresetAvatar(avatarUrl: string): Promise<boolean> {
+    setAppearanceBusy(true);
+    setAppearanceError(null);
+    resetMediaError();
+    try {
+      const res = await updateProfileAppearance({ avatarUrl });
+      if (!res.ok) {
+        setAppearanceError(res.error);
+        return false;
+      }
+      setFailedAvatarSrc(null);
+      await syncCachesAfterAppearanceChange(true);
+      return true;
+    } finally {
+      setAppearanceBusy(false);
+    }
+  }
+
+  async function handleUploadCustomAvatar(croppedFile: File): Promise<boolean> {
+    setAppearanceError(null);
+    const uploaded = await uploadAvatar(croppedFile);
+    if (!uploaded) return false;
+    setFailedAvatarSrc(null);
+    await refreshProfile().catch(() => undefined);
+    return true;
+  }
+
+  async function handleRemoveAvatar(): Promise<boolean> {
+    setAppearanceError(null);
+    const res = await removeAvatar();
+    if (!res) return false;
+    setFailedAvatarSrc(null);
+    await refreshProfile().catch(() => undefined);
+    return true;
+  }
+
+  async function handleSaveBannerColor(
+    color: string | null,
+    clearBannerImage: boolean,
+  ): Promise<boolean> {
+    setAppearanceBusy(true);
+    setAppearanceError(null);
+    resetMediaError();
+    try {
+      const res = await updateProfileAppearance({
+        bannerColor: color,
+        ...(clearBannerImage ? { removeBannerImage: true } : {}),
+      });
+      if (!res.ok) {
+        setAppearanceError(res.error);
+        return false;
+      }
+      setFailedBannerSrc(null);
+      await syncCachesAfterAppearanceChange(false);
+      return true;
+    } finally {
+      setAppearanceBusy(false);
+    }
+  }
+
+  async function handleUploadBannerImage(croppedFile: File): Promise<boolean> {
+    setAppearanceError(null);
+    const uploaded = await uploadBanner(croppedFile);
+    if (!uploaded) return false;
+    setFailedBannerSrc(null);
+    await refreshProfile().catch(() => undefined);
+    return true;
+  }
+
+  async function handleRemoveBanner(): Promise<boolean> {
+    setAppearanceError(null);
+    const res = await removeBanner();
+    if (!res) return false;
+    setFailedBannerSrc(null);
+    await refreshProfile().catch(() => undefined);
+    return true;
+  }
+
+  function handleStartNameEdit() {
+    setNameInput(identity.name);
+    setNameError(null);
+    setIsEditingName(true);
+  }
+
+  function handleCancelNameEdit() {
+    setIsEditingName(false);
     setNameError(null);
   }
 
@@ -109,7 +248,7 @@ export function ProfileOverviewSection({
     e.preventDefault();
     const trimmed = nameInput.trim();
     if (trimmed === identity.name) {
-      setIsEditing(false);
+      setIsEditingName(false);
       return;
     }
 
@@ -128,7 +267,7 @@ export function ProfileOverviewSection({
       refreshProfile().catch(() => {}),
     ]);
 
-    setIsEditing(false);
+    setIsEditingName(false);
     setSavingName(false);
   }
 
@@ -146,87 +285,112 @@ export function ProfileOverviewSection({
 
   return (
     <div>
-      {/* Identity Summary Row */}
-      <div className="flex flex-col gap-4 border-b border-[#7c4e2e]/10 pb-6 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-center gap-4">
-          <div className="relative shrink-0">
-            {hasAvatar ? (
-              <img
-                src={identity.image!}
-                alt={identity.name}
-                onError={() => setFailedAvatarSrc(identity.image ?? null)}
-                className="size-16 rounded-full object-cover ring-2 ring-[#fde5cf] sm:size-18"
-              />
+      {/* Discord-Style Live Profile Card */}
+      <div className="overflow-hidden rounded-[24px] border border-[#7c4e2e]/12 bg-white shadow-[0_10px_28px_-14px_rgba(124,68,32,0.14)]">
+        {/* Banner Area */}
+        <div
+          className="group relative h-28 w-full overflow-hidden sm:h-34"
+          style={
+            hasBannerImage
+              ? undefined
+              : { background: buildBannerGradient(effectiveBannerColor) }
+          }
+        >
+          {hasBannerImage ? (
+            <img
+              src={identity.bannerImage!}
+              alt={`${identity.name}'s profile banner`}
+              onError={() => setFailedBannerSrc(identity.bannerImage ?? null)}
+              className="size-full object-cover"
+            />
+          ) : (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.22),transparent_60%)]"
+            />
+          )}
+
+          {/* Banner Edit Button */}
+          <button
+            type="button"
+            disabled={anyBannerBusy}
+            onClick={() => {
+              setAppearanceError(null);
+              resetMediaError();
+              setBannerPickerOpen(true);
+            }}
+            aria-label="Edit banner"
+            className="absolute top-3 right-3 z-10 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-black/50 px-3 text-[11px] font-semibold text-white backdrop-blur-md transition-colors hover:bg-black/70 disabled:pointer-events-none disabled:opacity-60"
+          >
+            {anyBannerBusy ? (
+              <Loader2 className="size-3.5 animate-spin" />
             ) : (
-              <div className="grid size-16 place-items-center rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-2xl font-bold text-white ring-2 ring-[#fde5cf] sm:size-18">
-                {getPlayerInitial(identity.name)}
-              </div>
+              <Palette className="size-3.5" />
             )}
-
-            {identity.isVerified && (
-              <span
-                title="Verified Player"
-                className="absolute -right-0.5 -bottom-0.5 grid size-5.5 place-items-center rounded-full bg-[#dcf5e4] text-[#1b6b3a] ring-2 ring-white"
-              >
-                <ShieldCheck className="size-3" />
-              </span>
-            )}
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate font-display text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-              {identity.name}
-            </h2>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <PresencePill presence={identity.presence} />
-              {identity.isGuest ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fde5cf] px-2.5 py-0.5 text-[11px] font-semibold text-[#9a3f12]">
-                  <span className="size-1.5 rounded-full bg-[#ec561a]" />
-                  Guest session
-                </span>
-              ) : identity.isVerified ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#dcf5e4] px-2.5 py-0.5 text-[11px] font-semibold text-[#1b6b3a]">
-                  <span className="size-1.5 rounded-full bg-[#22c55e]" />
-                  Verified account
-                </span>
-              ) : (
-                <span className="inline-flex items-center rounded-full bg-[#f4eae1] px-2.5 py-0.5 text-[11px] font-semibold text-[#6b5d54]">
-                  Unverified player
-                </span>
-              )}
-              {xpProgress && (
-                <span className="rounded-full bg-[#fde5cf] px-2.5 py-0.5 font-display text-[11px] font-semibold tabular-nums text-[#b83e0e]">
-                  Lv {xpProgress.level}
-                </span>
-              )}
-            </div>
-          </div>
+            <span>Edit banner</span>
+          </button>
         </div>
 
-        {identity.numericId && (
-          <Link
-            to={`/user/${encodeURIComponent(identity.numericId)}`}
-            onClick={() => onNavigateOut?.()}
-            className="inline-flex h-8.5 shrink-0 items-center justify-center gap-1.5 self-start rounded-full border border-[#7c4e2e]/14 px-3.5 text-xs font-semibold text-[#4e4038] transition-colors hover:border-primary/35 hover:bg-[#fde5cf]/40 hover:text-foreground sm:self-center"
-          >
-            <span>Public profile</span>
-            <ArrowUpRight className="size-3.5 text-primary" />
-          </Link>
-        )}
-      </div>
+        {/* Overlapping Avatar + Identity Bar */}
+        <div className="px-4 pb-5 sm:px-6">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="relative z-10 -mt-10 shrink-0 sm:-mt-12">
+              <button
+                type="button"
+                disabled={anyAvatarBusy}
+                onClick={() => {
+                  setAppearanceError(null);
+                  resetMediaError();
+                  setAvatarPickerOpen(true);
+                }}
+                aria-label="Change avatar"
+                className="group relative block cursor-pointer rounded-full outline-none focus-visible:ring-3 focus-visible:ring-primary/45 disabled:pointer-events-none"
+              >
+                {hasAvatar ? (
+                  <img
+                    src={identity.image!}
+                    alt={identity.name}
+                    onError={() => setFailedAvatarSrc(identity.image ?? null)}
+                    className="size-20 rounded-full bg-white object-cover ring-4 ring-white shadow-sm sm:size-22"
+                  />
+                ) : (
+                  <div className="grid size-20 place-items-center rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-2xl font-bold text-white ring-4 ring-white shadow-sm sm:size-22 sm:text-3xl">
+                    {getPlayerInitial(identity.name)}
+                  </div>
+                )}
 
-      {/* Account Fields with Clean Separation Lines */}
-      <dl className="divide-y divide-[#7c4e2e]/10">
-        {/* Display Name */}
-        <div className="py-5">
-          <dt className="text-xs font-medium text-muted-foreground">
-            Display name
-          </dt>
-          <dd className="mt-1">
-            {isEditing ? (
+                <span className="absolute inset-0 grid place-items-center rounded-full bg-black/45 text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+                  {anyAvatarBusy ? (
+                    <Loader2 className="size-5 animate-spin" />
+                  ) : (
+                    <Camera className="size-5" />
+                  )}
+                </span>
+
+                <span className="absolute -right-0.5 -bottom-0.5 grid size-7 place-items-center rounded-full bg-white text-[#4e4038] ring-2 ring-[#7c4e2e]/12 shadow-xs transition-colors group-hover:bg-[#fde5cf] group-hover:text-primary">
+                  <Pencil className="size-3.5" />
+                </span>
+              </button>
+            </div>
+
+            {identity.numericId && (
+              <Link
+                to={`/user/${encodeURIComponent(identity.numericId)}`}
+                onClick={() => onNavigateOut?.()}
+                className="mt-3 inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#7c4e2e]/14 px-3 text-xs font-semibold text-[#4e4038] transition-colors hover:border-primary/35 hover:bg-[#fde5cf]/40 hover:text-foreground"
+              >
+                <span>Public view</span>
+                <ArrowUpRight className="size-3.5 text-primary" />
+              </Link>
+            )}
+          </div>
+
+          {/* Display Name + Inline Edit + Clickable Player User ID */}
+          <div className="mt-3 min-w-0">
+            {isEditingName ? (
               <form
                 onSubmit={(e) => void handleSaveName(e)}
-                className="space-y-1.5 pt-1"
+                className="space-y-1.5"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <Input
@@ -237,7 +401,7 @@ export function ProfileOverviewSection({
                       if (nameError) setNameError(null);
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === "Escape") handleCancelEdit();
+                      if (e.key === "Escape") handleCancelNameEdit();
                     }}
                     maxLength={DISPLAY_NAME_MAX_LENGTH}
                     disabled={savingName}
@@ -263,7 +427,7 @@ export function ProfileOverviewSection({
                     variant="secondary"
                     size="icon-sm"
                     disabled={savingName}
-                    onClick={handleCancelEdit}
+                    onClick={handleCancelNameEdit}
                     title="Cancel"
                     aria-label="Cancel"
                     className="size-9.5 shrink-0"
@@ -278,71 +442,144 @@ export function ProfileOverviewSection({
                 )}
               </form>
             ) : (
-              <div className="flex items-center justify-between gap-3">
-                <span className="truncate font-display text-base font-semibold text-foreground">
+              <div className="flex min-w-0 items-center gap-2">
+                <h2 className="truncate font-display text-xl font-bold tracking-tight text-foreground sm:text-2xl">
                   {identity.name}
-                </span>
+                </h2>
                 <button
                   type="button"
-                  onClick={handleStartEdit}
-                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#7c4e2e]/14 px-3 text-xs font-medium text-[#5e5149] transition-colors hover:border-primary/35 hover:bg-[#fde5cf]/35 hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  onClick={handleStartNameEdit}
+                  title="Edit display name"
+                  aria-label="Edit display name"
+                  className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-full border border-[#7c4e2e]/14 bg-[#fcf7f2] text-[#5e5149] transition-colors hover:border-primary/40 hover:bg-[#fde5cf]/55 hover:text-primary outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
-                  <Pencil className="size-3" />
-                  <span>Edit</span>
+                  <Pencil className="size-3.5" />
                 </button>
               </div>
             )}
-          </dd>
+
+            {/* Clickable Player User ID (plain inline text, no border/badge; copies ID and shows tick for 2s) */}
+            {identity.numericId && (
+              <div className="mt-1">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyId()}
+                  title="Click to copy Player User ID"
+                  className={cn(
+                    "group inline-flex cursor-pointer items-center gap-1 rounded font-mono text-xs font-semibold transition-colors active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                    copied
+                      ? "text-[#1b6b3a]"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <Hash
+                    className={cn(
+                      "size-3.5 transition-colors",
+                      copied ? "text-[#1b6b3a]" : "text-primary",
+                    )}
+                  />
+                  <span className="tracking-[0.12em]">
+                    {identity.numericId}
+                  </span>
+                  {copied ? (
+                    <Check className="ml-0.5 size-3.5 text-[#1b6b3a]" />
+                  ) : (
+                    <Copy className="ml-0.5 size-3.5 text-[#8a7a70] transition-colors group-hover:text-primary" />
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {combinedAppearanceError && (
+        <div
+          role="alert"
+          className="mt-4 flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700"
+        >
+          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+          <span>{combinedAppearanceError}</span>
+        </div>
+      )}
+
+      {/* Account Snapshot Strip */}
+      <div className="mt-5 grid grid-cols-3 gap-2.5 sm:gap-3">
+        <div className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-muted-foreground">
+              Rings
+            </span>
+            <Coins className="size-3.5 text-amber-600" />
+          </div>
+          <p className="mt-1 font-display text-lg font-bold tabular-nums text-foreground">
+            {ringsCount.toLocaleString()}
+          </p>
         </div>
 
-        {/* Player User ID */}
-        <div className="py-5">
-          <dt className="text-xs font-medium text-muted-foreground">
-            Player User ID
-          </dt>
-          <dd className="mt-1 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="font-mono text-lg font-bold tracking-[0.16em] text-[#2c190d] select-all">
-                {identity.numericId ?? "------"}
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Share this ID so friends can add or invite you directly.
-              </p>
-            </div>
-            {identity.numericId && (
-              <button
-                type="button"
-                onClick={() => void handleCopyId()}
-                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#7c4e2e]/14 px-3 text-xs font-medium text-[#5e5149] transition-colors hover:border-primary/35 hover:bg-[#fde5cf]/35 hover:text-foreground"
-              >
-                {copied ? (
-                  <>
-                    <Check className="size-3.5 text-[#1b6b3a]" />
-                    <span className="text-[#1b6b3a]">Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="size-3.5 text-primary" />
-                    <span>Copy ID</span>
-                  </>
-                )}
-              </button>
-            )}
-          </dd>
+        <div className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-muted-foreground">
+              Played
+            </span>
+            <Gamepad2 className="size-3.5 text-primary" />
+          </div>
+          <p className="mt-1 font-display text-lg font-bold tabular-nums text-foreground">
+            {gamesPlayed.toLocaleString()}
+          </p>
         </div>
+
+        <div className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-muted-foreground">
+              {gamesPlayed > 0 ? "Win Rate" : "Victories"}
+            </span>
+            {gamesPlayed > 0 ? (
+              <Crown className="size-3.5 text-[#1b6b3a]" />
+            ) : (
+              <Trophy className="size-3.5 text-[#1b6b3a]" />
+            )}
+          </div>
+          <p className="mt-1 font-display text-lg font-bold tabular-nums text-foreground">
+            {gamesPlayed > 0 ? `${winRate}%` : gamesWon.toLocaleString()}
+          </p>
+        </div>
+      </div>
+
+      {/* Account Details */}
+      <dl className="mt-2 divide-y divide-[#7c4e2e]/10">
+        {/* Joined Kridora */}
+        {joinedDateText && (
+          <div className="py-4.5">
+            <dt className="text-xs font-medium text-muted-foreground">
+              Joined Kridora
+            </dt>
+            <dd className="mt-1 flex items-center gap-2 text-sm font-semibold text-foreground">
+              <Calendar className="size-4 text-primary" />
+              <span>{joinedDateText}</span>
+            </dd>
+          </div>
+        )}
 
         {/* Email / Account Tier */}
-        <div className="py-5">
+        <div className="py-4.5">
           <dt className="text-xs font-medium text-muted-foreground">
             {identity.isGuest ? "Session type" : "Email address"}
           </dt>
           <dd className="mt-1 flex flex-wrap items-center justify-between gap-3">
-            <span className="text-sm font-semibold text-foreground">
-              {identity.email
-                ? identity.email
-                : identity.isGuest
-                  ? "Temporary guest account"
-                  : "Not provided"}
+            <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground">
+              {identity.isGuest ? (
+                <UserIcon className="size-4 shrink-0 text-primary" />
+              ) : (
+                <Mail className="size-4 shrink-0 text-primary" />
+              )}
+              <span className="truncate">
+                {identity.email
+                  ? identity.email
+                  : identity.isGuest
+                    ? "Temporary guest account"
+                    : "Not provided"}
+              </span>
             </span>
             {identity.isGuest ? (
               <Button
@@ -363,7 +600,7 @@ export function ProfileOverviewSection({
         </div>
       </dl>
 
-      {/* Guest Account Persistence Callout (Flat left-accent divider section) */}
+      {/* Guest Account Persistence Callout */}
       {identity.isGuest && (
         <div className="border-t border-[#7c4e2e]/10 py-6">
           <div className="border-l-2 border-primary pl-4">
@@ -410,9 +647,12 @@ export function ProfileOverviewSection({
 
         <div className="mt-3">
           {identity.isGuest ? (
-            <p className="py-3 text-xs leading-relaxed text-muted-foreground">
-              No permanent login methods linked yet. Upgrade your guest session
-              with Google or email to sign in from any device.
+            <p className="flex items-start gap-2.5 py-3 text-xs leading-relaxed text-muted-foreground">
+              <Link2 className="mt-0.5 size-4 shrink-0 text-primary" />
+              <span>
+                No permanent login methods linked yet. Upgrade your guest
+                session with Google or email to sign in from any device.
+              </span>
             </p>
           ) : accountsError ? (
             <div
@@ -473,6 +713,34 @@ export function ProfileOverviewSection({
           )}
         </div>
       </div>
+
+      {/* Avatar Picker (Male / Female smooth tabs + Custom 1:1 crop) */}
+      <AvatarPickerDialog
+        open={avatarPickerOpen}
+        onOpenChange={setAvatarPickerOpen}
+        currentAvatarUrl={identity.image}
+        playerName={identity.name}
+        busy={anyAvatarBusy}
+        error={combinedAppearanceError}
+        onSelectPreset={handleSelectPresetAvatar}
+        onUploadCustom={handleUploadCustomAvatar}
+        onRemoveAvatar={handleRemoveAvatar}
+      />
+
+      {/* Banner Picker (Color + Custom 3:1 image upload & crop) */}
+      <BannerPickerDialog
+        open={bannerPickerOpen}
+        onOpenChange={setBannerPickerOpen}
+        currentAvatarUrl={identity.image}
+        currentBannerImage={identity.bannerImage}
+        currentBannerColor={identity.bannerColor}
+        playerName={identity.name}
+        busy={anyBannerBusy}
+        error={combinedAppearanceError}
+        onSaveColor={handleSaveBannerColor}
+        onUploadBanner={handleUploadBannerImage}
+        onRemoveBanner={handleRemoveBanner}
+      />
     </div>
   );
 }

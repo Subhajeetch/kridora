@@ -244,15 +244,25 @@ export function ProfileWorkspace({
     getActiveCustomStatus(social.myStatus?.customStatus),
   );
 
+  const rawSessionCreatedAt =
+    "createdAt" in session.user && session.user.createdAt
+      ? session.user.createdAt instanceof Date
+        ? session.user.createdAt.toISOString()
+        : String(session.user.createdAt)
+      : null;
+
   const identity: ProfileUserIdentity = {
     id: session.user.id,
     name: currentName,
     image: me?.user.image ?? session.user.image ?? null,
+    bannerImage: me?.profile.bannerImage ?? null,
+    bannerColor: me?.profile.bannerColor ?? null,
     email,
     numericId,
     isGuest,
     isVerified,
     presence: serverPresence,
+    createdAt: me?.user.createdAt ?? rawSessionCreatedAt,
   };
 
   const badgeContext: ProfileNavBadgeContext = {

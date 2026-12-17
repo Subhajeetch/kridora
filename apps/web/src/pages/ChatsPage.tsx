@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { AuthDialog } from "@/components/AuthDialog";
 import { ChatDetailsModal } from "@/components/chats/ChatDetailsModal";
+import { ChatProfilePanel } from "@/components/chats/ChatPeerProfile";
 import { ChatThread } from "@/components/chats/ChatThread";
 import { StatusStrip } from "@/components/chats/StatusStrip";
 import { PresenceAvatar } from "@/components/social/PresenceAvatar";
@@ -52,6 +53,7 @@ export default function ChatsPage() {
   const { chatId: routeChatId } = useParams<{ chatId?: string }>();
   const navigate = useNavigate();
   const isDesktop = useMediaQuery("(min-width: 768px)");
+  const isWideDesktop = useMediaQuery("(min-width: 1024px)");
 
   const { data: rawSession, isPending: isSessionPending } =
     authClient.useSession();
@@ -68,6 +70,7 @@ export default function ChatsPage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [desktopProfileOpen, setDesktopProfileOpen] = useState(true);
   const [openingFriendId, setOpeningFriendId] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
@@ -601,16 +604,16 @@ export default function ChatsPage() {
     );
   }
 
-  // DESKTOP / TABLET CONSTRAINED TWO-PANE WORKSPACE (>= 768px)
+  // DESKTOP / TABLET CONSTRAINED MULTI-PANE WORKSPACE (>= 768px)
   return (
     <div className="flex h-full min-h-0 w-full overflow-hidden bg-white/40">
       <h1 className="sr-only">Chats</h1>
       {/* Left Sidebar Pane */}
-      <aside className="flex h-full min-h-0 w-[290px] shrink-0 flex-col border-r border-[#7c4e2e]/10 bg-white/65 lg:w-[330px] xl:w-[360px]">
+      <aside className="flex h-full min-h-0 w-[280px] shrink-0 flex-col border-r border-[#7c4e2e]/10 bg-white/65 lg:w-[296px] xl:w-[336px]">
         <div className="min-h-0 flex-1">{sidebarListPanel}</div>
       </aside>
 
-      {/* Right Main Conversation Pane */}
+      {/* Center Conversation Pane */}
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-white/25">
         {activeConversation ? (
           <ChatThread
@@ -618,7 +621,19 @@ export default function ChatsPage() {
             thread={chats.activeThread}
             myNumericId={chats.myNumericId}
             typingState={chats.typingState}
-            onOpenDetails={() => setDetailsOpen(true)}
+            isProfilePanelOpen={isWideDesktop ? desktopProfileOpen : undefined}
+            onOpenDetails={() => {
+              if (isWideDesktop) {
+                setDesktopProfileOpen(true);
+              } else {
+                setDetailsOpen(true);
+              }
+            }}
+            onToggleProfilePanel={
+              isWideDesktop
+                ? () => setDesktopProfileOpen((prev) => !prev)
+                : undefined
+            }
             onLoadMore={chats.loadMore}
             onSendMessage={chats.sendMessage}
             onRemoveFailedMessage={chats.removeFailedMessage}
@@ -652,12 +667,24 @@ export default function ChatsPage() {
         )}
       </div>
 
-      <ChatDetailsModal
-        conversation={activeConversation}
-        open={detailsOpen}
-        onOpenChange={setDetailsOpen}
-        onRelationshipChanged={chats.refreshConversations}
-      />
+      {/* Right Discord-Style Profile Snapshot Sidebar (>= 1024px when open) */}
+      {isWideDesktop && activeConversation && desktopProfileOpen && (
+        <ChatProfilePanel
+          key={activeConversation.id}
+          conversation={activeConversation}
+          onRelationshipChanged={chats.refreshConversations}
+        />
+      )}
+
+      {/* Tablet (< 1024px) Drawer Fallback */}
+      {!isWideDesktop && (
+        <ChatDetailsModal
+          conversation={activeConversation}
+          open={detailsOpen}
+          onOpenChange={setDetailsOpen}
+          onRelationshipChanged={chats.refreshConversations}
+        />
+      )}
     </div>
   );
 }

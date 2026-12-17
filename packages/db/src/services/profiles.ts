@@ -132,6 +132,8 @@ export interface PublicUserProfileRow {
   numericId: string;
   name: string;
   image: string | null;
+  bannerImage: string | null;
+  bannerColor: string | null;
   isAnonymous: boolean;
   emailVerified: boolean;
   createdAt: Date;
@@ -182,6 +184,8 @@ export async function getPublicUserProfileByNumericId(
       numericId: playerProfiles.numericId,
       name: user.name,
       image: user.image,
+      bannerImage: playerProfiles.bannerImage,
+      bannerColor: playerProfiles.bannerColor,
       isAnonymous: user.isAnonymous,
       emailVerified: user.emailVerified,
       createdAt: user.createdAt,
@@ -201,6 +205,8 @@ export async function getPublicUserProfileByNumericId(
     numericId: row.numericId,
     name: row.name,
     image: row.image ?? null,
+    bannerImage: row.bannerImage ?? null,
+    bannerColor: row.bannerColor ?? null,
     isAnonymous: Boolean(row.isAnonymous),
     emailVerified: Boolean(row.emailVerified),
     createdAt:
@@ -292,6 +298,8 @@ export async function mergeGuestProfileIntoUser(
         .update(playerProfiles)
         .set({
           numericId: guestNumericId ?? newProfile.numericId,
+          bannerImage: newProfile.bannerImage ?? guestProfile.bannerImage,
+          bannerColor: newProfile.bannerColor ?? guestProfile.bannerColor,
           ringsBalance: sql`${playerProfiles.ringsBalance} + ${guestProfile.ringsBalance}`,
           lifetimeRingsEarned: sql`${playerProfiles.lifetimeRingsEarned} + ${guestProfile.lifetimeRingsEarned}`,
           lifetimeRingsSpent: sql`${playerProfiles.lifetimeRingsSpent} + ${guestProfile.lifetimeRingsSpent}`,
@@ -309,6 +317,8 @@ export async function mergeGuestProfileIntoUser(
       await db.insert(playerProfiles).values({
         userId: newUserId,
         numericId: guestNumericId,
+        bannerImage: guestProfile.bannerImage,
+        bannerColor: guestProfile.bannerColor,
         ringsBalance: guestProfile.ringsBalance,
         lifetimeRingsEarned: guestProfile.lifetimeRingsEarned,
         lifetimeRingsSpent: guestProfile.lifetimeRingsSpent,

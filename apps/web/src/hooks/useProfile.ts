@@ -11,9 +11,12 @@ export interface MeResponse {
     isAnonymous: boolean;
     email: string | null;
     emailVerified: boolean;
+    createdAt?: string | null;
   };
   profile: {
     numericId?: string | null;
+    bannerImage?: string | null;
+    bannerColor?: string | null;
     rings: number;
     xp: number | null;
     level: number | null;

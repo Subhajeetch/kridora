@@ -7,6 +7,7 @@ import {
   ChevronUp,
   Info,
   Loader2,
+  PanelRight,
   RotateCcw,
   SendHorizontal,
   Smile,
@@ -111,8 +112,11 @@ export interface ChatThreadProps {
   myNumericId: string | null;
   typingState: TypingIndicatorState | null;
   showBackButton?: boolean;
+  /** Desktop-only: reflects whether the right-side profile sidebar is currently open. */
+  isProfilePanelOpen?: boolean;
   onBack?: () => void;
   onOpenDetails: () => void;
+  onToggleProfilePanel?: () => void;
   onLoadMore: () => Promise<void>;
   onSendMessage: (body: string, existingClientId?: string) => Promise<boolean>;
   onRemoveFailedMessage: (conversationId: string, clientId: string) => void;
@@ -130,8 +134,10 @@ export function ChatThread({
   myNumericId,
   typingState,
   showBackButton = false,
+  isProfilePanelOpen,
   onBack,
   onOpenDetails,
+  onToggleProfilePanel,
   onLoadMore,
   onSendMessage,
   onRemoveFailedMessage,
@@ -411,12 +417,36 @@ export function ChatThread({
 
         <button
           type="button"
-          onClick={onOpenDetails}
-          aria-label="Conversation details"
-          title="Chat details & options"
-          className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#5e5149] transition-colors hover:bg-[#f7efe7] hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          onClick={onToggleProfilePanel ?? onOpenDetails}
+          aria-label={
+            isProfilePanelOpen !== undefined
+              ? isProfilePanelOpen
+                ? "Hide player profile panel"
+                : "Show player profile panel"
+              : "Conversation details"
+          }
+          title={
+            isProfilePanelOpen !== undefined
+              ? isProfilePanelOpen
+                ? "Hide profile"
+                : "Show profile"
+              : "Chat details & options"
+          }
+          aria-pressed={
+            isProfilePanelOpen !== undefined ? isProfilePanelOpen : undefined
+          }
+          className={cn(
+            "inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+            isProfilePanelOpen
+              ? "bg-[#fde5cf]/80 text-primary hover:bg-[#fde5cf]"
+              : "text-[#5e5149] hover:bg-[#f7efe7] hover:text-foreground",
+          )}
         >
-          <Info className="size-4.5" />
+          {isProfilePanelOpen !== undefined ? (
+            <PanelRight className="size-4.5" />
+          ) : (
+            <Info className="size-4.5" />
+          )}
         </button>
       </header>
 

@@ -2,6 +2,10 @@ NODE_ENV=development
 BETTER_AUTH_SECRET=replace-with-at-least-32-bytes-of-random-hex-secret
 BETTER_AUTH_URL=http://localhost:2020
 WEB_URL=http://localhost:5173
+# R2 asset public base URL:
+# Local dev defaults to http://localhost:2020/assets (served by GET /assets/* from local R2).
+# In production, set to your R2 custom domain (e.g. https://assets.kridora.org).
+ASSETS_PUBLIC_URL=http://localhost:2020/assets
 # Optional Google OAuth:
 # GOOGLE_CLIENT_ID=
 # GOOGLE_CLIENT_SECRET=

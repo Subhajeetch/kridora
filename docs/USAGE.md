@@ -15,6 +15,7 @@ This guide walks you through setting up, running, debugging, and deploying Krido
   - [5. Run Development Servers](#5-run-development-servers)
 - [Monorepo Workspace Structure](#monorepo-workspace-structure)
 - [Real-Time Engine & Local Durable Objects](#real-time-engine--local-durable-objects)
+- [Cloudflare R2 & Image Uploads](#cloudflare-r2--image-uploads)
 - [Database Management with Drizzle & D1](#database-management-with-drizzle--d1)
 - [Available Monorepo Scripts](#available-monorepo-scripts)
 - [Running Individual Applications](#running-individual-applications)
@@ -144,7 +145,69 @@ Kridora's multiplayer features rely on Cloudflare Durable Objects using the **We
 1. **Authentication & Ticket Generation**: When a client requests a WebSocket upgrade, it first sends a `POST /api/ws-ticket` request carrying its session cookie.
 2. **HMAC Signing**: The API generates an HMAC-SHA256 signed ticket with a 30-second TTL and a single-use cryptographic nonce.
 3. **Upgrading**: The client connects to `/ws?ticket=<token>`. The Durable Object (`RealtimeHub`) verifies the signature, marks the nonce as used, and upgrades the connection to a raw WebSocket. Sockets hibernate when idle to conserve system resources.
-4. **Local Testing**: Wrangler simulates Durable Objects locally in memory and persists SQLite state within `.wrangler/`. You can open multiple browser windows (or incognito sessions) to test multiplayer matches simultaneously.
+
+- **4. Local Testing**: Wrangler simulates Durable Objects locally in memory and persists SQLite state within `.wrangler/`. You can open multiple browser windows (or incognito sessions) to test multiplayer matches simultaneously.
+
+---
+
+## Cloudflare R2 & Image Uploads
+
+Kridora uses **Cloudflare R2** (bound as `ASSETS_BUCKET`) to store optimized player profile avatars, profile banners, and general uploaded images.
+
+### 1. Local Development vs. Production Domains
+
+- **Local Development**: Wrangler automatically emulates R2 locally under `.wrangler/state/`. If `ASSETS_PUBLIC_URL` is set to `http://localhost:2020/assets` (or left unset while `BETTER_AUTH_URL=http://localhost:2020`), uploaded images resolve to `http://localhost:2020/assets/<key>` and are served directly by `GET /assets/*` on the API server with `ETag` and `Cache-Control: immutable` headers.
+- **Production**: Connect a custom domain (for example `assets.kridora.org`) to your R2 bucket in the Cloudflare Dashboard, then set `ASSETS_PUBLIC_URL=https://assets.kridora.org` on the `kridora-api` Worker. Uploaded images will immediately resolve to `https://assets.kridora.org/<key>` and be served directly from R2's CDN edge without hitting the Worker.
+
+### 2. R2 Configuration (`apps/api/wrangler.jsonc`)
+
+Create your R2 buckets in the Cloudflare Dashboard (or via Wrangler CLI) and ensure `apps/api/wrangler.jsonc` matches your bucket names:
+
+```jsonc
+"r2_buckets": [
+  {
+    "binding": "ASSETS_BUCKET",
+    "bucket_name": "kridora-assets",
+    "preview_bucket_name": "kridora-assets-preview"
+  }
+]
+```
+
+### 3. API Endpoints & Server Utilities
+
+- `POST /api/uploads/image` (`apps/api/src/routes/api/uploads.ts`):
+  - Accepts `multipart/form-data` with `file` and `kind` (`"avatar" | "banner" | "general"`).
+  - Validates magic bytes (`WebP`, `JPEG`, `PNG`, `AVIF`), file size limits, and pixel dimensions (`apps/api/src/lib/r2.ts`).
+  - For `avatar` and `banner`, atomically updates `user.image` or `player_profiles.banner_image`, rolls back the new R2 object if the DB write fails, and deletes the previous R2 object once saved (external OAuth URLs like Google photos are left untouched in R2).
+- `DELETE /api/uploads/image`:
+  - Accepts `{ kind: "avatar" | "banner" }` or `{ key }` / `{ url }`, verifies ownership (`avatars/<userId>/`, `banners/<userId>/`, `uploads/<userId>/`), clears any matching profile column, and removes the object from R2.
+- `GET /assets/*` (`apps/api/src/routes/api/assets.ts`):
+  - Serves R2 objects by key for local development and fallback delivery.
+
+### 4. Frontend Image Hooks (`apps/web/src/hooks/`)
+
+- **`useOptimizeImage()`**: Resizes, center-crops (`cover` for avatars/banners, `contain` for general images), and compresses images in the browser to WebP (with JPEG fallback) via `optimizeImageFile` (`apps/web/src/lib/image-optimize.ts`).
+- **`useUploadImage()`**: Optimizes (by default) and uploads a `File` to `/api/uploads/image` with `AbortController` cancellation and automatic profile/session cache invalidation.
+- **`useDeleteImage()`**: Deletes an R2 image by `kind`, `key`, or `url` and refreshes session/profile state.
+- **`useProfileMedia()`**: High-level hook for profile avatars and banners:
+
+```tsx
+import { useProfileMedia } from "@/hooks/useProfileMedia";
+
+const {
+  uploadAvatar,
+  removeAvatar,
+  uploadBanner,
+  removeBanner,
+  avatarBusy,
+  bannerBusy,
+  error,
+} = useProfileMedia();
+
+// Automatically optimizes -> uploads to R2 -> updates profile -> deletes previous R2 image
+await uploadAvatar(file);
+await uploadBanner(bannerFile);
+```
 
 ---
 
@@ -243,7 +306,24 @@ pnpm --filter @kridora/db check-types
    pnpm db:migrate:remote
    ```
 
-### 2. Deploy the API Worker & Durable Objects
+### 2. Provision R2 Bucket & Custom Domain
+
+1. Create your production (and optional preview) R2 buckets in the Cloudflare Dashboard or via Wrangler:
+
+   ```bash
+   npx wrangler r2 bucket create kridora-assets
+   npx wrangler r2 bucket create kridora-assets-preview
+   ```
+
+2. Update `bucket_name` and `preview_bucket_name` inside `apps/api/wrangler.jsonc` if you used different names.
+3. In the Cloudflare Dashboard under **R2 -> kridora-assets -> Settings -> Custom Domains**, connect your asset domain (e.g., `assets.kridora.org`).
+4. Set `ASSETS_PUBLIC_URL` on the `kridora-api` Worker (via Cloudflare Dashboard **Settings -> Variables and Secrets** or `wrangler.jsonc` `"vars"`):
+
+   ```env
+   ASSETS_PUBLIC_URL=https://assets.kridora.org
+   ```
+
+### 3. Deploy the API Worker & Durable Objects
 
 1. Set your production `BETTER_AUTH_SECRET`:
 
@@ -263,7 +343,7 @@ pnpm --filter @kridora/db check-types
    pnpm --filter @kridora/api deploy
    ```
 
-### 3. Deploy the Web Frontend
+### 4. Deploy the Web Frontend
 
 The React frontend compiles to static assets in `apps/web/dist`:
 

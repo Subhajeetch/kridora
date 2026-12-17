@@ -1,6 +1,7 @@
 import {
   createNotification,
   ensureProfile,
+  eq,
   mergeGuestProfileIntoUser,
   schema,
   type Database,
@@ -10,6 +11,10 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { anonymous } from "better-auth/plugins";
 import type { Env } from "../types";
+import {
+  isTrustedGoogleAvatarUrl,
+  syncGoogleAvatarToR2,
+} from "./google-avatar";
 
 export function isLocalNetworkOrigin(origin: string): boolean {
   try {
@@ -132,6 +137,9 @@ export function createAuth(db: Database, env: Env) {
             try {
               await ensureProfile(db, user.id);
               if (!user.isAnonymous) {
+                if (isTrustedGoogleAvatarUrl(user.image)) {
+                  await syncGoogleAvatarToR2(db, env, user.id, user.image);
+                }
                 await createNotification(db, {
                   userId: user.id,
                   category: "account",
@@ -165,6 +173,63 @@ export function createAuth(db: Database, env: Env) {
               }
             } catch (err) {
               console.error("[auth] Failed to ensure profile on signup:", err);
+            }
+          },
+        },
+      },
+      account: {
+        create: {
+          after: async (account) => {
+            if (account.providerId !== "google") return;
+            try {
+              const [row] = await db
+                .select({
+                  image: schema.user.image,
+                  isAnonymous: schema.user.isAnonymous,
+                })
+                .from(schema.user)
+                .where(eq(schema.user.id, account.userId))
+                .limit(1);
+              if (
+                row &&
+                !row.isAnonymous &&
+                isTrustedGoogleAvatarUrl(row.image)
+              ) {
+                await syncGoogleAvatarToR2(db, env, account.userId, row.image);
+              }
+            } catch (err) {
+              console.error(
+                "[auth] Failed to sync Google avatar on account link:",
+                err,
+              );
+            }
+          },
+        },
+      },
+      session: {
+        create: {
+          after: async (session) => {
+            try {
+              const [row] = await db
+                .select({
+                  image: schema.user.image,
+                  isAnonymous: schema.user.isAnonymous,
+                })
+                .from(schema.user)
+                .where(eq(schema.user.id, session.userId))
+                .limit(1);
+              if (
+                row &&
+                !row.isAnonymous &&
+                isTrustedGoogleAvatarUrl(row.image)
+              ) {
+                await syncGoogleAvatarToR2(db, env, session.userId, row.image);
+              }
+            } catch (err) {
+              console.error(
+                "[auth] Failed to sync Google avatar on session create:",
+                err,
+              );
             }
           },
         },
