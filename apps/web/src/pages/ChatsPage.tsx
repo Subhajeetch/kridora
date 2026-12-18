@@ -341,7 +341,7 @@ export default function ChatsPage() {
       {/* Top 24-Hour Status Strip */}
       <StatusStrip
         myName={currentName}
-        myImage={session.user.image}
+        myImage={me ? me.user.image : session.user.image}
         myStatus={myStatus}
         friends={friends}
         onEditMyStatus={openQuickStatus}

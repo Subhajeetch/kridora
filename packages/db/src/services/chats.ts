@@ -9,6 +9,7 @@ import {
   user,
   type ConversationMemberRow,
   type ConversationRow,
+  type MessageKind,
   type MessageRow,
   type PresenceMode,
 } from "../schema";
@@ -55,16 +56,74 @@ export interface AggregatedMessageReaction {
   reactedByMe: boolean;
 }
 
+export interface RoomInviteMetadataRecord {
+  inviteToken: string;
+  roomCode: string;
+  gameSlug: string;
+  gameName: string;
+}
+
 export interface HydratedMessageRecord {
   id: string;
   conversationId: string;
   senderId: string;
   senderNumericId: string;
-  kind: "text";
+  kind: MessageKind;
   body: string;
+  invite: RoomInviteMetadataRecord | null;
   clientId: string | null;
   createdAt: Date;
   reactions: AggregatedMessageReaction[];
+}
+
+export function parseRoomInviteMetadata(
+  kind: MessageKind,
+  raw: string | null | undefined,
+): RoomInviteMetadataRecord | null {
+  if (kind !== "room_invite" || !raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<RoomInviteMetadataRecord> | null;
+    if (
+      parsed &&
+      typeof parsed.inviteToken === "string" &&
+      parsed.inviteToken.trim().length > 0 &&
+      typeof parsed.roomCode === "string" &&
+      parsed.roomCode.trim().length > 0 &&
+      typeof parsed.gameSlug === "string" &&
+      parsed.gameSlug.trim().length > 0 &&
+      typeof parsed.gameName === "string" &&
+      parsed.gameName.trim().length > 0
+    ) {
+      return {
+        inviteToken: parsed.inviteToken,
+        roomCode: parsed.roomCode,
+        gameSlug: parsed.gameSlug,
+        gameName: parsed.gameName,
+      };
+    }
+  } catch {
+    // Ignore malformed metadata
+  }
+  return null;
+}
+
+function hydrateMessageRow(
+  row: MessageRow,
+  senderNumericId: string,
+  reactions: AggregatedMessageReaction[],
+): HydratedMessageRecord {
+  return {
+    id: row.id,
+    conversationId: row.conversationId,
+    senderId: row.senderId,
+    senderNumericId,
+    kind: row.kind,
+    body: row.body,
+    invite: parseRoomInviteMetadata(row.kind, row.metadata),
+    clientId: row.clientId ?? null,
+    createdAt: row.createdAt,
+    reactions,
+  };
 }
 
 export interface HydratedConversationRecord {
@@ -614,32 +673,29 @@ export async function listConversationMessages(
   const chronological = [...pageRows].reverse();
 
   return {
-    items: chronological.map((row) => ({
-      id: row.id,
-      conversationId: row.conversationId,
-      senderId: row.senderId,
-      senderNumericId: numericIdByUserId.get(row.senderId) ?? "",
-      kind: row.kind,
-      body: row.body,
-      clientId: row.clientId ?? null,
-      createdAt: row.createdAt,
-      reactions: reactionsMap.get(row.id) ?? [],
-    })),
+    items: chronological.map((row) =>
+      hydrateMessageRow(
+        row,
+        numericIdByUserId.get(row.senderId) ?? "",
+        reactionsMap.get(row.id) ?? [],
+      ),
+    ),
     nextCursor,
     hasMore,
   };
 }
 
-/**
- * Persists a text+emoji message and updates conversation metadata atomically.
- * Enforces membership, active friendship, non-blocked state, and `clientId` idempotency.
- */
-export async function sendDirectMessage(
+async function createConversationMessage(
   db: Database,
   conversationId: string,
   senderId: string,
   senderNumericId: string,
-  input: { body: string; clientId?: string | null },
+  input: {
+    kind: MessageKind;
+    body: string;
+    metadata: string | null;
+    clientId?: string | null;
+  },
 ): Promise<{
   message: HydratedMessageRecord;
   duplicate: boolean;
@@ -686,24 +742,24 @@ export async function sendDirectMessage(
         and(eq(messages.senderId, senderId), eq(messages.clientId, clientId)),
       )
       .limit(1);
-    if (existing && existing.conversationId === conversationId) {
+    if (existing) {
+      if (existing.conversationId !== conversationId) {
+        throw new ChatServiceError(
+          "VALIDATION_ERROR",
+          "Duplicate client message ID.",
+        );
+      }
       const reactionsMap = await aggregateReactionsForMessages(
         db,
         [existing.id],
         senderId,
       );
       return {
-        message: {
-          id: existing.id,
-          conversationId: existing.conversationId,
-          senderId: existing.senderId,
+        message: hydrateMessageRow(
+          existing,
           senderNumericId,
-          kind: existing.kind,
-          body: existing.body,
-          clientId: existing.clientId ?? null,
-          createdAt: existing.createdAt,
-          reactions: reactionsMap.get(existing.id) ?? [],
-        },
+          reactionsMap.get(existing.id) ?? [],
+        ),
         duplicate: true,
         peerUserId: access.peerUserId,
         isMutedForPeer: access.isMutedForPeer,
@@ -722,8 +778,9 @@ export async function sendDirectMessage(
         id: messageId,
         conversationId,
         senderId,
-        kind: "text",
+        kind: input.kind,
         body: trimmedBody,
+        metadata: input.metadata,
         clientId,
         createdAt: now,
       })
@@ -746,17 +803,7 @@ export async function sendDirectMessage(
     }
 
     return {
-      message: {
-        id: created.id,
-        conversationId: created.conversationId,
-        senderId: created.senderId,
-        senderNumericId,
-        kind: created.kind,
-        body: created.body,
-        clientId: created.clientId ?? null,
-        createdAt: created.createdAt,
-        reactions: [],
-      },
+      message: hydrateMessageRow(created, senderNumericId, []),
       duplicate: false,
       peerUserId: access.peerUserId,
       isMutedForPeer: access.isMutedForPeer,
@@ -770,24 +817,24 @@ export async function sendDirectMessage(
           and(eq(messages.senderId, senderId), eq(messages.clientId, clientId)),
         )
         .limit(1);
-      if (existing && existing.conversationId === conversationId) {
+      if (existing) {
+        if (existing.conversationId !== conversationId) {
+          throw new ChatServiceError(
+            "VALIDATION_ERROR",
+            "Duplicate client message ID.",
+          );
+        }
         const reactionsMap = await aggregateReactionsForMessages(
           db,
           [existing.id],
           senderId,
         );
         return {
-          message: {
-            id: existing.id,
-            conversationId: existing.conversationId,
-            senderId: existing.senderId,
+          message: hydrateMessageRow(
+            existing,
             senderNumericId,
-            kind: existing.kind,
-            body: existing.body,
-            clientId: existing.clientId ?? null,
-            createdAt: existing.createdAt,
-            reactions: reactionsMap.get(existing.id) ?? [],
-          },
+            reactionsMap.get(existing.id) ?? [],
+          ),
           duplicate: true,
           peerUserId: access.peerUserId,
           isMutedForPeer: access.isMutedForPeer,
@@ -796,6 +843,66 @@ export async function sendDirectMessage(
     }
     throw err;
   }
+}
+
+/**
+ * Persists a text+emoji message and updates conversation metadata atomically.
+ * Enforces membership, active friendship, non-blocked state, and `clientId` idempotency.
+ */
+export async function sendDirectMessage(
+  db: Database,
+  conversationId: string,
+  senderId: string,
+  senderNumericId: string,
+  input: { body: string; clientId?: string | null },
+): Promise<{
+  message: HydratedMessageRecord;
+  duplicate: boolean;
+  peerUserId: string;
+  isMutedForPeer: boolean;
+}> {
+  return createConversationMessage(
+    db,
+    conversationId,
+    senderId,
+    senderNumericId,
+    {
+      kind: "text",
+      body: input.body,
+      metadata: null,
+      clientId: input.clientId,
+    },
+  );
+}
+
+/**
+ * Persists a rich room invite card message in a DM conversation atomically.
+ */
+export async function sendRoomInviteMessage(
+  db: Database,
+  conversationId: string,
+  senderId: string,
+  senderNumericId: string,
+  input: { invite: RoomInviteMetadataRecord; clientId?: string | null },
+): Promise<{
+  message: HydratedMessageRecord;
+  duplicate: boolean;
+  peerUserId: string;
+  isMutedForPeer: boolean;
+}> {
+  const cleanGameName = input.invite.gameName.trim();
+  return createConversationMessage(
+    db,
+    conversationId,
+    senderId,
+    senderNumericId,
+    {
+      kind: "room_invite",
+      body: `Invited you to play ${cleanGameName}`,
+      metadata: JSON.stringify(input.invite),
+      clientId: input.clientId,
+    },
+  );
 }
 
 /**

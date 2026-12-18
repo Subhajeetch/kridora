@@ -8,6 +8,7 @@ import {
 } from "@kridora/shared";
 import { Hono } from "hono";
 import { ApiError } from "../../lib/errors";
+import { broadcastUserProfileUpdate } from "../../lib/notifications";
 import {
   deleteImageFromR2,
   extractAssetKeyFromUrl,
@@ -19,8 +20,10 @@ import {
 import {
   applyPrivateNoStoreHeaders,
   createEndpointRateLimiter,
+  getWaitUntilCtx,
 } from "../../lib/rate-limit";
 import {
+  extractSessionToken,
   invalidateSessionCache,
   requireAuth,
   sessionMiddleware,
@@ -160,12 +163,28 @@ uploadsRoutes.post("/uploads/image", requireAuth, async (c) => {
           .update(schema.user)
           .set({ image: uploaded.url, updatedAt: new Date() })
           .where(eq(schema.user.id, user.id));
-        invalidateSessionCache();
+        invalidateSessionCache(
+          extractSessionToken(c.req.raw.headers) ?? undefined,
+        );
+        await broadcastUserProfileUpdate(
+          db,
+          c.env,
+          user.id,
+          { image: uploaded.url },
+          getWaitUntilCtx(c),
+        );
       } else {
         await db
           .update(schema.playerProfiles)
           .set({ bannerImage: uploaded.url, updatedAt: new Date() })
           .where(eq(schema.playerProfiles.userId, user.id));
+        await broadcastUserProfileUpdate(
+          db,
+          c.env,
+          user.id,
+          { bannerImage: uploaded.url },
+          getWaitUntilCtx(c),
+        );
       }
     } catch (err) {
       // Roll back the newly uploaded R2 object so failed DB writes do not orphan files
@@ -257,7 +276,14 @@ uploadsRoutes.delete("/uploads/image", requireAuth, async (c) => {
       .update(schema.user)
       .set({ image: null, updatedAt: new Date() })
       .where(eq(schema.user.id, user.id));
-    invalidateSessionCache();
+    invalidateSessionCache(extractSessionToken(c.req.raw.headers) ?? undefined);
+    await broadcastUserProfileUpdate(
+      db,
+      c.env,
+      user.id,
+      { image: null },
+      getWaitUntilCtx(c),
+    );
   } else if (parsed.data.kind === "banner") {
     const profile = await ensureProfile(db, user.id);
     targetKeyOrUrl = profile.bannerImage ?? null;
@@ -266,6 +292,13 @@ uploadsRoutes.delete("/uploads/image", requireAuth, async (c) => {
       .update(schema.playerProfiles)
       .set({ bannerImage: null, updatedAt: new Date() })
       .where(eq(schema.playerProfiles.userId, user.id));
+    await broadcastUserProfileUpdate(
+      db,
+      c.env,
+      user.id,
+      { bannerImage: null },
+      getWaitUntilCtx(c),
+    );
   } else {
     const rawTarget = parsed.data.key ?? parsed.data.url ?? "";
     const resolvedKey = isValidAssetKey(rawTarget)
@@ -279,6 +312,8 @@ uploadsRoutes.delete("/uploads/image", requireAuth, async (c) => {
       );
     }
     targetKeyOrUrl = resolvedKey;
+
+    const profilePatch: { image?: null; bannerImage?: null } = {};
 
     // Keep DB profile references consistent if the deleted key matches current avatar/banner
     const [userRow] = await db
@@ -294,7 +329,10 @@ uploadsRoutes.delete("/uploads/image", requireAuth, async (c) => {
         .update(schema.user)
         .set({ image: null, updatedAt: new Date() })
         .where(eq(schema.user.id, user.id));
-      invalidateSessionCache();
+      invalidateSessionCache(
+        extractSessionToken(c.req.raw.headers) ?? undefined,
+      );
+      profilePatch.image = null;
     }
 
     const [profileRow] = await db
@@ -311,6 +349,20 @@ uploadsRoutes.delete("/uploads/image", requireAuth, async (c) => {
         .update(schema.playerProfiles)
         .set({ bannerImage: null, updatedAt: new Date() })
         .where(eq(schema.playerProfiles.userId, user.id));
+      profilePatch.bannerImage = null;
+    }
+
+    if (
+      profilePatch.image !== undefined ||
+      profilePatch.bannerImage !== undefined
+    ) {
+      await broadcastUserProfileUpdate(
+        db,
+        c.env,
+        user.id,
+        profilePatch,
+        getWaitUntilCtx(c),
+      );
     }
   }
 

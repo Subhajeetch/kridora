@@ -11,6 +11,7 @@ import type {
   FriendsUpdatedEventPayload,
   MyStatusDTO,
   PresenceUpdateEventPayload,
+  UserProfileUpdatedEventPayload,
 } from "./social";
 import { roomCodeSchema } from "./validation";
 import type { LudoColor, LudoGameState } from "./games/ludo";
@@ -384,8 +385,16 @@ export interface ServerToClientEvents {
   }) => void;
   /** Cross-tab sync when all notifications are marked as read. */
   "notification:read-all": (payload: { unreadCount: number }) => void;
+  /** Real-time sync when a notification's actor updates their avatar or display name. */
+  "notification:actor-updated": (payload: {
+    actorNumericId: string;
+    image: string | null;
+    name?: string;
+  }) => void;
   /** Targeted presence or 24h status update pushed to online friends. */
   "presence:update": (payload: PresenceUpdateEventPayload) => void;
+  /** Targeted profile update (name, avatar, banner) pushed to online friends and own open tabs. */
+  "user:profile-updated": (payload: UserProfileUpdatedEventPayload) => void;
   /** Cross-tab sync when the current user updates their own presence or 24h status. */
   "status:self-updated": (payload: MyStatusDTO) => void;
   /** Targeted signal to refresh friends/requests/blocks state after social changes. */

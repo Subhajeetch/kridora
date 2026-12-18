@@ -20,11 +20,11 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { AuthDialog } from "@/components/AuthDialog";
 import { NotificationActionButtons } from "@/components/notifications/NotificationActionButtons";
+import { NotificationAvatar } from "@/components/notifications/NotificationAvatar";
 import { NotificationDeleteConfirmModal } from "@/components/notifications/NotificationDeleteConfirmModal";
 import { NotificationDetailModal } from "@/components/notifications/NotificationDetailModal";
 import {
   formatNotificationTime,
-  getNotificationVisualStyle,
   openSafeNotificationLink,
 } from "@/components/notifications/notification-ui";
 import { Button } from "@/components/ui/button";
@@ -85,10 +85,6 @@ function NotificationCard({
   onActionCompleted,
   onActionError,
 }: NotificationCardProps) {
-  const { Icon, badgeClass } = getNotificationVisualStyle(
-    notification.category,
-    notification.icon,
-  );
   const relativeTime = formatNotificationTime(notification.createdAt);
   const hasActions = notification.actionButtons.length > 0;
   const isExternalFollowup =
@@ -118,24 +114,10 @@ function NotificationCard({
         >
           {/* Circular Avatar / Icon with Bottom-Right Unread Indicator */}
           <div className="relative shrink-0">
-            <div
-              className={cn(
-                "grid size-11 place-items-center overflow-hidden rounded-full sm:size-12",
-                badgeClass,
-                !notification.isRead && "ring-2 ring-[#ec561a]/25",
-              )}
-            >
-              {notification.imageUrl ? (
-                <img
-                  src={notification.imageUrl}
-                  alt=""
-                  loading="lazy"
-                  className="size-full object-cover"
-                />
-              ) : (
-                <Icon className="size-5" />
-              )}
-            </div>
+            <NotificationAvatar
+              notification={notification}
+              className={cn(!notification.isRead && "ring-2 ring-[#ec561a]/25")}
+            />
 
             {!notification.isRead && (
               <span

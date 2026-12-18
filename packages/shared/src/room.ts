@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { GameSlug } from "./games/registry";
 import type { StartCheck } from "./games/requirements";
 
@@ -59,4 +60,22 @@ export interface RoomSnapshot {
   start: StartCheck;
   /** Server clock at send time; clients use it to correct for clock drift in countdowns. */
   serverTime: number;
+}
+
+export const invitePreviewsBatchBodySchema = z.object({
+  tokens: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1, "Invite token cannot be empty.")
+        .max(64, "Invalid invite token.")
+        .regex(/^[A-Za-z0-9_-]+$/, "Invalid invite token format."),
+    )
+    .min(1, "Provide at least one invite token.")
+    .max(20, "Cannot check more than 20 invites at once."),
+});
+
+export interface InvitePreviewsBatchResponse {
+  previews: Record<string, RoomPreview | null>;
 }

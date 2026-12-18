@@ -142,12 +142,12 @@ export function DesktopNavRail({
       label: "Chats",
       active: isChats,
       icon: (
-        <span className="relative inline-flex items-center justify-center">
+        <span className="relative inline-flex size-5 items-center justify-center">
           <MessageCircle className="size-5" strokeWidth={isChats ? 2.3 : 1.9} />
           {isSignedIn && hasChatsBadge && !isChats && (
             <span
               aria-label="New activity in Chats"
-              className="absolute -top-0.5 -right-1 size-2 rounded-full bg-primary ring-2 ring-white"
+              className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-primary ring-2 ring-white"
             />
           )}
         </span>
@@ -173,9 +173,9 @@ export function DesktopNavRail({
           active: isRoom,
           live: true,
           icon: (
-            <span className="relative inline-flex items-center justify-center">
+            <span className="relative inline-flex size-5 items-center justify-center">
               <Radio className="size-5" strokeWidth={isRoom ? 2.3 : 1.9} />
-              <span className="absolute -top-0.5 -right-1 flex size-2">
+              <span className="absolute -top-0.5 -right-0.5 flex size-2">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex size-2 rounded-full bg-emerald-500 ring-2 ring-white" />
               </span>
@@ -257,7 +257,7 @@ export function DesktopNavRail({
                   />
                 )}
 
-                <span className="transition-transform duration-150 group-hover:scale-105">
+                <span className="inline-flex size-6 shrink-0 items-center justify-center transition-transform duration-150 group-hover:scale-105">
                   {item.icon}
                 </span>
 
@@ -299,10 +299,10 @@ export function DesktopNavRail({
             />
           )}
 
-          <span className="relative inline-flex items-center justify-center transition-transform duration-150 group-hover:scale-105">
+          <span className="relative inline-flex size-6 shrink-0 items-center justify-center transition-transform duration-150 group-hover:scale-105">
             <Bell className="size-5" strokeWidth={isNotifsActive ? 2.3 : 1.9} />
             {isSignedIn && unreadBadge && (
-              <span className="absolute -top-1.5 -right-2 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-gradient-to-b from-[#f4682a] to-[#e54d14] px-1 font-display text-[9px] leading-none font-bold tabular-nums text-white shadow-xs ring-2 ring-white">
+              <span className="absolute -top-1 -right-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-gradient-to-b from-[#f4682a] to-[#e54d14] px-1 font-display text-[9px] leading-none font-bold tabular-nums text-white shadow-xs ring-2 ring-white">
                 {unreadBadge}
               </span>
             )}
@@ -339,7 +339,7 @@ export function DesktopNavRail({
             />
           )}
 
-          <span className="relative inline-flex shrink-0 transition-transform duration-150 group-hover:scale-105">
+          <span className="relative inline-flex shrink-0 items-center justify-center transition-transform duration-150 group-hover:scale-105">
             {isSignedIn ? (
               hasAvatar ? (
                 <img

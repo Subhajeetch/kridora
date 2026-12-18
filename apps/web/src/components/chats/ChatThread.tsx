@@ -26,6 +26,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { EmojiPickerPopover } from "@/components/chats/EmojiPickerPopover";
+import { RoomInviteCard } from "@/components/chats/RoomInviteCard";
 import { PresenceAvatar } from "@/components/social/PresenceAvatar";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -47,6 +48,7 @@ import type {
   ClientChatMessage,
   TypingIndicatorState,
 } from "@/hooks/useChats";
+import { useInvitePreviews } from "@/hooks/useInvitePreviews";
 import { getPlayerInitial } from "@/lib/profile-utils";
 import {
   formatMessageTimestamp,
@@ -170,6 +172,21 @@ export function ChatThread({
     () => groupMessagesIntoClusters(thread.messages, myNumericId),
     [thread.messages, myNumericId],
   );
+
+  const inviteTokens = useMemo(
+    () =>
+      thread.messages
+        .filter(
+          (
+            m,
+          ): m is ClientChatMessage & {
+            invite: NonNullable<ClientChatMessage["invite"]>;
+          } => m.kind === "room_invite" && m.invite !== null,
+        )
+        .map((m) => m.invite.inviteToken),
+    [thread.messages],
+  );
+  const invitePreviews = useInvitePreviews(inviteTokens);
 
   // Latest confirmed outgoing message ID for showing "Delivered" in MessageFooter (no "Seen" state)
   const latestDeliveredSelfMsgId = useMemo(() => {
@@ -630,6 +647,9 @@ export function ChatThread({
                               msg.createdAt,
                             );
 
+                            const isRoomInvite =
+                              msg.kind === "room_invite" && msg.invite !== null;
+
                             return (
                               <div
                                 key={msg.id}
@@ -642,21 +662,39 @@ export function ChatThread({
                                 )}
                               >
                                 <Bubble
-                                  variant={cluster.isSelf ? "default" : "muted"}
+                                  variant={
+                                    isRoomInvite
+                                      ? "ghost"
+                                      : cluster.isSelf
+                                        ? "default"
+                                        : "muted"
+                                  }
                                   align={cluster.isSelf ? "end" : "start"}
                                   className={cn(
-                                    "max-w-[78%] sm:max-w-[72%]",
+                                    isRoomInvite
+                                      ? "max-w-[88%] sm:max-w-[335px]"
+                                      : "max-w-[78%] sm:max-w-[72%]",
                                     isPending && "opacity-75",
                                     msg.deliveryState === "failed" &&
                                       "rounded-3xl ring-2 ring-rose-300",
                                   )}
                                 >
-                                  <BubbleContent
-                                    title={timeTitle}
-                                    className="whitespace-pre-wrap"
-                                  >
-                                    {msg.body}
-                                  </BubbleContent>
+                                  {isRoomInvite && msg.invite ? (
+                                    <RoomInviteCard
+                                      invite={msg.invite}
+                                      previewState={
+                                        invitePreviews[msg.invite.inviteToken]
+                                      }
+                                      title={timeTitle}
+                                    />
+                                  ) : (
+                                    <BubbleContent
+                                      title={timeTitle}
+                                      className="whitespace-pre-wrap"
+                                    >
+                                      {msg.body}
+                                    </BubbleContent>
+                                  )}
 
                                   {hasReactions && (
                                     <BubbleReactions

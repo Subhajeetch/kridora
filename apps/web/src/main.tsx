@@ -8,9 +8,13 @@ import App from "./App.tsx";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { GameLayoutProvider } from "@/providers/GameLayoutProvider";
 import { initChunkErrorRecovery } from "@/lib/chunk-reload";
+import { initOverlayScrollbars } from "@/lib/overlay-scrollbars";
 
 // Automatically recover from stale chunk hashes across deployments
 initChunkErrorRecovery();
+
+// Replace desktop native scrollbars with lightweight, auto-hiding overlay pill bars
+initOverlayScrollbars();
 
 // Platform UI uses the warm cozy light palette by default.
 // Active gameplay scopes `.dark` locally on InGameContainer.

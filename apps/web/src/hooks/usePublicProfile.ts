@@ -1,4 +1,7 @@
-import type { PublicUserProfile } from "@kridora/shared";
+import type {
+  PublicUserProfile,
+  UserProfileUpdatedEventPayload,
+} from "@kridora/shared";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { authClient } from "@/lib/auth-client";
 import {
@@ -134,6 +137,37 @@ export function invalidatePublicProfileCache(targetNumericId?: string): void {
     }
   }
   notifyListeners();
+}
+
+/** Applies a real-time profile update directly into cached public profile entries. */
+export function applyPublicProfileUpdate(
+  payload: UserProfileUpdatedEventPayload,
+): void {
+  const suffix = `:${payload.numericId.trim()}`;
+  let mutated = false;
+
+  for (const [key, entry] of store.entries()) {
+    if (!key.endsWith(suffix) || !entry.data) continue;
+    store.set(key, {
+      ...entry,
+      data: {
+        ...entry.data,
+        ...(payload.name !== undefined ? { name: payload.name } : {}),
+        ...(payload.image !== undefined ? { image: payload.image } : {}),
+        ...(payload.bannerImage !== undefined
+          ? { bannerImage: payload.bannerImage }
+          : {}),
+        ...(payload.bannerColor !== undefined
+          ? { bannerColor: payload.bannerColor }
+          : {}),
+      },
+    });
+    mutated = true;
+  }
+
+  if (mutated) {
+    notifyListeners();
+  }
 }
 
 export interface UsePublicProfileOptions {

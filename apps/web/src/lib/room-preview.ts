@@ -1,6 +1,43 @@
-import type { RoomPreview } from "@kridora/shared";
+import type { InvitePreviewsBatchResponse, RoomPreview } from "@kridora/shared";
 import { API_URL } from "./api-url";
 import { RequestError, type RequestErrorCode } from "./socket";
+
+export async function fetchInvitePreviewsBatch(
+  tokens: readonly string[],
+  signal?: AbortSignal,
+): Promise<Record<string, RoomPreview | null>> {
+  const uniqueTokens = Array.from(
+    new Set(tokens.map((t) => t.trim()).filter(Boolean)),
+  ).slice(0, 20);
+  if (uniqueTokens.length === 0) return {};
+
+  const res = await fetch(`${API_URL}/api/invites/batch`, {
+    method: "POST",
+    credentials: "include",
+    signal,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ tokens: uniqueTokens }),
+  });
+
+  if (!res.ok) {
+    let message = "Could not check room invite status.";
+    try {
+      const errData = (await res.json()) as {
+        error?: { message?: string };
+      };
+      if (errData?.error?.message) message = errData.error.message;
+    } catch {
+      // Fallback to default message
+    }
+    throw new RequestError("INTERNAL_ERROR", message);
+  }
+
+  const data = (await res.json()) as InvitePreviewsBatchResponse;
+  return data.previews ?? {};
+}
 
 export async function fetchInvitePreview(
   token: string,

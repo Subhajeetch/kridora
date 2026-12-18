@@ -609,6 +609,10 @@ export async function mergeGuestProfileIntoUser(
       .update(notifications)
       .set({ userId: newUserId })
       .where(eq(notifications.userId, guestUserId)),
+    db
+      .update(notifications)
+      .set({ actorUserId: newUserId })
+      .where(eq(notifications.actorUserId, guestUserId)),
     db.delete(playerProfiles).where(eq(playerProfiles.userId, guestUserId)),
     db.delete(account).where(eq(account.userId, guestUserId)),
     db.delete(session).where(eq(session.userId, guestUserId)),
@@ -671,8 +675,12 @@ export async function discardGuestAccount(
       .update(matchPlayers)
       .set({ userId: null })
       .where(eq(matchPlayers.userId, guestUserId)),
-    // Delete ephemeral guest notifications
+    // Delete ephemeral guest notifications & detach actor references
     db.delete(notifications).where(eq(notifications.userId, guestUserId)),
+    db
+      .update(notifications)
+      .set({ actorUserId: null })
+      .where(eq(notifications.actorUserId, guestUserId)),
     // Delete player profile
     db.delete(playerProfiles).where(eq(playerProfiles.userId, guestUserId)),
     // Delete guest accounts (if any)

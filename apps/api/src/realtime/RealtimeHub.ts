@@ -19,6 +19,7 @@ import {
   type ChatTypingEventPayload,
   type PresenceUpdateEventPayload,
   type SocketUser,
+  type UserProfileUpdatedEventPayload,
 } from "@kridora/shared";
 import { DurableObject } from "cloudflare:workers";
 import { recordMatchRewards } from "../games/match-rewards";
@@ -72,7 +73,7 @@ export class RealtimeHub extends DurableObject<Env> {
       broadcastGameState: (room) => this.broadcastGameState(room),
       sendToUser: (userId, event, data) =>
         this.sendEventToUser(userId, event, data),
-      isUserOnline: (userId) => this.getOpenSockets(userId).length > 0,
+      isUserOnline: (userId) => this.getActiveSockets(userId).length > 0,
     });
 
     this.ctx.setWebSocketAutoResponse(
@@ -231,11 +232,14 @@ export class RealtimeHub extends DurableObject<Env> {
   private async broadcastPresenceTransition(
     user: SocketUser,
     isConnected: boolean,
+    referenceWs?: WebSocket,
   ): Promise<void> {
     try {
       // Confirm socket state hasn't already flipped back while D1 query runs
-      const currentlyOpen = this.getOpenSockets(user.id).length > 0;
-      if (currentlyOpen !== isConnected) {
+      const isCurrentlyOnline = isConnected
+        ? this.getActiveSockets(user.id).length > 0
+        : this.getActiveSockets(user.id, referenceWs).length > 0;
+      if (isCurrentlyOnline !== isConnected) {
         return;
       }
 
@@ -256,8 +260,9 @@ export class RealtimeHub extends DurableObject<Env> {
       if (data.status.presenceMode === "offline") return;
 
       // Re-verify live socket count after async D1 roundtrip
-      const stillMatches =
-        this.getOpenSockets(user.id).length > 0 === isConnected;
+      const stillMatches = isConnected
+        ? this.getActiveSockets(user.id).length > 0
+        : this.getActiveSockets(user.id, referenceWs).length === 0;
       if (!stillMatches) return;
 
       const payload: PresenceUpdateEventPayload = {
@@ -281,7 +286,7 @@ export class RealtimeHub extends DurableObject<Env> {
       });
 
       for (const friendId of data.friendIds) {
-        const sockets = this.getOpenSockets(friendId);
+        const sockets = this.getActiveSockets(friendId);
         if (sockets.length === 0) continue;
         for (const ws of sockets) {
           try {
@@ -370,6 +375,86 @@ export class RealtimeHub extends DurableObject<Env> {
     }
 
     if (
+      url.pathname === "/internal/sync-profile" &&
+      request.method === "POST"
+    ) {
+      const body = (await request.json().catch(() => null)) as {
+        userId?: string;
+        numericId?: string;
+        name?: string;
+        image?: string | null;
+        bannerImage?: string | null;
+        bannerColor?: string | null;
+        recipientUserIds?: string[];
+      } | null;
+
+      if (!body?.userId || !body.numericId) {
+        return Response.json({ ok: false });
+      }
+
+      const {
+        userId,
+        numericId,
+        name,
+        image,
+        bannerImage,
+        bannerColor,
+        recipientUserIds,
+      } = body;
+
+      for (const ws of this.ctx.getWebSockets(userId)) {
+        const att = ws.deserializeAttachment() as SocketAttachment | null;
+        if (att) {
+          if (name !== undefined) att.user.name = name;
+          if (image !== undefined) att.user.image = image;
+          ws.serializeAttachment(att);
+        }
+      }
+
+      const roomMutated =
+        name !== undefined || image !== undefined
+          ? this.roomManager.syncPlayerProfile(userId, {
+              ...(name !== undefined ? { name } : {}),
+              ...(image !== undefined ? { image } : {}),
+            })
+          : false;
+      if (roomMutated) {
+        await this.persistAndSchedule();
+      }
+
+      const eventPayload: UserProfileUpdatedEventPayload = {
+        numericId,
+        ...(name !== undefined ? { name } : {}),
+        ...(image !== undefined ? { image } : {}),
+        ...(bannerImage !== undefined ? { bannerImage } : {}),
+        ...(bannerColor !== undefined ? { bannerColor } : {}),
+      };
+
+      const targets = new Set<string>([userId]);
+      if (Array.isArray(recipientUserIds)) {
+        for (const id of recipientUserIds) {
+          if (typeof id === "string" && id) targets.add(id);
+        }
+      }
+      const encoded = JSON.stringify({
+        type: "event",
+        event: "user:profile-updated",
+        data: eventPayload,
+      });
+      for (const targetId of targets) {
+        for (const ws of this.getActiveSockets(targetId)) {
+          try {
+            ws.send(encoded);
+          } catch {
+            // Cleaned up on close
+          }
+        }
+      }
+
+      return Response.json({ ok: true });
+    }
+
+    if (
       url.pathname.startsWith("/internal/invite/") &&
       request.method === "GET"
     ) {
@@ -381,6 +466,38 @@ export class RealtimeHub extends DurableObject<Env> {
         return Response.json({ error: "Not found" }, { status: 404 });
       }
       return Response.json(preview);
+    }
+
+    if (
+      url.pathname === "/internal/invites/batch" &&
+      request.method === "POST"
+    ) {
+      const body = (await request.json().catch(() => null)) as {
+        tokens?: string[];
+      } | null;
+      const tokens = Array.isArray(body?.tokens) ? body.tokens : [];
+      return Response.json({
+        previews: this.roomManager.getInvitePreviewsBatch(tokens),
+      });
+    }
+
+    if (
+      url.pathname === "/internal/user-room-invite" &&
+      request.method === "POST"
+    ) {
+      const body = (await request.json().catch(() => null)) as {
+        userId?: string;
+        targetUserId?: string;
+      } | null;
+      if (!body?.userId) {
+        return Response.json({ info: null });
+      }
+      return Response.json({
+        info: this.roomManager.getUserRoomInviteInfo(
+          body.userId,
+          body.targetUserId,
+        ),
+      });
     }
 
     if (url.pathname === "/internal/evict-user" && request.method === "POST") {
@@ -454,7 +571,7 @@ export class RealtimeHub extends DurableObject<Env> {
         for (const id of userIds) {
           if (typeof id !== "string" || !id || seen.has(id)) continue;
           seen.add(id);
-          if (this.getOpenSockets(id).length > 0) {
+          if (this.getActiveSockets(id).length > 0) {
             onlineUserIds.push(id);
           }
         }
@@ -492,8 +609,8 @@ export class RealtimeHub extends DurableObject<Env> {
         return new Response("Invalid user payload", { status: 400 });
       }
 
-      // Check existing open sockets BEFORE accepting so multi-tab connects don't duplicate fanout
-      const wasOnline = this.getOpenSockets(user.id).length > 0;
+      // Check existing active sockets BEFORE accepting so multi-tab connects don't duplicate fanout
+      const wasOnline = this.getActiveSockets(user.id).length > 0;
 
       const pair = new WebSocketPair();
       const client = pair[0];
@@ -526,7 +643,9 @@ export class RealtimeHub extends DurableObject<Env> {
       server.send(JSON.stringify({ type: "ready" }));
 
       if (!wasOnline) {
-        this.ctx.waitUntil(this.broadcastPresenceTransition(user, true));
+        this.ctx.waitUntil(
+          this.broadcastPresenceTransition(user, true, server),
+        );
       }
 
       return new Response(null, { status: 101, webSocket: client });
@@ -692,7 +811,7 @@ export class RealtimeHub extends DurableObject<Env> {
     if (!attachment?.user) return;
     const userId = attachment.user.id;
 
-    const remaining = this.getOpenSockets(userId).filter((s) => s !== ws);
+    const remaining = this.getActiveSockets(userId, ws);
     if (remaining.length > 0) return;
 
     if (this.roomManager.onUserLastSocketDisconnected(userId)) {
@@ -700,7 +819,7 @@ export class RealtimeHub extends DurableObject<Env> {
     }
 
     this.ctx.waitUntil(
-      this.broadcastPresenceTransition(attachment.user, false),
+      this.broadcastPresenceTransition(attachment.user, false, ws),
     );
   }
 
@@ -946,10 +1065,18 @@ export class RealtimeHub extends DurableObject<Env> {
     }
   }
 
-  private getOpenSockets(userId: string): WebSocket[] {
+  private isSocketActive(ws: WebSocket): boolean {
+    return ws.readyState === 0 || ws.readyState === WS_OPEN_READY_STATE;
+  }
+
+  private getActiveSockets(userId: string, excludeWs?: WebSocket): WebSocket[] {
     return this.ctx
       .getWebSockets(userId)
-      .filter((ws) => ws.readyState === WS_OPEN_READY_STATE);
+      .filter((ws) => ws !== excludeWs && this.isSocketActive(ws));
+  }
+
+  private getOpenSockets(userId: string): WebSocket[] {
+    return this.getActiveSockets(userId);
   }
 
   private broadcastGameState(room: InternalRoom): void {
@@ -1030,8 +1157,12 @@ export class RealtimeHub extends DurableObject<Env> {
   }
 
   private sendEventToSocket(ws: WebSocket, event: string, data: unknown): void {
-    if (ws.readyState === WS_OPEN_READY_STATE) {
-      ws.send(JSON.stringify({ type: "event", event, data }));
+    if (this.isSocketActive(ws)) {
+      try {
+        ws.send(JSON.stringify({ type: "event", event, data }));
+      } catch {
+        // Ignore closed socket
+      }
     }
   }
 

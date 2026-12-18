@@ -1,4 +1,4 @@
-import { createMatch, findUserByNumericId } from "@kridora/db";
+import { createMatch, findUserByNumericId, getBlockState } from "@kridora/db";
 import {
   EMPTY_ROOM_CLOSE_DELAY_MS,
   evaluateStartRequirements,
@@ -7,8 +7,10 @@ import {
   OWNER_TRANSFER_DELAY_MS,
   PLAYER_DISCONNECT_GRACE_MS,
   type AppEnvironment,
+  type GameSlug,
   type RoomPreview,
   type RoomSnapshot,
+  type RoomStatus,
   type RoomVisibility,
   type SocketUser,
 } from "@kridora/shared";
@@ -16,6 +18,7 @@ import { getServerGameModule } from "../games/registry";
 import { generateSecureRoomCode, generateSecureToken } from "../lib/crypto";
 import { withDb } from "../lib/db";
 import { ApiError } from "../lib/errors";
+import { sanitizePublicImageUrl } from "../lib/rate-limit";
 import type { Env } from "../types";
 import type { InternalRoom } from "./types";
 
@@ -336,38 +339,64 @@ export class RoomManager {
     }
   }
 
-  syncPlayerName(userId: string, newName: string): boolean {
+  syncPlayerProfile(
+    userId: string,
+    patch: { name?: string; image?: string | null },
+  ): boolean {
     const code = this.userToRoom.get(userId);
     if (!code) return false;
     const room = this.rooms.get(code);
     if (!room) return false;
 
     const player = room.players.find((p) => p.userId === userId);
-    if (player) {
-      player.name = newName;
-    }
+    if (!player) return false;
 
-    if (room.status === "in_progress" && room.gameState !== null) {
-      const gameModule = getServerGameModule(room.gameSlug);
-      const changed = gameModule.onPlayerRenamed?.(
-        room.gameState,
-        userId,
-        newName,
-      );
-      if (changed) {
-        this.broadcaster.broadcastGameState(room);
+    let changed = false;
+    if (patch.name !== undefined && player.name !== patch.name) {
+      player.name = patch.name;
+      changed = true;
+      if (room.status === "in_progress" && room.gameState !== null) {
+        const gameModule = getServerGameModule(room.gameSlug);
+        const gameChanged = gameModule.onPlayerRenamed?.(
+          room.gameState,
+          userId,
+          patch.name,
+        );
+        if (gameChanged) {
+          this.broadcaster.broadcastGameState(room);
+        }
       }
     }
 
-    this.broadcastRoomState(room);
-    return true;
+    if (patch.image !== undefined) {
+      const cleanImage = sanitizePublicImageUrl(patch.image);
+      if (player.image !== cleanImage) {
+        player.image = cleanImage;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      this.broadcastRoomState(room);
+    }
+    return changed;
   }
 
-  getInvitePreview(token: string): RoomPreview | null {
+  syncPlayerName(userId: string, newName: string): boolean {
+    return this.syncPlayerProfile(userId, { name: newName });
+  }
+
+  getInvitePreview(
+    token: string,
+    options: { allowRoomCode?: boolean } = {},
+  ): RoomPreview | null {
     const clean = token.trim();
+    if (!clean) return null;
+    const allowRoomCode = options.allowRoomCode ?? true;
     const upper = clean.toUpperCase();
     const code =
-      this.inviteToRoom.get(clean) ?? (this.rooms.has(upper) ? upper : null);
+      this.inviteToRoom.get(clean) ??
+      (allowRoomCode && this.rooms.has(upper) ? upper : null);
     if (!code) return null;
 
     const room = this.rooms.get(code);
@@ -384,7 +413,7 @@ export class RoomManager {
       gameName: def.name,
       owner: {
         name: owner?.name ?? "Host",
-        image: owner?.image ?? null,
+        image: sanitizePublicImageUrl(owner?.image ?? null),
       },
       status: room.status,
       visibility: room.visibility,
@@ -394,9 +423,56 @@ export class RoomManager {
       isFull: room.players.length >= def.maxPlayers,
       players: room.players.map((p) => ({
         name: p.name,
-        image: p.image,
+        image: sanitizePublicImageUrl(p.image),
         isOwner: p.userId === room.ownerId,
       })),
+    };
+  }
+
+  getInvitePreviewsBatch(
+    tokens: readonly string[],
+  ): Record<string, RoomPreview | null> {
+    const previews: Record<string, RoomPreview | null> = {};
+    for (const rawToken of tokens) {
+      const token = rawToken.trim();
+      if (!token || token in previews) continue;
+      // Only resolve cryptographic invite tokens in batch lookups to prevent room-code enumeration
+      previews[token] = this.getInvitePreview(token, { allowRoomCode: false });
+    }
+    return previews;
+  }
+
+  getUserRoomInviteInfo(
+    userId: string,
+    targetUserId?: string,
+  ): {
+    code: string;
+    inviteToken: string;
+    gameSlug: GameSlug;
+    gameName: string;
+    status: RoomStatus;
+    isFull: boolean;
+    targetAlreadyInRoom: boolean;
+    targetBanned: boolean;
+  } | null {
+    const code = this.userToRoom.get(userId);
+    if (!code) return null;
+    const room = this.rooms.get(code);
+    if (!room) return null;
+    const def = getGameDefinition(room.gameSlug);
+    return {
+      code: room.code,
+      inviteToken: room.inviteToken,
+      gameSlug: room.gameSlug,
+      gameName: def.name,
+      status: room.status,
+      isFull: room.players.length >= def.maxPlayers,
+      targetAlreadyInRoom: targetUserId
+        ? room.players.some((p) => p.userId === targetUserId)
+        : false,
+      targetBanned: targetUserId
+        ? room.bannedUserIds.includes(targetUserId)
+        : false,
     };
   }
 
@@ -829,9 +905,25 @@ export class RoomManager {
     targetNumericId: string,
   ): Promise<{ ok: boolean; targetName: string }> {
     const room = this.getRequiredRoomForUser(sender.id);
-    const target = await withDb(this.env, (db) =>
-      findUserByNumericId(db, targetNumericId),
-    );
+    if (room.status !== "lobby") {
+      throw new ApiError(
+        "ROOM_IN_PROGRESS",
+        "Cannot send room invites while a match is in progress.",
+      );
+    }
+    const def = getGameDefinition(room.gameSlug);
+    if (room.players.length >= def.maxPlayers) {
+      throw new ApiError("ROOM_FULL", "This room is already full.");
+    }
+
+    const { target, blockState } = await withDb(this.env, async (db) => {
+      const found = await findUserByNumericId(db, targetNumericId);
+      if (!found) {
+        return { target: null, blockState: "none" as const };
+      }
+      const block = await getBlockState(db, sender.id, found.userId);
+      return { target: found, blockState: block };
+    });
 
     if (!target) {
       throw new ApiError(
@@ -841,6 +933,15 @@ export class RoomManager {
     }
     if (target.userId === sender.id) {
       throw new ApiError("INVALID_TARGET", "You cannot invite yourself.");
+    }
+    if (blockState !== "none") {
+      throw new ApiError("USER_BLOCKED", "You cannot invite this player.");
+    }
+    if (room.bannedUserIds.includes(target.userId)) {
+      throw new ApiError(
+        "BANNED_FROM_ROOM",
+        `${target.name} was removed from this room and cannot be invited.`,
+      );
     }
     if (room.players.some((p) => p.userId === target.userId)) {
       throw new ApiError(
@@ -852,7 +953,6 @@ export class RoomManager {
       throw new ApiError("NOT_FOUND", `${target.name} is currently offline.`);
     }
 
-    const def = getGameDefinition(room.gameSlug);
     this.broadcaster.sendToUser(target.userId, "room:invitation-received", {
       senderName: sender.name,
       gameSlug: room.gameSlug,

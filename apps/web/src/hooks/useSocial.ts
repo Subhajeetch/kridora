@@ -9,9 +9,14 @@ import type {
   MyStatusDTO,
   PresenceUpdateEventPayload,
   UpdateMyStatusInput,
+  UserProfileUpdatedEventPayload,
 } from "@kridora/shared";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { invalidatePublicProfileCache } from "@/hooks/usePublicProfile";
+import { applyOwnProfileUpdate } from "@/hooks/useProfile";
+import {
+  applyPublicProfileUpdate,
+  invalidatePublicProfileCache,
+} from "@/hooks/usePublicProfile";
 import { authClient } from "@/lib/auth-client";
 import {
   acceptFriendRequestApi,
@@ -41,6 +46,7 @@ interface SocialStoreState {
   blocked: BlockedUserDTO[];
   myStatus: MyStatusDTO | null;
   livePresence: Record<string, LivePresenceEntry>;
+  presenceUpdatedAt: Record<string, number>;
   loading: boolean;
   initialized: boolean;
   error: string | null;
@@ -57,6 +63,7 @@ const EMPTY_STATE: SocialStoreState = {
   blocked: [],
   myStatus: null,
   livePresence: {},
+  presenceUpdatedAt: {},
   loading: false,
   initialized: false,
   error: null,
@@ -144,24 +151,44 @@ export async function loadFriendsOverview(
     error: null,
   });
 
+  const requestStartedAt = Date.now();
+
   const promise = fetchFriendsOverviewApi()
     .then((res) => {
       if (store.userId !== userId) return;
       const nextPresence: Record<string, LivePresenceEntry> = {
         ...store.livePresence,
       };
-      for (const friend of res.friends) {
+      const nextUpdatedAt: Record<string, number> = {
+        ...store.presenceUpdatedAt,
+      };
+      const mergedFriends = res.friends.map((friend) => {
+        const recentEventAt = store.presenceUpdatedAt[friend.numericId] ?? 0;
+        const newerLive =
+          recentEventAt > requestStartedAt
+            ? store.livePresence[friend.numericId]
+            : undefined;
+        if (newerLive) {
+          return {
+            ...friend,
+            presence: newerLive.presence,
+            customStatus: newerLive.customStatus,
+          };
+        }
         nextPresence[friend.numericId] = {
           presence: friend.presence,
           customStatus: getActiveCustomStatus(friend.customStatus),
         };
-      }
+        nextUpdatedAt[friend.numericId] = requestStartedAt;
+        return friend;
+      });
       setStore({
-        friends: res.friends,
+        friends: mergedFriends,
         incomingRequests: res.incomingRequests,
         outgoingRequests: res.outgoingRequests,
         blocked: res.blocked,
         livePresence: nextPresence,
+        presenceUpdatedAt: nextUpdatedAt,
         initialized: true,
         loading: false,
         error: null,
@@ -346,6 +373,10 @@ export function useSocialRealtimeSync() {
           customStatus: activeCustom,
         },
       };
+      const nextUpdatedAt: Record<string, number> = {
+        ...store.presenceUpdatedAt,
+        [payload.numericId]: Date.now(),
+      };
 
       const nextFriends = store.friends.map((f) =>
         f.numericId === payload.numericId
@@ -360,7 +391,50 @@ export function useSocialRealtimeSync() {
       setStore({
         friends: nextFriends,
         livePresence: nextPresence,
+        presenceUpdatedAt: nextUpdatedAt,
       });
+    }
+
+    function onUserProfileUpdated(payload: UserProfileUpdatedEventPayload) {
+      if (store.userId !== activeUserId) return;
+      applyOwnProfileUpdate(payload);
+      applyPublicProfileUpdate(payload);
+
+      if (payload.name === undefined && payload.image === undefined) {
+        return;
+      }
+
+      const patchIdentity = <
+        T extends { numericId: string; name: string; image: string | null },
+      >(
+        items: readonly T[],
+      ): { next: T[]; changed: boolean } => {
+        let changed = false;
+        const next = items.map((item) => {
+          if (item.numericId !== payload.numericId) return item;
+          changed = true;
+          return {
+            ...item,
+            ...(payload.name !== undefined ? { name: payload.name } : {}),
+            ...(payload.image !== undefined ? { image: payload.image } : {}),
+          };
+        });
+        return { next, changed };
+      };
+
+      const fRes = patchIdentity(store.friends);
+      const inRes = patchIdentity(store.incomingRequests);
+      const outRes = patchIdentity(store.outgoingRequests);
+      const blkRes = patchIdentity(store.blocked);
+
+      if (fRes.changed || inRes.changed || outRes.changed || blkRes.changed) {
+        setStore({
+          ...(fRes.changed ? { friends: fRes.next } : {}),
+          ...(inRes.changed ? { incomingRequests: inRes.next } : {}),
+          ...(outRes.changed ? { outgoingRequests: outRes.next } : {}),
+          ...(blkRes.changed ? { blocked: blkRes.next } : {}),
+        });
+      }
     }
 
     function onSelfStatusUpdated(payload: MyStatusDTO) {
@@ -391,12 +465,14 @@ export function useSocialRealtimeSync() {
     }
 
     socket.on("presence:update", onPresenceUpdate);
+    socket.on("user:profile-updated", onUserProfileUpdated);
     socket.on("status:self-updated", onSelfStatusUpdated);
     socket.on("friends:updated", onFriendsUpdated);
     socket.on("connect", onReconnect);
 
     return () => {
       socket.off("presence:update", onPresenceUpdate);
+      socket.off("user:profile-updated", onUserProfileUpdated);
       socket.off("status:self-updated", onSelfStatusUpdated);
       socket.off("friends:updated", onFriendsUpdated);
       socket.off("connect", onReconnect);

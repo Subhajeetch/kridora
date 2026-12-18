@@ -8,6 +8,7 @@ import {
   type ConversationDTO,
   type MessageReactionSummaryDTO,
   type PresenceUpdateEventPayload,
+  type UserProfileUpdatedEventPayload,
 } from "@kridora/shared";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useProfile } from "@/hooks/useProfile";
@@ -20,6 +21,7 @@ import {
   getActiveCustomStatus,
   openOrCreateDmApi,
   sendMessageApi,
+  sendRoomInviteDmApi,
   setConversationMutedApi,
   toggleReactionApi,
 } from "@/lib/social-api";
@@ -576,6 +578,7 @@ export async function sendChatMessage(
     senderNumericId,
     kind: "text",
     body: trimmed,
+    invite: null,
     clientId,
     createdAt: nowIso,
     reactions: [],
@@ -662,6 +665,56 @@ export async function sendChatMessage(
     });
     return false;
   }
+}
+
+export async function sendRoomInviteToFriend(
+  targetNumericId: string,
+): Promise<string> {
+  const clientId = crypto.randomUUID();
+  const res = await sendRoomInviteDmApi(targetNumericId, clientId);
+  const existingThread = store.threads[res.conversationId];
+  const nextThreads = existingThread
+    ? {
+        ...store.threads,
+        [res.conversationId]: {
+          ...existingThread,
+          messages: mergeMessageIntoThread(
+            existingThread.messages,
+            res.message,
+          ),
+        },
+      }
+    : store.threads;
+
+  const convExists = store.conversations.some(
+    (c) => c.id === res.conversationId,
+  );
+  const nextConversations = convExists
+    ? sortConversations(
+        store.conversations.map((conv) =>
+          conv.id === res.conversationId
+            ? {
+                ...conv,
+                lastMessageId: res.message.id,
+                lastMessagePreview: buildSnippet(res.message.body),
+                lastMessageSenderNumericId: res.message.senderNumericId,
+                lastMessageAt: res.message.createdAt,
+              }
+            : conv,
+        ),
+      )
+    : store.conversations;
+
+  setStore({
+    conversations: nextConversations,
+    threads: nextThreads,
+  });
+
+  if (!convExists && store.userId) {
+    void loadConversations(store.userId, true);
+  }
+
+  return res.conversationId;
 }
 
 export function removeFailedChatMessage(
@@ -976,6 +1029,54 @@ export function useChatsRealtimeSync() {
       });
     }
 
+    function onUserProfileUpdated(payload: UserProfileUpdatedEventPayload) {
+      if (store.userId !== activeUserId) return;
+      if (payload.name === undefined && payload.image === undefined) return;
+
+      const convMatched = store.conversations.some(
+        (c) => c.peer.numericId === payload.numericId,
+      );
+      const toastMatched =
+        store.latestMessageToast?.senderNumericId === payload.numericId;
+      if (!convMatched && !toastMatched) return;
+
+      setStore({
+        ...(convMatched
+          ? {
+              conversations: store.conversations.map((c) =>
+                c.peer.numericId === payload.numericId
+                  ? {
+                      ...c,
+                      peer: {
+                        ...c.peer,
+                        ...(payload.name !== undefined
+                          ? { name: payload.name }
+                          : {}),
+                        ...(payload.image !== undefined
+                          ? { image: payload.image }
+                          : {}),
+                      },
+                    }
+                  : c,
+              ),
+            }
+          : {}),
+        ...(toastMatched && store.latestMessageToast
+          ? {
+              latestMessageToast: {
+                ...store.latestMessageToast,
+                ...(payload.name !== undefined
+                  ? { senderName: payload.name }
+                  : {}),
+                ...(payload.image !== undefined
+                  ? { senderImage: payload.image }
+                  : {}),
+              },
+            }
+          : {}),
+      });
+    }
+
     function onReconnect() {
       void loadConversations(activeUserId, true);
       if (store.activeConversationId) {
@@ -992,6 +1093,7 @@ export function useChatsRealtimeSync() {
     socket.on("chat:typing", onChatTyping);
     socket.on("chat:conversation-updated", onConversationUpdated);
     socket.on("presence:update", onPresenceUpdate);
+    socket.on("user:profile-updated", onUserProfileUpdated);
     socket.on("connect", onReconnect);
 
     return () => {
@@ -1001,6 +1103,7 @@ export function useChatsRealtimeSync() {
       socket.off("chat:typing", onChatTyping);
       socket.off("chat:conversation-updated", onConversationUpdated);
       socket.off("presence:update", onPresenceUpdate);
+      socket.off("user:profile-updated", onUserProfileUpdated);
       socket.off("connect", onReconnect);
     };
   }, [userId]);

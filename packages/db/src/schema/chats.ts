@@ -13,7 +13,7 @@ import { user } from "./auth";
 export const CONVERSATION_KINDS = ["dm"] as const;
 export type ConversationKind = (typeof CONVERSATION_KINDS)[number];
 
-export const MESSAGE_KINDS = ["text"] as const;
+export const MESSAGE_KINDS = ["text", "room_invite"] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
 
 /**
@@ -94,7 +94,7 @@ export const conversationMembers = sqliteTable(
 );
 
 /**
- * Persistent chat messages (plaintext + Unicode emojis only).
+ * Persistent chat messages (plaintext + Unicode emojis, or room invite cards).
  * `UNIQUE(sender_id, client_id)` enables safe client-side retry idempotency.
  */
 export const messages = sqliteTable(
@@ -111,6 +111,7 @@ export const messages = sqliteTable(
       .references(() => user.id, { onDelete: "cascade" }),
     kind: text("kind").$type<MessageKind>().notNull().default("text"),
     body: text("body").notNull(),
+    metadata: text("metadata"),
     clientId: text("client_id"),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
@@ -124,7 +125,7 @@ export const messages = sqliteTable(
       t.id,
     ),
     index("messages_sender_idx").on(t.senderId),
-    check("messages_kind_valid", sql`${t.kind} IN ('text')`),
+    check("messages_kind_valid", sql`${t.kind} IN ('text', 'room_invite')`),
     check(
       "messages_body_valid",
       sql`length(trim(${t.body})) > 0 AND length(${t.body}) <= 2000`,

@@ -99,6 +99,10 @@ export const notifications = sqliteTable(
     readAt: integer("read_at", { mode: "timestamp_ms" }),
     icon: text("icon").$type<NotificationIcon>(),
     imageUrl: text("image_url"),
+    /** Optional actor user whose live profile (avatar/name) hydrates this notification at read time. */
+    actorUserId: text("actor_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     badgeText: text("badge_text"),
     idempotencyKey: text("idempotency_key").unique(),
     referenceType: text("reference_type"),
@@ -119,6 +123,7 @@ export const notifications = sqliteTable(
   (t) => [
     index("notifications_user_created_id_idx").on(t.userId, t.createdAt, t.id),
     index("notifications_user_unread_idx").on(t.userId, t.isRead),
+    index("notifications_actor_user_idx").on(t.actorUserId),
     check("notifications_title_non_empty", sql`length(trim(${t.title})) > 0`),
     check(
       "notifications_message_non_empty",

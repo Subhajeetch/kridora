@@ -1,19 +1,41 @@
 import {
   createNotification,
+  getActorNotificationBroadcastTargets,
+  getOrCreateNumericId,
   getUnreadNotificationCount,
+  getUserFriendIds,
   type Database,
-  type NotificationRow,
+  type HydratedNotificationRow,
 } from "@kridora/db";
 import {
   createNotificationSchema,
   type CreateNotificationSchemaInput,
+  type NotificationActorDTO,
   type NotificationDTO,
 } from "@kridora/shared";
 import type { WaitUntilContext } from "./db";
-import { pushUserEventInHub } from "../realtime/hub-client";
+import { sanitizePublicImageUrl } from "./rate-limit";
+import {
+  pushMultiUserEventsInHub,
+  pushUserEventInHub,
+  syncUserProfileInHub,
+  type HubEventDelivery,
+} from "../realtime/hub-client";
 import type { Env } from "../types";
 
-export function toNotificationDTO(row: NotificationRow): NotificationDTO {
+export function toNotificationDTO(
+  row: HydratedNotificationRow,
+): NotificationDTO {
+  const actor: NotificationActorDTO | null = row.actor
+    ? {
+        numericId: row.actor.numericId,
+        name: row.actor.name,
+        image: sanitizePublicImageUrl(row.actor.image),
+        isAnonymous: row.actor.isAnonymous,
+        isVerified: row.actor.isVerified,
+      }
+    : null;
+
   return {
     id: row.id,
     category: row.category,
@@ -27,7 +49,10 @@ export function toNotificationDTO(row: NotificationRow): NotificationDTO {
     isRead: Boolean(row.isRead),
     readAt: row.readAt ? row.readAt.toISOString() : null,
     icon: row.icon ?? null,
-    imageUrl: row.imageUrl ?? null,
+    imageUrl: actor
+      ? actor.image
+      : sanitizePublicImageUrl(row.imageUrl ?? null),
+    actor,
     badgeText: row.badgeText ?? null,
     referenceType: row.referenceType ?? null,
     referenceId: row.referenceId ?? null,
@@ -73,6 +98,7 @@ export async function notifyUser(
     actionButtons: parsed.actionButtons,
     icon: parsed.icon ?? null,
     imageUrl: parsed.imageUrl ?? null,
+    actorUserId: parsed.actorUserId ?? null,
     badgeText: parsed.badgeText ?? null,
     idempotencyKey: parsed.idempotencyKey,
     referenceType: parsed.referenceType,
@@ -137,4 +163,93 @@ export async function syncNotificationsReadAll(
     pushUserEventInHub(env, userId, "notification:read-all", { unreadCount }),
     waitUntilCtx,
   );
+}
+
+/**
+ * Pushes a live `"notification:actor-updated"` update to all online recipients who hold
+ * active notifications authored by `actorUserId`, keeping avatars/names synced without reload.
+ */
+export async function broadcastNotificationActorUpdate(
+  db: Database,
+  env: Env,
+  actorUserId: string,
+  waitUntilCtx?: WaitUntilContext,
+): Promise<void> {
+  const task = (async () => {
+    const target = await getActorNotificationBroadcastTargets(db, actorUserId);
+    if (
+      !target ||
+      !target.actorNumericId ||
+      target.recipientUserIds.length === 0
+    ) {
+      return;
+    }
+
+    const cleanImage = sanitizePublicImageUrl(target.image);
+    const deliveries: HubEventDelivery[] = target.recipientUserIds.map(
+      (recipientId) => ({
+        userId: recipientId,
+        event: "notification:actor-updated",
+        data: {
+          actorNumericId: target.actorNumericId!,
+          image: cleanImage,
+          name: target.name,
+        },
+      }),
+    );
+
+    await pushMultiUserEventsInHub(env, deliveries);
+  })();
+
+  await schedulePush(task, waitUntilCtx);
+}
+
+/**
+ * Broadcasts a user's live profile updates (name, avatar, banner) to online friends,
+ * active room members, own open tabs, and notification recipients in a single pass.
+ */
+export async function broadcastUserProfileUpdate(
+  db: Database,
+  env: Env,
+  userId: string,
+  patch: {
+    name?: string;
+    image?: string | null;
+    bannerImage?: string | null;
+    bannerColor?: string | null;
+  },
+  waitUntilCtx?: WaitUntilContext,
+): Promise<void> {
+  const task = (async () => {
+    const [numericId, friendIds] = await Promise.all([
+      getOrCreateNumericId(db, userId),
+      getUserFriendIds(db, userId),
+    ]);
+
+    const cleanPatch = {
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.image !== undefined
+        ? { image: sanitizePublicImageUrl(patch.image) }
+        : {}),
+      ...(patch.bannerImage !== undefined
+        ? { bannerImage: sanitizePublicImageUrl(patch.bannerImage) }
+        : {}),
+      ...(patch.bannerColor !== undefined
+        ? { bannerColor: patch.bannerColor }
+        : {}),
+    };
+
+    await syncUserProfileInHub(env, {
+      userId,
+      numericId,
+      ...cleanPatch,
+      recipientUserIds: friendIds,
+    });
+
+    if (patch.name !== undefined || patch.image !== undefined) {
+      await broadcastNotificationActorUpdate(db, env, userId, undefined);
+    }
+  })();
+
+  await schedulePush(task, waitUntilCtx);
 }
