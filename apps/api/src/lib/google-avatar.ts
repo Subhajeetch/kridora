@@ -3,6 +3,7 @@ import { eq, schema, type Database } from "@kridora/db";
 import { IMAGE_UPLOAD_PRESETS } from "@kridora/shared";
 import { invalidateSessionCache } from "../middleware/security";
 import type { Env } from "../types";
+import { broadcastNotificationActorUpdate } from "./notifications";
 import {
   deleteImageFromR2,
   inspectAndValidateImage,
@@ -318,6 +319,7 @@ export async function syncGoogleAvatarToR2(
         .set({ image: uploaded.url, updatedAt: new Date() })
         .where(eq(schema.user.id, userId));
       invalidateSessionCache();
+      await broadcastNotificationActorUpdate(db, env, userId);
     } catch (err) {
       await deleteImageFromR2(env, uploaded.key).catch(() => undefined);
       throw err;

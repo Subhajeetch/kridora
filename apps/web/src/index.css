@@ -361,7 +361,6 @@
 }
 
 @layer utilities {
-
   /* Hide native scrollbars while preserving smooth touch, trackpad, and wheel scrolling */
   .no-scrollbar {
     scrollbar-width: none;
@@ -370,5 +369,117 @@
 
   .no-scrollbar::-webkit-scrollbar {
     display: none;
+  }
+}
+
+/* ==========================================================================
+   Auto-hiding Mobile / Spotify-style Overlay Scrollbars
+   Progressive enhancement: falls back cleanly to browser-native or thin
+   scrollbars if JS is unavailable or native scrollbar hiding is unsupported.
+   ========================================================================== */
+@supports (scrollbar-width: thin) {
+  html:not(.kridora-overlay-scrollbars) * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(88, 56, 38, 0.28) transparent;
+  }
+
+  html:not(.kridora-overlay-scrollbars) .dark * {
+    scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  }
+}
+
+html.kridora-overlay-scrollbars,
+html.kridora-overlay-scrollbars * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html.kridora-overlay-scrollbars::-webkit-scrollbar,
+html.kridora-overlay-scrollbars *::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+.kridora-osb-host {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  contain: layout style;
+}
+
+.kridora-osb-track {
+  position: fixed;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity;
+}
+
+.kridora-osb-track.is-visible {
+  opacity: 1;
+  transition-duration: 110ms;
+}
+
+.kridora-osb-thumb {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  background: rgba(82, 52, 36, 0.32);
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.45);
+  transition:
+    background-color 140ms ease,
+    width 140ms ease,
+    height 140ms ease;
+  will-change: transform;
+}
+
+.kridora-osb-thumb::before {
+  content: "";
+  position: absolute;
+  inset: -4px -5px;
+}
+
+.kridora-osb-track.is-vertical .kridora-osb-thumb {
+  top: 0;
+  right: 0;
+  width: 5px;
+}
+
+.kridora-osb-track.is-vertical .kridora-osb-thumb:hover,
+.kridora-osb-track.is-vertical .kridora-osb-thumb.is-dragging {
+  width: 7px;
+  background: rgba(82, 52, 36, 0.58);
+}
+
+.kridora-osb-track.is-horizontal .kridora-osb-thumb {
+  left: 0;
+  bottom: 0;
+  height: 5px;
+}
+
+.kridora-osb-track.is-horizontal .kridora-osb-thumb:hover,
+.kridora-osb-track.is-horizontal .kridora-osb-thumb.is-dragging {
+  height: 7px;
+  background: rgba(82, 52, 36, 0.58);
+}
+
+.kridora-osb-track.is-dark .kridora-osb-thumb {
+  background: rgba(255, 255, 255, 0.34);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.38);
+}
+
+.kridora-osb-track.is-dark .kridora-osb-thumb:hover,
+.kridora-osb-track.is-dark .kridora-osb-thumb.is-dragging {
+  background: rgba(255, 255, 255, 0.58);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kridora-osb-track,
+  .kridora-osb-thumb {
+    transition: none;
   }
 }

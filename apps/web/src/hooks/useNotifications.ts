@@ -139,6 +139,24 @@ function mergeUniqueById(
   return Array.from(map.values());
 }
 
+function patchNotificationActor(
+  item: NotificationDTO,
+  payload: { actorNumericId: string; image: string | null; name?: string },
+): NotificationDTO {
+  if (!item.actor || item.actor.numericId !== payload.actorNumericId) {
+    return item;
+  }
+  return {
+    ...item,
+    imageUrl: payload.image,
+    actor: {
+      ...item.actor,
+      image: payload.image,
+      ...(payload.name ? { name: payload.name } : {}),
+    },
+  };
+}
+
 export function resetNotificationsStore(userId: string | null = null): void {
   inFlightUnread = null;
   inFlightList = null;
@@ -518,6 +536,32 @@ export function useNotificationRealtimeSync() {
       });
     }
 
+    function onActorUpdated(payload: {
+      actorNumericId: string;
+      image: string | null;
+      name?: string;
+    }) {
+      if (store.userId !== userId) return;
+
+      let itemsChanged = false;
+      const nextItems = store.items.map((item) => {
+        const patched = patchNotificationActor(item, payload);
+        if (patched !== item) itemsChanged = true;
+        return patched;
+      });
+
+      const nextToast = store.latestToast
+        ? patchNotificationActor(store.latestToast, payload)
+        : null;
+      const toastChanged = nextToast !== store.latestToast;
+
+      if (!itemsChanged && !toastChanged) return;
+      setStore({
+        ...(itemsChanged ? { items: nextItems } : {}),
+        ...(toastChanged ? { latestToast: nextToast } : {}),
+      });
+    }
+
     function onReconnect() {
       if (userId) {
         void fetchUnreadNotificationCount(userId);
@@ -527,12 +571,14 @@ export function useNotificationRealtimeSync() {
     socket.on("notification:new", onNewNotification);
     socket.on("notification:read", onReadSync);
     socket.on("notification:read-all", onReadAllSync);
+    socket.on("notification:actor-updated", onActorUpdated);
     socket.on("connect", onReconnect);
 
     return () => {
       socket.off("notification:new", onNewNotification);
       socket.off("notification:read", onReadSync);
       socket.off("notification:read-all", onReadAllSync);
+      socket.off("notification:actor-updated", onActorUpdated);
       socket.off("connect", onReconnect);
     };
   }, [userId]);

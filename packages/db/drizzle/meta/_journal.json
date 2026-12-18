@@ -36,6 +36,20 @@
       "when": 1797516675334,
       "tag": "0004_superb_exodus",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797594368640,
+      "tag": "0005_quiet_liz_osborn",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797598296217,
+      "tag": "0006_steep_meteorite",
+      "breakpoints": true
     }
   ]
 }

@@ -1,10 +1,8 @@
 import type { NotificationDTO } from "@kridora/shared";
 import { AlertCircle, Loader2, Trash2 } from "lucide-react";
 import { useState } from "react";
-import {
-  formatNotificationTime,
-  getNotificationVisualStyle,
-} from "@/components/notifications/notification-ui";
+import { NotificationAvatar } from "@/components/notifications/NotificationAvatar";
+import { formatNotificationTime } from "@/components/notifications/notification-ui";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,7 +22,6 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { cn } from "@/lib/utils";
 
 interface NotificationDeleteConfirmModalProps {
   notification: NotificationDTO | null;
@@ -53,10 +50,6 @@ export function NotificationDeleteConfirmModal({
 
   if (!notification) return null;
 
-  const { Icon, badgeClass } = getNotificationVisualStyle(
-    notification.category,
-    notification.icon,
-  );
   const relativeTime = formatNotificationTime(notification.createdAt);
 
   function handleCloseRequest(nextOpen: boolean) {
@@ -85,22 +78,12 @@ export function NotificationDeleteConfirmModal({
   const previewCard = (
     <div className="space-y-3">
       <div className="flex items-start gap-3 rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-3.5">
-        <div
-          className={cn(
-            "grid size-10 shrink-0 place-items-center overflow-hidden rounded-full",
-            badgeClass,
-          )}
-        >
-          {notification.imageUrl ? (
-            <img
-              src={notification.imageUrl}
-              alt=""
-              className="size-full object-cover"
-            />
-          ) : (
-            <Icon className="size-4.5" />
-          )}
-        </div>
+        <NotificationAvatar
+          notification={notification}
+          sizeClassName="size-10"
+          iconClassName="size-4.5"
+          loading="eager"
+        />
 
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">

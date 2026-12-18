@@ -4,6 +4,7 @@ import {
   CHAT_MESSAGES_PAGE_SIZE,
   CUSTOM_STATUS_MAX_LENGTH,
 } from "./constants";
+import type { GameSlug } from "./games/registry";
 
 export const PRESENCE_MODES = ["online", "idle", "offline"] as const;
 export type PresenceMode = (typeof PRESENCE_MODES)[number];
@@ -138,12 +139,23 @@ export interface MessageReactionSummaryDTO {
   reactedByMe: boolean;
 }
 
+export const CHAT_MESSAGE_KINDS = ["text", "room_invite"] as const;
+export type ChatMessageKind = (typeof CHAT_MESSAGE_KINDS)[number];
+
+export interface RoomInviteMessageData {
+  inviteToken: string;
+  roomCode: string;
+  gameSlug: GameSlug;
+  gameName: string;
+}
+
 export interface ChatMessageDTO {
   id: string;
   conversationId: string;
   senderNumericId: string;
-  kind: "text";
+  kind: ChatMessageKind;
   body: string;
+  invite: RoomInviteMessageData | null;
   clientId: string | null;
   createdAt: string;
   reactions: MessageReactionSummaryDTO[];
@@ -189,6 +201,12 @@ export interface SendMessageResponse {
   duplicate: boolean;
 }
 
+export interface SendRoomInviteDmResponse {
+  conversationId: string;
+  message: ChatMessageDTO;
+  duplicate: boolean;
+}
+
 export interface ToggleReactionResponse {
   conversationId: string;
   messageId: string;
@@ -206,6 +224,14 @@ export interface PresenceUpdateEventPayload {
   numericId: string;
   presence: EffectivePresence;
   customStatus: CustomStatusDTO | null;
+}
+
+export interface UserProfileUpdatedEventPayload {
+  numericId: string;
+  name?: string;
+  image?: string | null;
+  bannerImage?: string | null;
+  bannerColor?: string | null;
 }
 
 export interface FriendsUpdatedEventPayload {
@@ -404,8 +430,16 @@ export const chatTypingSchema = z.object({
   isTyping: z.boolean(),
 });
 
+export const sendRoomInviteDmBodySchema = z.object({
+  targetNumericId: playerNumericIdSchema,
+  clientId: z.string().trim().min(1).max(128).optional(),
+});
+
 export type UpdateMyStatusInput = z.input<typeof updateMyStatusSchema>;
 export type SendMessageBodyInput = z.input<typeof sendMessageBodySchema>;
+export type SendRoomInviteDmBodyInput = z.input<
+  typeof sendRoomInviteDmBodySchema
+>;
 export type ToggleReactionBodyInput = z.input<typeof toggleReactionBodySchema>;
 export type UpdateMuteBodyInput = z.input<typeof updateMuteBodySchema>;
 export type ChatTypingPayload = z.input<typeof chatTypingSchema>;

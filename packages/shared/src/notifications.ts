@@ -63,6 +63,14 @@ export interface NotificationActionButton {
   completedLabel?: string;
 }
 
+export interface NotificationActorDTO {
+  numericId: string | null;
+  name: string;
+  image: string | null;
+  isAnonymous: boolean;
+  isVerified: boolean;
+}
+
 export interface NotificationDTO {
   id: string;
   category: NotificationCategory;
@@ -77,6 +85,7 @@ export interface NotificationDTO {
   readAt: string | null;
   icon: NotificationIcon | null;
   imageUrl: string | null;
+  actor: NotificationActorDTO | null;
   badgeText: string | null;
   referenceType: string | null;
   referenceId: string | null;
@@ -207,6 +216,7 @@ const notificationPayloadFields = {
     .default([]),
   icon: z.enum(NOTIFICATION_ICONS).nullable().optional(),
   imageUrl: safeNotificationUrlSchema.nullable().optional(),
+  actorUserId: z.string().trim().min(1).max(128).nullable().optional(),
   badgeText: z.string().trim().min(1).max(32).nullable().optional(),
   idempotencyKey: z.string().trim().min(1).max(200).optional(),
   referenceType: z.string().trim().min(1).max(64).optional(),

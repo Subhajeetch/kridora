@@ -5,6 +5,7 @@ import {
   listConversationMessages,
   listUserConversations,
   sendDirectMessage,
+  sendRoomInviteMessage,
   setConversationMuted,
   toggleMessageReaction,
   type HydratedConversationRecord,
@@ -13,9 +14,11 @@ import {
 import {
   computeEffectivePresence,
   conversationIdSchema,
+  isKnownGameSlug,
   listMessagesQuerySchema,
   messageIdSchema,
   sendMessageBodySchema,
+  sendRoomInviteDmBodySchema,
   targetNumericIdBodySchema,
   toggleReactionBodySchema,
   updateMuteBodySchema,
@@ -26,6 +29,7 @@ import {
   type ConversationMessagesResponse,
   type ConversationsListResponse,
   type SendMessageResponse,
+  type SendRoomInviteDmResponse,
   type ToggleReactionResponse,
   type UpdateMuteResponse,
 } from "@kridora/shared";
@@ -40,6 +44,7 @@ import {
 } from "../../lib/rate-limit";
 import { requireAuth, sessionMiddleware } from "../../middleware/security";
 import {
+  getUserRoomInviteInfoFromHub,
   pushMultiUserEventsInHub,
   pushUserEventInHub,
   queryOnlineUsersInHub,
@@ -52,6 +57,14 @@ const sendMessageRateLimiter = createEndpointRateLimiter({
   ipMax: 90,
   message:
     "You are sending messages too quickly. Please wait a moment and try again.",
+});
+
+const roomInviteDmRateLimiter = createEndpointRateLimiter({
+  windowMs: 30_000,
+  userMax: 15,
+  ipMax: 45,
+  message:
+    "You are sending room invites too quickly. Please wait a moment and try again.",
 });
 
 const reactionRateLimiter = createEndpointRateLimiter({
@@ -124,16 +137,79 @@ function toConversationDTO(
 }
 
 function toChatMessageDTO(row: HydratedMessageRecord): ChatMessageDTO {
+  const invite =
+    row.kind === "room_invite" &&
+    row.invite &&
+    isKnownGameSlug(row.invite.gameSlug)
+      ? {
+          inviteToken: row.invite.inviteToken,
+          roomCode: row.invite.roomCode,
+          gameSlug: row.invite.gameSlug,
+          gameName: row.invite.gameName,
+        }
+      : null;
+
   return {
     id: row.id,
     conversationId: row.conversationId,
     senderNumericId: row.senderNumericId,
-    kind: row.kind,
+    kind: invite ? "room_invite" : "text",
     body: row.body,
+    invite,
     clientId: row.clientId,
     createdAt: row.createdAt.toISOString(),
     reactions: row.reactions,
   };
+}
+
+async function dispatchChatMessageEvents(
+  c: { env: AppContext["Bindings"] } & Parameters<typeof getWaitUntilCtx>[0],
+  params: {
+    conversationId: string;
+    dto: ChatMessageDTO;
+    senderUserId: string;
+    senderNumericId: string;
+    senderName: string;
+    senderImage: string | null | undefined;
+    peerUserId: string;
+    isMutedForPeer: boolean;
+  },
+): Promise<void> {
+  const senderSummary = {
+    numericId: params.senderNumericId,
+    name: params.senderName,
+    image: sanitizePublicImageUrl(params.senderImage ?? null),
+  };
+
+  const peerPayload: ChatMessageEventPayload = {
+    conversationId: params.conversationId,
+    message: params.dto,
+    sender: senderSummary,
+    isMutedForRecipient: params.isMutedForPeer,
+  };
+
+  const selfTabsPayload: ChatMessageEventPayload = {
+    conversationId: params.conversationId,
+    message: params.dto,
+    sender: senderSummary,
+    isMutedForRecipient: true,
+  };
+
+  await scheduleBackground(
+    pushMultiUserEventsInHub(c.env, [
+      {
+        userId: params.peerUserId,
+        event: "chat:message",
+        data: peerPayload,
+      },
+      {
+        userId: params.senderUserId,
+        event: "chat:message",
+        data: selfTabsPayload,
+      },
+    ]),
+    getWaitUntilCtx(c),
+  );
 }
 
 export const chatsRoutes = new Hono<AppContext>();
@@ -275,44 +351,124 @@ chatsRoutes.post("/chats/:conversationId/messages", async (c) => {
   const dto = toChatMessageDTO(result.message);
 
   if (!result.duplicate) {
-    const senderSummary = {
-      numericId: senderNumericId,
-      name: user.name,
-      image: sanitizePublicImageUrl(user.image),
-    };
-
-    const peerPayload: ChatMessageEventPayload = {
+    await dispatchChatMessageEvents(c, {
       conversationId: parsedConvId.data,
-      message: dto,
-      sender: senderSummary,
-      isMutedForRecipient: result.isMutedForPeer,
-    };
-
-    const selfTabsPayload: ChatMessageEventPayload = {
-      conversationId: parsedConvId.data,
-      message: dto,
-      sender: senderSummary,
-      isMutedForRecipient: true,
-    };
-
-    await scheduleBackground(
-      pushMultiUserEventsInHub(c.env, [
-        {
-          userId: result.peerUserId,
-          event: "chat:message",
-          data: peerPayload,
-        },
-        {
-          userId: user.id,
-          event: "chat:message",
-          data: selfTabsPayload,
-        },
-      ]),
-      getWaitUntilCtx(c),
-    );
+      dto,
+      senderUserId: user.id,
+      senderNumericId,
+      senderName: user.name,
+      senderImage: user.image,
+      peerUserId: result.peerUserId,
+      isMutedForPeer: result.isMutedForPeer,
+    });
   }
 
   const response: SendMessageResponse = {
+    message: dto,
+    duplicate: result.duplicate,
+  };
+
+  applyPrivateNoStoreHeaders(c);
+  return c.json(response, result.duplicate ? 200 : 201);
+});
+
+/** POST /api/chats/dm/room-invite — Sends a rich room invite card directly into a friend's DM. */
+chatsRoutes.post("/chats/dm/room-invite", async (c) => {
+  const user = c.get("user")!;
+  roomInviteDmRateLimiter.enforce(c, user.id);
+
+  const rawBody = await c.req.json().catch(() => null);
+  const parsedBody = sendRoomInviteDmBodySchema.safeParse(rawBody);
+  if (!parsedBody.success) {
+    throw new ApiError(
+      "VALIDATION_ERROR",
+      parsedBody.error.issues[0]?.message ?? "Invalid target Player ID.",
+    );
+  }
+
+  const db = c.get("getDb")();
+  const target = await findUserByNumericId(db, parsedBody.data.targetNumericId);
+  if (!target) {
+    throw new ApiError(
+      "USER_NOT_FOUND",
+      "This player profile could not be found.",
+    );
+  }
+  if (target.userId === user.id) {
+    throw new ApiError(
+      "CANNOT_MESSAGE_SELF",
+      "You cannot send a room invite to yourself.",
+    );
+  }
+
+  const roomInfo = await getUserRoomInviteInfoFromHub(
+    c.env,
+    user.id,
+    target.userId,
+  );
+  if (!roomInfo) {
+    throw new ApiError("NOT_IN_ROOM", "You are not currently in a room.");
+  }
+  if (roomInfo.status !== "lobby") {
+    throw new ApiError(
+      "ROOM_IN_PROGRESS",
+      "Cannot send room invites while a match is in progress.",
+    );
+  }
+  if (roomInfo.isFull) {
+    throw new ApiError("ROOM_FULL", "This room is already full.");
+  }
+  if (roomInfo.targetBanned) {
+    throw new ApiError(
+      "BANNED_FROM_ROOM",
+      `${target.name} was removed from this room and cannot be invited.`,
+    );
+  }
+  if (roomInfo.targetAlreadyInRoom) {
+    throw new ApiError(
+      "INVALID_TARGET",
+      `${target.name} is already in your room.`,
+    );
+  }
+
+  const [conv, senderNumericId] = await Promise.all([
+    getOrCreateDmConversation(db, user.id, target.userId),
+    getOrCreateNumericId(db, user.id),
+  ]);
+
+  const result = await sendRoomInviteMessage(
+    db,
+    conv.id,
+    user.id,
+    senderNumericId,
+    {
+      invite: {
+        inviteToken: roomInfo.inviteToken,
+        roomCode: roomInfo.code,
+        gameSlug: roomInfo.gameSlug,
+        gameName: roomInfo.gameName,
+      },
+      clientId: parsedBody.data.clientId,
+    },
+  );
+
+  const dto = toChatMessageDTO(result.message);
+
+  if (!result.duplicate) {
+    await dispatchChatMessageEvents(c, {
+      conversationId: conv.id,
+      dto,
+      senderUserId: user.id,
+      senderNumericId,
+      senderName: user.name,
+      senderImage: user.image,
+      peerUserId: result.peerUserId,
+      isMutedForPeer: result.isMutedForPeer,
+    });
+  }
+
+  const response: SendRoomInviteDmResponse = {
+    conversationId: conv.id,
     message: dto,
     duplicate: result.duplicate,
   };

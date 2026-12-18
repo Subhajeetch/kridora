@@ -179,7 +179,7 @@ friendsRoutes.post("/friends/requests", async (c) => {
             title: "New friend request",
             message: `${user.name} sent you a friend request.`,
             followupLink: `/user/${encodeURIComponent(senderNumericId)}`,
-            imageUrl: sanitizePublicImageUrl(user.image),
+            actorUserId: user.id,
             idempotencyKey: result.requestId
               ? `friend_req:${result.requestId}`
               : undefined,
@@ -230,7 +230,7 @@ friendsRoutes.post("/friends/requests", async (c) => {
           title: "Friend request accepted",
           message: `${user.name} is now your friend. Say hi in Chats!`,
           followupLink: `/user/${encodeURIComponent(senderNumericId)}`,
-          imageUrl: sanitizePublicImageUrl(user.image),
+          actorUserId: user.id,
           idempotencyKey: `friend_accept:${pairKey}:${acceptBucket}`,
           referenceType: "friendship",
           referenceId: pairKey,
@@ -342,7 +342,7 @@ friendsRoutes.post("/friends/requests/:numericId/accept", async (c) => {
           title: "Friend request accepted",
           message: `${user.name} accepted your friend request. Say hi in Chats!`,
           followupLink: `/user/${encodeURIComponent(selfNumericId)}`,
-          imageUrl: sanitizePublicImageUrl(user.image),
+          actorUserId: user.id,
           idempotencyKey: `friend_accept:${pairKey}:${acceptBucket}`,
           referenceType: "friendship",
           referenceId: pairKey,

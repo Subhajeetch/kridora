@@ -8,6 +8,7 @@ import type {
   FriendsOverviewResponse,
   MyStatusDTO,
   SendMessageResponse,
+  SendRoomInviteDmResponse,
   ToggleReactionResponse,
   UpdateMuteResponse,
   UpdateMyStatusInput,
@@ -243,6 +244,19 @@ export function sendMessageApi(
       }),
     },
   );
+}
+
+export function sendRoomInviteDmApi(
+  targetNumericId: string,
+  clientId?: string,
+): Promise<SendRoomInviteDmResponse> {
+  return socialRequest<SendRoomInviteDmResponse>("/api/chats/dm/room-invite", {
+    method: "POST",
+    body: JSON.stringify({
+      targetNumericId,
+      ...(clientId ? { clientId } : {}),
+    }),
+  });
 }
 
 export function toggleReactionApi(

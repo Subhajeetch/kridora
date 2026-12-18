@@ -21,6 +21,7 @@ import {
 import { Hono } from "hono";
 import { z } from "zod";
 import { ApiError } from "../../lib/errors";
+import { broadcastUserProfileUpdate } from "../../lib/notifications";
 import {
   deleteImageFromR2,
   extractAssetKeyFromUrl,
@@ -33,6 +34,7 @@ import {
   sanitizePublicImageUrl,
 } from "../../lib/rate-limit";
 import {
+  extractSessionToken,
   invalidateSessionCache,
   requireAuth,
   sessionMiddleware,
@@ -149,7 +151,14 @@ meRoutes.patch("/me/name", requireAuth, async (c) => {
     .set({ name: parsed.data.name, updatedAt: new Date() })
     .where(eq(schema.user.id, user.id));
 
-  invalidateSessionCache();
+  invalidateSessionCache(extractSessionToken(c.req.raw.headers) ?? undefined);
+  await broadcastUserProfileUpdate(
+    db,
+    c.env,
+    user.id,
+    { name: parsed.data.name },
+    getWaitUntilCtx(c),
+  );
 
   return c.json({ ok: true, name: parsed.data.name });
 });
@@ -210,7 +219,7 @@ meRoutes.patch("/me/profile", requireAuth, async (c) => {
       .update(schema.user)
       .set({ image: avatarUrl, updatedAt: now })
       .where(eq(schema.user.id, user.id));
-    invalidateSessionCache();
+    invalidateSessionCache(extractSessionToken(c.req.raw.headers) ?? undefined);
     nextImage = avatarUrl;
   }
 
@@ -237,6 +246,24 @@ meRoutes.patch("/me/profile", requireAuth, async (c) => {
       .update(schema.playerProfiles)
       .set(profilePatch)
       .where(eq(schema.playerProfiles.userId, user.id));
+  }
+
+  if (
+    avatarUrl !== undefined ||
+    bannerColor !== undefined ||
+    removeBannerImage === true
+  ) {
+    await broadcastUserProfileUpdate(
+      db,
+      c.env,
+      user.id,
+      {
+        ...(avatarUrl !== undefined ? { image: nextImage } : {}),
+        ...(removeBannerImage === true ? { bannerImage: null } : {}),
+        ...(bannerColor !== undefined ? { bannerColor: nextBannerColor } : {}),
+      },
+      getWaitUntilCtx(c),
+    );
   }
 
   // Clean up replaced R2 assets after DB writes succeed

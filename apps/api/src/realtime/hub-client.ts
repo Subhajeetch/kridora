@@ -1,8 +1,11 @@
 import type {
+  GameSlug,
   RoomPreview,
+  RoomStatus,
   ServerToClientEvents,
   SocketUser,
 } from "@kridora/shared";
+import { ApiError } from "../lib/errors";
 import type { Env } from "../types";
 
 const INTERNAL_ORIGIN = "https://realtime-hub.internal";
@@ -54,6 +57,76 @@ export async function fetchInvitePreviewFromHub(
   );
   if (!res.ok) return null;
   return (await res.json()) as RoomPreview;
+}
+
+export async function fetchInvitePreviewsBatchFromHub(
+  env: Env,
+  tokens: readonly string[],
+): Promise<Record<string, RoomPreview | null>> {
+  if (tokens.length === 0) return {};
+  const stub = getHubStub(env);
+  const res = await stub.fetch(`${INTERNAL_ORIGIN}/internal/invites/batch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tokens }),
+  });
+  if (!res.ok) return {};
+  const data = (await res.json()) as {
+    previews?: Record<string, RoomPreview | null>;
+  };
+  return data.previews ?? {};
+}
+
+export interface UserRoomInviteInfo {
+  code: string;
+  inviteToken: string;
+  gameSlug: GameSlug;
+  gameName: string;
+  status: RoomStatus;
+  isFull: boolean;
+  targetAlreadyInRoom: boolean;
+  targetBanned: boolean;
+}
+
+export async function getUserRoomInviteInfoFromHub(
+  env: Env,
+  userId: string,
+  targetUserId?: string,
+): Promise<UserRoomInviteInfo | null> {
+  const stub = getHubStub(env);
+  const res = await stub.fetch(`${INTERNAL_ORIGIN}/internal/user-room-invite`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId, targetUserId }),
+  });
+  if (!res.ok) {
+    throw new ApiError(
+      "INTERNAL_ERROR",
+      "Could not verify your current room. Please try again.",
+    );
+  }
+  const data = (await res.json()) as { info?: UserRoomInviteInfo | null };
+  return data.info ?? null;
+}
+
+export async function syncUserProfileInHub(
+  env: Env,
+  params: {
+    userId: string;
+    numericId: string;
+    name?: string;
+    image?: string | null;
+    bannerImage?: string | null;
+    bannerColor?: string | null;
+    recipientUserIds: readonly string[];
+  },
+): Promise<void> {
+  const stub = getHubStub(env);
+  await stub.fetch(`${INTERNAL_ORIGIN}/internal/sync-profile`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
 }
 
 export async function evictUserFromHub(

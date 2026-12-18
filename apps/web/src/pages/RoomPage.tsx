@@ -14,8 +14,6 @@ import {
   Crown,
   Gamepad2,
   Globe,
-  Link as LinkIcon,
-  Loader2,
   Lock,
   LogOut,
   Play,
@@ -472,8 +470,7 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
   const game = getGameDefinition(room.gameSlug);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState<"code" | "link" | null>(null);
-  const [copyingLink, setCopyingLink] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
   const [changeGameOpen, setChangeGameOpen] = useState(false);
   const [gameChangeNotice, setGameChangeNotice] = useState<string | null>(null);
@@ -615,21 +612,13 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
     setLeaveConfirmOpen(true);
   }
 
-  async function copy(kind: "code" | "link") {
+  async function copyCode() {
     try {
-      let text = room.code;
-      if (kind === "link") {
-        setCopyingLink(true);
-        const res = await request("room:get-invite-token", {});
-        text = `${window.location.origin}${res.inviteUrl}`;
-      }
-      await navigator.clipboard.writeText(text);
-      setCopied(kind);
-      setTimeout(() => setCopied(null), 1500);
+      await navigator.clipboard.writeText(room.code);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1500);
     } catch (err) {
       setError(describeError(err) || "Could not copy.");
-    } finally {
-      setCopyingLink(false);
     }
   }
 
@@ -1073,10 +1062,10 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
 
                   <button
                     type="button"
-                    onClick={() => void copy("code")}
+                    onClick={() => void copyCode()}
                     className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/90 px-3.5 text-xs font-semibold text-foreground shadow-xs ring-1 ring-[#7c4e2e]/10 transition-all hover:bg-white active:scale-95 cursor-pointer"
                   >
-                    {copied === "code" ? (
+                    {copiedCode ? (
                       <>
                         <Check className="size-3.5 text-[#1b6b3a]" />
                         <span className="text-[#1b6b3a]">Copied</span>
@@ -1090,37 +1079,17 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                   </button>
                 </div>
 
-                {/* Secondary Share Actions */}
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    disabled={copyingLink}
-                    onClick={() => void copy("link")}
-                    className="h-9.5 w-full"
-                  >
-                    {copyingLink ? (
-                      <Loader2 className="size-3.5 animate-spin text-primary" />
-                    ) : copied === "link" ? (
-                      <Check className="size-3.5 text-[#1b6b3a]" />
-                    ) : (
-                      <LinkIcon className="size-3.5 text-primary" />
-                    )}
-                    <span>{copied === "link" ? "Copied" : "Copy link"}</span>
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setInviteDialogOpen(true)}
-                    className="h-9.5 w-full"
-                  >
-                    <UserPlus className="size-3.5 text-primary" />
-                    <span>Invite ID</span>
-                  </Button>
-                </div>
+                {/* Invite Action */}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setInviteDialogOpen(true)}
+                  className="h-9.5 w-full"
+                >
+                  <UserPlus className="size-3.5 text-primary" />
+                  <span>Invite</span>
+                </Button>
               </div>
             </div>
           </div>
@@ -1141,6 +1110,7 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
       <InviteUserDialog
         open={inviteDialogOpen}
         onOpenChange={setInviteDialogOpen}
+        roomPlayers={room.players}
       />
 
       {profilePreview}

@@ -16,10 +16,8 @@ import { JoinRoomDialog } from "@/components/JoinRoomDialog";
 import { LiquidGlassDock } from "@/components/LiquidGlassDock";
 import { Logo } from "@/components/Logo";
 import { MusicController } from "@/components/MusicController";
-import {
-  formatNotificationTime,
-  getNotificationVisualStyle,
-} from "@/components/notifications/notification-ui";
+import { NotificationAvatar } from "@/components/notifications/NotificationAvatar";
+import { formatNotificationTime } from "@/components/notifications/notification-ui";
 import { RingsBadge } from "@/components/RingsBadge";
 import { QuickStatusModal } from "@/components/social/QuickStatusModal";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -32,6 +30,7 @@ import { useSocialRealtimeSync } from "@/hooks/useSocial";
 import { authClient } from "@/lib/auth-client";
 import { playNotificationSound } from "@/lib/audio-settings";
 import { lazyWithRetry } from "@/lib/chunk-reload";
+import { flashPageScrollbar } from "@/lib/overlay-scrollbars";
 import { getPlayerInitial } from "@/lib/profile-utils";
 import {
   loadNotificationsDialog,
@@ -247,10 +246,14 @@ export function AppShell() {
 
   const isFixedWorkspaceLayout = isFixedChatsLayout || isFixedProfileLayout;
 
-  // Reset scroll instantaneously on route change without transition blocking
+  // Reset scroll instantaneously on route change and briefly hint if scrollable
   useEffect(() => {
     if (!inGameMode && !isFixedWorkspaceLayout && !isMobileActiveChat) {
       window.scrollTo({ top: 0, behavior: "instant" });
+      const frame = window.requestAnimationFrame(() => {
+        flashPageScrollbar();
+      });
+      return () => window.cancelAnimationFrame(frame);
     }
   }, [
     location.pathname,
@@ -366,8 +369,8 @@ export function AppShell() {
         <DesktopNavRail
           activeRoom={activeRoom}
           isSignedIn={Boolean(session?.user)}
-          userName={session?.user?.name}
-          userImage={session?.user?.image}
+          userName={me?.user.name ?? session?.user?.name}
+          userImage={me ? me.user.image : session?.user?.image}
           presence={myEffectivePresence}
           hasChatsBadge={unreadChatCount > 0 || incomingRequestCount > 0}
           unreadNotifCount={unreadCount}
@@ -795,10 +798,6 @@ export function AppShell() {
       {/* Bottom-Right Real-Time Notification Popup */}
       {latestToast &&
         (() => {
-          const { Icon, badgeClass } = getNotificationVisualStyle(
-            latestToast.category,
-            latestToast.icon,
-          );
           const timeLabel = formatNotificationTime(latestToast.createdAt);
           const hasToastAbove = Boolean(incomingInvite || latestMessageToast);
           return (
@@ -825,13 +824,14 @@ export function AppShell() {
                   }}
                   className="flex min-w-0 flex-1 items-start gap-3 text-left outline-none cursor-pointer"
                 >
-                  <div
-                    className={cn(
-                      "relative grid size-10 shrink-0 place-items-center rounded-2xl",
-                      badgeClass,
-                    )}
-                  >
-                    <Icon className="size-4.5" />
+                  <div className="relative shrink-0">
+                    <NotificationAvatar
+                      notification={latestToast}
+                      sizeClassName="size-10"
+                      iconClassName="size-4.5"
+                      className="rounded-2xl"
+                      loading="eager"
+                    />
                     <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-primary ring-2 ring-white" />
                   </div>
 

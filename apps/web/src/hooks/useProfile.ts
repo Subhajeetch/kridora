@@ -1,3 +1,4 @@
+import type { UserProfileUpdatedEventPayload } from "@kridora/shared";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { authClient } from "@/lib/auth-client";
 import { API_URL } from "@/lib/api-url";
@@ -94,6 +95,38 @@ export function loadProfile(
 
 export function invalidateProfileCache(): void {
   cachedProfile = null;
+  notifyProfileListeners();
+}
+
+/** Syncs own profile fields across open tabs on real-time `user:profile-updated`. */
+export function applyOwnProfileUpdate(
+  payload: UserProfileUpdatedEventPayload,
+): void {
+  if (!cachedProfile) return;
+  const currentNumericId =
+    cachedProfile.me.user.numericId || cachedProfile.me.profile.numericId;
+  if (!currentNumericId || currentNumericId !== payload.numericId) return;
+
+  cachedProfile = {
+    ...cachedProfile,
+    me: {
+      ...cachedProfile.me,
+      user: {
+        ...cachedProfile.me.user,
+        ...(payload.name !== undefined ? { name: payload.name } : {}),
+        ...(payload.image !== undefined ? { image: payload.image } : {}),
+      },
+      profile: {
+        ...cachedProfile.me.profile,
+        ...(payload.bannerImage !== undefined
+          ? { bannerImage: payload.bannerImage }
+          : {}),
+        ...(payload.bannerColor !== undefined
+          ? { bannerColor: payload.bannerColor }
+          : {}),
+      },
+    },
+  };
   notifyProfileListeners();
 }
 

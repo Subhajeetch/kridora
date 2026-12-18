@@ -1,7 +1,9 @@
-import { and, count, desc, eq, gt, isNull, lt, or } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, lt, or } from "drizzle-orm";
 import type { Database } from "../client";
 import {
   notifications,
+  playerProfiles,
+  user,
   type NotificationActionButton,
   type NotificationCategory,
   type NotificationIcon,
@@ -30,6 +32,18 @@ export class NotificationServiceError extends Error {
   }
 }
 
+export interface NotificationActorSummary {
+  numericId: string | null;
+  name: string;
+  image: string | null;
+  isAnonymous: boolean;
+  isVerified: boolean;
+}
+
+export interface HydratedNotificationRow extends NotificationRow {
+  actor: NotificationActorSummary | null;
+}
+
 export interface CreateNotificationInput {
   userId: string;
   category?: NotificationCategory;
@@ -40,6 +54,7 @@ export interface CreateNotificationInput {
   actionButtons?: NotificationActionButton[];
   icon?: NotificationIcon | null;
   imageUrl?: string | null;
+  actorUserId?: string | null;
   badgeText?: string | null;
   idempotencyKey?: string;
   referenceType?: string;
@@ -58,7 +73,7 @@ export interface ListNotificationsOptions {
 }
 
 export interface ListNotificationsResult {
-  items: NotificationRow[];
+  items: HydratedNotificationRow[];
   nextCursor: string | null;
   hasMore: boolean;
   unreadCount: number;
@@ -122,6 +137,7 @@ function validateCreateInput(input: CreateNotificationInput): {
   actionButtons: NotificationActionButton[];
   icon: NotificationIcon | null;
   imageUrl: string | null;
+  actorUserId: string | null;
   badgeText: string | null;
   idempotencyKey: string | undefined;
   referenceType: string | undefined;
@@ -233,7 +249,16 @@ function validateCreateInput(input: CreateNotificationInput): {
     };
   });
 
-  const imageUrl = normalizeOptionalText(input.imageUrl, 512, "Image URL");
+  const actorUserId = normalizeOptionalText(
+    input.actorUserId,
+    128,
+    "Actor user ID",
+  );
+
+  // Actor-backed notifications always resolve their avatar dynamically from `user.image`
+  const imageUrl = actorUserId
+    ? null
+    : normalizeOptionalText(input.imageUrl, 512, "Image URL");
   if (imageUrl && !isSafeNotificationUrl(imageUrl)) {
     throw new NotificationServiceError(
       "VALIDATION_ERROR",
@@ -253,6 +278,7 @@ function validateCreateInput(input: CreateNotificationInput): {
     actionButtons,
     icon: input.icon ?? null,
     imageUrl,
+    actorUserId,
     badgeText,
     idempotencyKey: input.idempotencyKey?.trim() || undefined,
     referenceType: input.referenceType?.trim() || undefined,
@@ -300,6 +326,117 @@ function isNotificationExpired(row: NotificationRow, now: Date): boolean {
   return row.expiresAt !== null && row.expiresAt.getTime() <= now.getTime();
 }
 
+/**
+ * Batch-hydrates live actor profiles (`user` + `player_profiles`) for notification rows
+ * that carry `actorUserId`, avoiding N+1 queries and making zero extra queries when none do.
+ */
+async function hydrateNotificationRows(
+  db: Database,
+  rows: readonly NotificationRow[],
+): Promise<HydratedNotificationRow[]> {
+  if (rows.length === 0) return [];
+
+  const actorIds = Array.from(
+    new Set(
+      rows
+        .map((row) => row.actorUserId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+
+  if (actorIds.length === 0) {
+    return rows.map((row) => ({ ...row, actor: null }));
+  }
+
+  const actorRows = await db
+    .select({
+      userId: user.id,
+      numericId: playerProfiles.numericId,
+      name: user.name,
+      image: user.image,
+      isAnonymous: user.isAnonymous,
+      emailVerified: user.emailVerified,
+    })
+    .from(user)
+    .leftJoin(playerProfiles, eq(playerProfiles.userId, user.id))
+    .where(inArray(user.id, actorIds));
+
+  const actorMap = new Map<string, NotificationActorSummary>();
+  for (const row of actorRows) {
+    const isAnonymous = Boolean(row.isAnonymous);
+    actorMap.set(row.userId, {
+      numericId: row.numericId ?? null,
+      name: row.name,
+      image: row.image ?? null,
+      isAnonymous,
+      isVerified: !isAnonymous && Boolean(row.emailVerified),
+    });
+  }
+
+  return rows.map((row) => ({
+    ...row,
+    actor: row.actorUserId ? (actorMap.get(row.actorUserId) ?? null) : null,
+  }));
+}
+
+async function hydrateNotificationRow(
+  db: Database,
+  row: NotificationRow,
+): Promise<HydratedNotificationRow> {
+  const [hydrated] = await hydrateNotificationRows(db, [row]);
+  return hydrated ?? { ...row, actor: null };
+}
+
+/**
+ * Loads an actor's current public notification summary along with all distinct recipient
+ * user IDs holding active notifications created by that actor.
+ */
+export async function getActorNotificationBroadcastTargets(
+  db: Database,
+  actorUserId: string,
+): Promise<{
+  actorNumericId: string | null;
+  name: string;
+  image: string | null;
+  recipientUserIds: string[];
+} | null> {
+  const cleanActorId = actorUserId.trim();
+  if (!cleanActorId) return null;
+
+  const now = new Date();
+  const [actorRows, recipientRows] = await Promise.all([
+    db
+      .select({
+        numericId: playerProfiles.numericId,
+        name: user.name,
+        image: user.image,
+      })
+      .from(user)
+      .leftJoin(playerProfiles, eq(playerProfiles.userId, user.id))
+      .where(eq(user.id, cleanActorId))
+      .limit(1),
+    db
+      .selectDistinct({ userId: notifications.userId })
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.actorUserId, cleanActorId),
+          activeExpiryCondition(now),
+        ),
+      ),
+  ]);
+
+  const actor = actorRows[0];
+  if (!actor) return null;
+
+  return {
+    actorNumericId: actor.numericId ?? null,
+    name: actor.name,
+    image: actor.image ?? null,
+    recipientUserIds: recipientRows.map((r) => r.userId),
+  };
+}
+
 /** Counts active unread notifications belonging strictly to `userId`. */
 export async function getUnreadNotificationCount(
   db: Database,
@@ -323,7 +460,7 @@ export async function getUnreadNotificationCount(
 export async function createNotification(
   db: Database,
   input: CreateNotificationInput,
-): Promise<{ notification: NotificationRow; duplicate: boolean }> {
+): Promise<{ notification: HydratedNotificationRow; duplicate: boolean }> {
   const clean = validateCreateInput(input);
 
   if (clean.idempotencyKey) {
@@ -333,7 +470,10 @@ export async function createNotification(
       .where(eq(notifications.idempotencyKey, clean.idempotencyKey))
       .limit(1);
     if (existing) {
-      return { notification: existing, duplicate: true };
+      return {
+        notification: await hydrateNotificationRow(db, existing),
+        duplicate: true,
+      };
     }
   }
 
@@ -350,6 +490,7 @@ export async function createNotification(
         actionButtons: clean.actionButtons,
         icon: clean.icon,
         imageUrl: clean.imageUrl,
+        actorUserId: clean.actorUserId,
         badgeText: clean.badgeText,
         idempotencyKey: clean.idempotencyKey,
         referenceType: clean.referenceType,
@@ -363,7 +504,10 @@ export async function createNotification(
       throw new Error("Notification insert returned no row");
     }
 
-    return { notification: created, duplicate: false };
+    return {
+      notification: await hydrateNotificationRow(db, created),
+      duplicate: false,
+    };
   } catch (err) {
     if (clean.idempotencyKey && isUniqueViolation(err)) {
       const [existing] = await db
@@ -372,7 +516,10 @@ export async function createNotification(
         .where(eq(notifications.idempotencyKey, clean.idempotencyKey))
         .limit(1);
       if (existing) {
-        return { notification: existing, duplicate: true };
+        return {
+          notification: await hydrateNotificationRow(db, existing),
+          duplicate: true,
+        };
       }
     }
     throw err;
@@ -429,8 +576,9 @@ export async function listUserNotifications(
   ]);
 
   const hasMore = rows.length > limit;
-  const items = hasMore ? rows.slice(0, limit) : rows;
-  const lastItem = items[items.length - 1];
+  const rawItems = hasMore ? rows.slice(0, limit) : rows;
+  const items = await hydrateNotificationRows(db, rawItems);
+  const lastItem = rawItems[rawItems.length - 1];
   const nextCursor = hasMore && lastItem ? encodeCursor(lastItem) : null;
 
   return {
@@ -446,7 +594,7 @@ export async function getUserNotificationById(
   db: Database,
   userId: string,
   notificationId: string,
-): Promise<NotificationRow> {
+): Promise<HydratedNotificationRow> {
   const [row] = await db
     .select()
     .from(notifications)
@@ -471,7 +619,7 @@ export async function getUserNotificationById(
     );
   }
 
-  return row;
+  return hydrateNotificationRow(db, row);
 }
 
 /** Marks a single owned notification as read (idempotent) and returns the updated unread count. */
@@ -480,7 +628,7 @@ export async function markNotificationRead(
   userId: string,
   notificationId: string,
 ): Promise<{
-  notification: NotificationRow;
+  notification: HydratedNotificationRow;
   unreadCount: number;
   changed: boolean;
 }> {
@@ -502,8 +650,11 @@ export async function markNotificationRead(
   }
 
   if (existing.isRead) {
-    const unreadCount = await getUnreadNotificationCount(db, userId);
-    return { notification: existing, unreadCount, changed: false };
+    const [unreadCount, notification] = await Promise.all([
+      getUnreadNotificationCount(db, userId),
+      hydrateNotificationRow(db, existing),
+    ]);
+    return { notification, unreadCount, changed: false };
   }
 
   const now = new Date();
@@ -521,9 +672,15 @@ export async function markNotificationRead(
     )
     .returning();
 
-  const unreadCount = await getUnreadNotificationCount(db, userId);
+  const [unreadCount, notification] = await Promise.all([
+    getUnreadNotificationCount(db, userId),
+    hydrateNotificationRow(
+      db,
+      updated ?? { ...existing, isRead: true, readAt: now },
+    ),
+  ]);
   return {
-    notification: updated ?? { ...existing, isRead: true, readAt: now },
+    notification,
     unreadCount,
     changed: true,
   };
@@ -567,7 +724,7 @@ export async function recordNotificationAction(
   notificationId: string,
   buttonId: string,
 ): Promise<{
-  notification: NotificationRow;
+  notification: HydratedNotificationRow;
   button: NotificationActionButton;
   unreadCount: number;
 }> {
@@ -613,9 +770,12 @@ export async function recordNotificationAction(
     );
   }
 
-  const unreadCount = await getUnreadNotificationCount(db, userId);
+  const [unreadCount, notification] = await Promise.all([
+    getUnreadNotificationCount(db, userId),
+    hydrateNotificationRow(db, updated),
+  ]);
   return {
-    notification: updated,
+    notification,
     button,
     unreadCount,
   };

@@ -94,7 +94,7 @@ export class NativeRealtimeSocket {
 
   constructor() {
     if (typeof window !== "undefined") {
-      window.addEventListener("online", () => {
+      const triggerFastReconnect = () => {
         if (this.shouldReconnect && !this.connected && !this.connecting) {
           if (this.reconnectTimer) {
             clearTimeout(this.reconnectTimer);
@@ -103,7 +103,16 @@ export class NativeRealtimeSocket {
           this.reconnectAttempts = 0;
           void this.openConnection();
         }
-      });
+      };
+
+      window.addEventListener("online", triggerFastReconnect);
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") {
+            triggerFastReconnect();
+          }
+        });
+      }
     }
   }
 
