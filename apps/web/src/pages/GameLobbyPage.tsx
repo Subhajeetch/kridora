@@ -5,12 +5,9 @@ import {
 } from "@kridora/shared";
 import {
   ArrowLeft,
-  Check,
   ChevronLeft,
   ChevronRight,
   Clock,
-  Copy,
-  DoorOpen,
   Hash,
   Plus,
   Users,
@@ -55,7 +52,7 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
   const queryCode = searchParams.get("room") || searchParams.get("join") || "";
 
   const { data: session } = authClient.useSession();
-  const { connection, activeRoom, setActiveRoom } = useRealtime();
+  const { connection, setActiveRoom } = useRealtime();
 
   const [busy, setBusy] = useState<"create" | "public" | null>(null);
   const [error, setError] = useState<RequestError | Error | null>(null);
@@ -65,7 +62,6 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
   >(null);
 
   const [userOpenedJoin, setUserOpenedJoin] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
   const [logoError, setLogoError] = useState(false);
 
   const screenshots = game.screenshots ?? [];
@@ -185,18 +181,6 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
     }
   }
 
-  async function handleCopyInvite() {
-    try {
-      const res = await request("room:get-invite-token", {});
-      const url = `${window.location.origin}${res.inviteUrl}`;
-      await navigator.clipboard.writeText(url);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2000);
-    } catch {
-      // Clipboard unavailable
-    }
-  }
-
   function handleJoinOpenChange(open: boolean) {
     if (!open) {
       setUserOpenedJoin(false);
@@ -288,50 +272,6 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
             </div>
           </div>
         </div>
-
-        {/* Active Room Apricot Strip */}
-        {activeRoom && activeRoom.gameSlug === slug && (
-          <div className="cozy-apricot-strip mt-6 flex flex-wrap items-center justify-between gap-4 rounded-[22px] px-4 py-3.5 sm:px-5">
-            <div className="text-sm text-[#382012]">
-              <span className="font-medium">Active room</span>{" "}
-              <strong className="ml-1 rounded-full bg-white/80 px-2.5 py-0.5 font-mono text-sm font-bold tracking-widest text-primary">
-                {activeRoom.code}
-              </strong>
-              <span className="ml-2 text-xs text-[#7c4928]">
-                ({activeRoom.players.length}/{activeRoom.maxPlayers} players)
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => void navigate(`/${slug}/room`)}
-              >
-                <DoorOpen className="size-3.5" />
-                <span>Return to Room</span>
-              </Button>
-
-              <button
-                type="button"
-                onClick={() => void handleCopyInvite()}
-                className="inline-flex h-8.5 items-center gap-1.5 rounded-full bg-white/90 px-3.5 text-xs font-semibold text-foreground shadow-xs ring-1 ring-[#7c4e2e]/10 transition-colors hover:bg-white cursor-pointer"
-              >
-                {copiedLink ? (
-                  <>
-                    <Check className="size-3.5 text-[#1b6b3a]" />
-                    <span className="text-[#1b6b3a]">Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="size-3.5 text-primary" />
-                    <span>Copy Invite</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Conflict Banner: Already in another game's room */}
         {existingRoom && existingCode && (

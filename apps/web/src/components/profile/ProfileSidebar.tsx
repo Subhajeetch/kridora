@@ -1,12 +1,4 @@
-import { GAME_DEFINITIONS, type RoomSnapshot } from "@kridora/shared";
-import {
-  AlertCircle,
-  ArrowUpRight,
-  ChevronRight,
-  Gamepad2,
-  Loader2,
-  LogOut,
-} from "lucide-react";
+import { AlertCircle, ChevronRight, Loader2, LogOut } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { getPlayerInitial } from "@/lib/profile-utils";
@@ -22,12 +14,10 @@ interface ProfileSidebarProps {
   identity: ProfileUserIdentity;
   activeSectionId: ProfileSectionId | null;
   isDesktop: boolean;
-  activeRoom: RoomSnapshot | null;
   badgeContext: ProfileNavBadgeContext;
   loggingOut: boolean;
   signOutError?: string | null;
   onSelectSection?: (sectionId: ProfileSectionId) => void;
-  onNavigateOut?: () => void;
   onSignOut: () => void;
 }
 
@@ -35,12 +25,10 @@ export function ProfileSidebar({
   identity,
   activeSectionId,
   isDesktop,
-  activeRoom,
   badgeContext,
   loggingOut,
   signOutError,
   onSelectSection,
-  onNavigateOut,
   onSignOut,
 }: ProfileSidebarProps) {
   const [failedAvatarSrc, setFailedAvatarSrc] = useState<string | null>(null);
@@ -104,38 +92,6 @@ export function ProfileSidebar({
             <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
           </div>
         </div>
-
-        {/* Active Room Callout below header */}
-        {activeRoom && (
-          <div className="mt-3.5">
-            <Link
-              to={`/${activeRoom.gameSlug}/room`}
-              onClick={() => onNavigateOut?.()}
-              className="cozy-apricot-strip group flex items-center justify-between gap-2.5 rounded-2xl px-3.5 py-2.5 transition-all hover:brightness-[0.99] active:scale-[0.99]"
-            >
-              <div className="flex min-w-0 items-center gap-2.5">
-                <span className="relative grid size-7.5 shrink-0 place-items-center rounded-xl bg-white/85 text-primary shadow-2xs">
-                  <Gamepad2 className="size-4" />
-                  <span className="absolute -top-0.5 -right-0.5 flex size-2">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex size-2 rounded-full bg-emerald-500 ring-1 ring-white" />
-                  </span>
-                </span>
-                <div className="min-w-0">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#8c4c22]">
-                    Active room
-                  </p>
-                  <p className="truncate font-display text-xs font-bold text-[#2c190d]">
-                    {GAME_DEFINITIONS[activeRoom.gameSlug]?.name ??
-                      activeRoom.gameSlug}{" "}
-                    · {activeRoom.code}
-                  </p>
-                </div>
-              </div>
-              <ArrowUpRight className="size-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-            </Link>
-          </div>
-        )}
       </div>
 
       {/* Scrollable Categorized Navigation List */}

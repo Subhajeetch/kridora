@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { GameSlug } from "./games/registry";
 import type { StartCheck } from "./games/requirements";
+import type { EffectivePresence } from "./social";
 
 export type RoomVisibility = "private" | "public";
 /** `lobby` = waiting for the owner to start (including after a match ends), `in_progress` = a game is actively running. */
@@ -25,6 +26,8 @@ export interface RoomPlayer {
   joinedAt: number;
   isReady: boolean;
   connected: boolean;
+  /** Effective live presence (`online` | `idle` | `offline`) factoring in user presence mode. */
+  presence?: EffectivePresence;
 }
 
 export interface RoomPreviewPlayer {
@@ -51,7 +54,16 @@ export interface RoomPreview {
   players: RoomPreviewPlayer[];
 }
 
-/** What every client receives. Never contains secrets (no email addresses, no ban lists). */
+export interface RoomBannedPlayer {
+  userId: string;
+  numericId?: string | null;
+  name: string;
+  image: string | null;
+  isAnonymous: boolean;
+  bannedAt: number;
+}
+
+/** What every client receives. Never contains secrets (such as email addresses or auth tokens). */
 export interface RoomSnapshot {
   code: string;
   gameSlug: GameSlug;
@@ -62,6 +74,8 @@ export interface RoomSnapshot {
   gameStatus: GameStatus;
   /** In join order (the room creator is first). */
   players: RoomPlayer[];
+  /** Players removed by the host who are blocked from rejoining until unbanned. */
+  bannedPlayers: RoomBannedPlayer[];
   minPlayers: number;
   maxPlayers: number;
   createdAt: number;
@@ -89,4 +103,42 @@ export const invitePreviewsBatchBodySchema = z.object({
 
 export interface InvitePreviewsBatchResponse {
   previews: Record<string, RoomPreview | null>;
+}
+
+export const ROOM_CHAT_MAX_LENGTH = 240;
+export const ROOM_CHAT_MAX_HISTORY = 250;
+
+export interface RoomChatMessage {
+  id: string;
+  roomCode: string;
+  userId: string;
+  numericId?: string | null;
+  name: string;
+  image: string | null;
+  text: string;
+  timestamp: number;
+}
+
+export const roomChatSendSchema = z.object({
+  text: z
+    .string()
+    .trim()
+    .min(1, "Message cannot be empty.")
+    .max(ROOM_CHAT_MAX_LENGTH),
+});
+
+export type RoomChatSendPayload = z.input<typeof roomChatSendSchema>;
+
+/** Strips control/bidi chars and angle brackets so room chat stays clean and safe. */
+export function sanitizeRoomChatText(raw: string): string {
+  return raw
+    .replace(
+      // eslint-disable-next-line no-control-regex
+      /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g,
+      "",
+    )
+    .replace(/[<>]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, ROOM_CHAT_MAX_LENGTH);
 }

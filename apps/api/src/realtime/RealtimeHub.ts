@@ -13,6 +13,8 @@ import {
   inviteUserSchema,
   joinPublicSchema,
   joinRoomSchema,
+  presenceModeSchema,
+  roomChatSendSchema,
   setReadySchema,
   setVisibilitySchema,
   targetPlayerSchema,
@@ -60,6 +62,8 @@ export class RealtimeHub extends DurableObject<Env> {
   private readonly rtLimiter = new SlidingWindowLimiter(1_000, 75);
   /** Dedicated limiter for ephemeral typing indicators (12 events per 5s). */
   private readonly typingLimiter = new SlidingWindowLimiter(5_000, 12);
+  /** Dedicated limiter for ephemeral room chat messages (6 messages per 4s). */
+  private readonly roomChatLimiter = new SlidingWindowLimiter(4_000, 6);
   private readonly nameChangeBuckets = new Map<string, number>();
   /** Short-lived cache for typing authorization; hydrated from D1 on miss after DO hibernation. */
   private readonly chatPairCache = new Map<string, CachedChatPairAuth>();
@@ -245,6 +249,15 @@ export class RealtimeHub extends DurableObject<Env> {
         return { status, friendIds, numericId };
       });
 
+      // Always sync the user's presence mode into their active room (even for non-friends / appear offline)
+      if (isConnected) {
+        if (
+          this.roomManager.syncPlayerPresence(user.id, data.status.presenceMode)
+        ) {
+          await this.persistAndSchedule();
+        }
+      }
+
       if (!data.numericId || data.friendIds.length === 0) return;
 
       // Appear-offline users never transition online/offline to friends
@@ -301,6 +314,7 @@ export class RealtimeHub extends DurableObject<Env> {
     this.wsLimiter.prune();
     this.rtLimiter.prune();
     this.typingLimiter.prune();
+    this.roomChatLimiter.prune();
     this.pruneChatPairCache(now);
 
     const changed = this.roomManager.processAlarms(now);
@@ -363,6 +377,23 @@ export class RealtimeHub extends DurableObject<Env> {
         await this.persistAndSchedule();
       }
       return Response.json({ allowed: true });
+    }
+
+    if (
+      url.pathname === "/internal/sync-presence" &&
+      request.method === "POST"
+    ) {
+      const body = (await request.json().catch(() => null)) as {
+        userId?: string;
+        presenceMode?: string;
+      } | null;
+      const parsedMode = presenceModeSchema.safeParse(body?.presenceMode);
+      if (body?.userId && parsedMode.success) {
+        if (this.roomManager.syncPlayerPresence(body.userId, parsedMode.data)) {
+          await this.persistAndSchedule();
+        }
+      }
+      return Response.json({ ok: true });
     }
 
     if (
@@ -936,6 +967,9 @@ export class RealtimeHub extends DurableObject<Env> {
     }
 
     if (prefix === "room") {
+      if (action === "chat-send" || action === "chat-history") {
+        return this.handleRoomAction(user, action, rawPayload);
+      }
       const result = await this.handleRoomAction(user, action, rawPayload);
       await this.persistAndSchedule();
       return result;
@@ -1044,6 +1078,10 @@ export class RealtimeHub extends DurableObject<Env> {
         const input = targetPlayerSchema.parse(rawPayload);
         return this.roomManager.kickPlayer(user.id, input.userId);
       }
+      case "unban": {
+        const input = targetPlayerSchema.parse(rawPayload);
+        return this.roomManager.unbanPlayer(user.id, input.userId);
+      }
       case "end-game": {
         emptySchema.parse(rawPayload);
         return this.roomManager.endGame(user.id);
@@ -1066,6 +1104,20 @@ export class RealtimeHub extends DurableObject<Env> {
       case "change-game": {
         const input = changeGameSchema.parse(rawPayload);
         return this.roomManager.changeGame(user.id, input.gameSlug);
+      }
+      case "chat-send": {
+        if (!this.roomChatLimiter.allow(user.id)) {
+          throw new ApiError(
+            "RATE_LIMITED",
+            "You're sending messages too fast. Please wait a moment.",
+          );
+        }
+        const input = roomChatSendSchema.parse(rawPayload);
+        return this.roomManager.sendRoomChatMessage(user, input.text);
+      }
+      case "chat-history": {
+        emptySchema.parse(rawPayload);
+        return this.roomManager.getRoomChatHistory(user.id);
       }
       default:
         throw new ApiError(

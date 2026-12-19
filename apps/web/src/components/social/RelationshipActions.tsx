@@ -8,19 +8,17 @@ import {
   MessageCircle,
   MoreHorizontal,
   ShieldOff,
-  UserCheck,
   UserMinus,
   UserPlus,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { openOrCreateDmConversation } from "@/hooks/useChats";
@@ -43,6 +41,8 @@ export interface RelationshipActionsProps {
   compact?: boolean;
   onChanged?: () => void | Promise<void>;
   onOpenChat?: (conversationId: string) => void;
+  /** Optional inline actions rendered on the same row as relationship controls (e.g., Profile button). */
+  extraActions?: ReactNode;
   className?: string;
 }
 
@@ -53,6 +53,7 @@ export function RelationshipActions({
   compact = false,
   onChanged,
   onOpenChat,
+  extraActions,
   className,
 }: RelationshipActionsProps) {
   const navigate = useNavigate();
@@ -302,8 +303,10 @@ export function RelationshipActions({
               ) : (
                 <MessageCircle className="size-3.5" />
               )}
-              <span>Friends · Message</span>
+              <span>Message</span>
             </Button>
+
+            {extraActions}
 
             <DropdownMenu>
               <DropdownMenuTrigger
@@ -317,11 +320,6 @@ export function RelationshipActions({
               </DropdownMenuTrigger>
 
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => void handleOpenMessage()}>
-                  <UserCheck className="text-[#1b6b3a]" />
-                  <span>Open chat</span>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
                 <DropdownMenuItem
                   destructive
                   onClick={() => setConfirmMode("unfriend")}
@@ -340,6 +338,8 @@ export function RelationshipActions({
             </DropdownMenu>
           </>
         )}
+
+        {relationship !== "friends" && extraActions}
 
         {relationship === "blocked" && (
           <Button

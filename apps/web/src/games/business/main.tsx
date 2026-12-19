@@ -1,6 +1,5 @@
 import {
   BUSINESS_BOARD,
-  BUSINESS_CHAT_MAX_HISTORY,
   BUSINESS_START_SALARY,
   computeBusinessTileRent,
   formatBusinessCash,
@@ -9,7 +8,6 @@ import {
   isPlayerActive,
   sortBusinessStandings,
   type BusinessActionPayload,
-  type BusinessChatMessage,
   type BusinessEventNotice,
   type BusinessPlayer,
   type BusinessState,
@@ -27,7 +25,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useInGameRoom } from "@/games/hooks";
+import { useInGameRoom, useRoomChat } from "@/games/hooks";
 import { request, socket } from "@/lib/socket";
 import { useGameAudio } from "../in-game-context";
 import type { GameComponentProps } from "../types";
@@ -87,7 +85,7 @@ function arrangeSeats(players: readonly BusinessPlayer[], userId: string) {
 }
 
 export default function BusinessGame({ userId }: GameComponentProps) {
-  const { onBackToRoom, onLeaveRoom, isLeaving } = useInGameRoom();
+  const { onBackToRoom, onLeaveRoom, isLeaving, roomCode } = useInGameRoom();
   const { isMuted, toggleMute } = useGameAudio();
 
   const [state, setState] = useState<BusinessState | null>(null);
@@ -116,19 +114,36 @@ export default function BusinessGame({ userId }: GameComponentProps) {
     null,
   );
 
-  // Ephemeral in-memory chat (React state only, max 250 messages)
-  const [chatMessages, setChatMessages] = useState<BusinessChatMessage[]>([]);
-  const [activeChatPopup, setActiveChatPopup] =
-    useState<BusinessChatMessage | null>(null);
-
   const lastRollIdRef = useRef<string | null>(null);
   const lastNoticeIdRef = useRef<string | null>(null);
   const lastFinisherEventIdRef = useRef<string | null>(null);
   const isMutedRef = useRef(isMuted);
   const animTimeoutsRef = useRef<number[]>([]);
   const noticeTimeoutsRef = useRef<number[]>([]);
-  const chatPopupTimerRef = useRef<number | null>(null);
   const celebratedGameOverRef = useRef(false);
+
+  // Unified ephemeral room chat shared with RoomPage and all games
+  const handleIncomingChat = useCallback(
+    (msg: { userId: string }) => {
+      if (msg.userId !== userId) {
+        businessAudio.playChatPop(isMutedRef.current);
+      }
+    },
+    [userId],
+  );
+  const roomChat = useRoomChat({
+    roomCode,
+    popupDurationMs: 1000,
+    onMessage: handleIncomingChat,
+  });
+
+  const playerColors = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const p of state?.players ?? []) {
+      map[p.userId] = p.color;
+    }
+    return map;
+  }, [state?.players]);
 
   useEffect(() => {
     businessAudio.preload();
@@ -420,39 +435,19 @@ export default function BusinessGame({ userId }: GameComponentProps) {
 
   useEffect(() => {
     const onState = (next: BusinessState) => applyIncomingState(next, false);
-    const onChat = (msg: BusinessChatMessage) => {
-      setChatMessages((prev) =>
-        [...prev, msg].slice(-BUSINESS_CHAT_MAX_HISTORY),
-      );
-      setActiveChatPopup(msg);
-      if (msg.userId !== userId) {
-        businessAudio.playChatPop(isMutedRef.current);
-      }
-      if (chatPopupTimerRef.current !== null) {
-        window.clearTimeout(chatPopupTimerRef.current);
-      }
-      chatPopupTimerRef.current = window.setTimeout(() => {
-        setActiveChatPopup((curr) => (curr?.id === msg.id ? null : curr));
-      }, 1000);
-    };
 
     void request("business:get-state", {})
       .then((initial) => applyIncomingState(initial, true))
       .catch(() => undefined);
 
     socket.on("business:state", onState);
-    socket.on("business:chat", onChat);
 
     return () => {
       socket.off("business:state", onState);
-      socket.off("business:chat", onChat);
       clearTurnAnimationTimers();
       clearNoticeTimers();
-      if (chatPopupTimerRef.current !== null) {
-        window.clearTimeout(chatPopupTimerRef.current);
-      }
     };
-  }, [applyIncomingState, clearNoticeTimers, clearTurnAnimationTimers, userId]);
+  }, [applyIncomingState, clearNoticeTimers, clearTurnAnimationTimers]);
 
   const sendAction = useCallback(
     (payload: BusinessActionPayload) => {
@@ -805,10 +800,12 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         </div>
 
         <BusinessChatBar
-          messages={chatMessages}
-          activePopup={activeChatPopup}
+          messages={roomChat.messages}
+          activePopup={roomChat.latestPopup}
           currentUserId={userId}
-          onSendMessage={(text) => sendAction({ type: "send-chat", text })}
+          playerColors={playerColors}
+          error={roomChat.error}
+          onSendMessage={(text) => void roomChat.sendMessage(text)}
         />
       </div>
     );
@@ -1189,10 +1186,12 @@ export default function BusinessGame({ userId }: GameComponentProps) {
 
       {/* Ephemeral Chat Bar */}
       <BusinessChatBar
-        messages={chatMessages}
-        activePopup={activeChatPopup}
+        messages={roomChat.messages}
+        activePopup={roomChat.latestPopup}
         currentUserId={userId}
-        onSendMessage={(text) => sendAction({ type: "send-chat", text })}
+        playerColors={playerColors}
+        error={roomChat.error}
+        onSendMessage={(text) => void roomChat.sendMessage(text)}
       />
 
       {/* GAME OVER PODIUM MODAL (z-[60]) */}

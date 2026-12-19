@@ -1,13 +1,19 @@
 import { createMatch, findUserByNumericId, getBlockState } from "@kridora/db";
 import {
+  computeEffectivePresence,
   EMPTY_ROOM_CLOSE_DELAY_MS,
   evaluateStartRequirements,
   getGameDefinition,
   isGameEnabled,
   OWNER_TRANSFER_DELAY_MS,
   PLAYER_DISCONNECT_GRACE_MS,
+  ROOM_CHAT_MAX_HISTORY,
+  sanitizeRoomChatText,
   type AppEnvironment,
+  type EffectivePresence,
   type GameSlug,
+  type PresenceMode,
+  type RoomChatMessage,
   type RoomPreview,
   type RoomSnapshot,
   type RoomStatus,
@@ -33,6 +39,8 @@ export class RoomManager {
   readonly rooms = new Map<string, InternalRoom>();
   readonly userToRoom = new Map<string, string>();
   readonly inviteToRoom = new Map<string, string>();
+  private readonly chatMessages = new Map<string, RoomChatMessage[]>();
+  private readonly userPresenceMode = new Map<string, PresenceMode>();
 
   constructor(
     private readonly env: Env,
@@ -58,6 +66,7 @@ export class RoomManager {
       }
       for (const p of room.players) {
         p.connected = activeUserIds.has(p.userId);
+        p.presence = this.resolvePresence(p.userId, p.connected);
         this.userToRoom.set(p.userId, code);
       }
       if (
@@ -67,6 +76,18 @@ export class RoomManager {
         room.emptyCloseAt = Date.now() + EMPTY_ROOM_CLOSE_DELAY_MS;
       }
       room.soloReturnAt ??= null;
+      room.bannedPlayers ??= [];
+      for (const bannedId of room.bannedUserIds) {
+        if (!room.bannedPlayers.some((b) => b.userId === bannedId)) {
+          room.bannedPlayers.push({
+            userId: bannedId,
+            name: "Removed player",
+            image: null,
+            isAnonymous: false,
+            bannedAt: room.createdAt,
+          });
+        }
+      }
       room.gameStatus ??= room.matchCompleted
         ? "ended"
         : room.status === "in_progress"
@@ -237,6 +258,7 @@ export class RoomManager {
     }
 
     player.connected = true;
+    player.presence = this.resolvePresence(user.id, true);
     player.numericId = user.numericId ?? player.numericId ?? null;
     player.name = user.name;
     player.image = user.image;
@@ -265,6 +287,7 @@ export class RoomManager {
 
     const now = Date.now();
     player.connected = false;
+    player.presence = "offline";
 
     if (room.ownerId === userId) {
       room.ownerTransferAt = now + OWNER_TRANSFER_DELAY_MS;
@@ -358,6 +381,35 @@ export class RoomManager {
         this.broadcaster.broadcastGameState(room);
       }
     }
+  }
+
+  private resolvePresence(
+    userId: string,
+    connected: boolean,
+  ): EffectivePresence {
+    const mode = this.userPresenceMode.get(userId) ?? "online";
+    return computeEffectivePresence(mode, connected);
+  }
+
+  syncPlayerPresence(userId: string, presenceMode: PresenceMode): boolean {
+    this.userPresenceMode.set(userId, presenceMode);
+    const code = this.userToRoom.get(userId);
+    if (!code) return false;
+    const room = this.rooms.get(code);
+    if (!room) return false;
+
+    const player = room.players.find((p) => p.userId === userId);
+    if (!player) return false;
+
+    const nextPresence = computeEffectivePresence(
+      presenceMode,
+      player.connected,
+    );
+    if (player.presence === nextPresence) return false;
+
+    player.presence = nextPresence;
+    this.broadcastRoomState(room);
+    return true;
   }
 
   syncPlayerProfile(
@@ -578,9 +630,11 @@ export class RoomManager {
           joinedAt: now,
           isReady: true,
           connected: true,
+          presence: this.resolvePresence(user.id, true),
         },
       ],
       bannedUserIds: [],
+      bannedPlayers: [],
       createdAt: now,
       ownerTransferAt: null,
       emptyCloseAt: null,
@@ -620,6 +674,7 @@ export class RoomManager {
     const existingPlayer = room.players.find((p) => p.userId === user.id);
     if (existingPlayer) {
       existingPlayer.connected = true;
+      existingPlayer.presence = this.resolvePresence(user.id, true);
       existingPlayer.numericId =
         user.numericId ?? existingPlayer.numericId ?? null;
       existingPlayer.name = user.name;
@@ -653,6 +708,7 @@ export class RoomManager {
       joinedAt: Date.now(),
       isReady: false,
       connected: true,
+      presence: this.resolvePresence(user.id, true),
     });
     room.emptyCloseAt = null;
     this.userToRoom.set(user.id, room.code);
@@ -819,6 +875,16 @@ export class RoomManager {
     if (!room.bannedUserIds.includes(targetUserId)) {
       room.bannedUserIds.push(targetUserId);
     }
+    if (!room.bannedPlayers.some((b) => b.userId === targetUserId)) {
+      room.bannedPlayers.push({
+        userId: target.userId,
+        numericId: target.numericId ?? null,
+        name: target.name,
+        image: sanitizePublicImageUrl(target.image),
+        isAnonymous: target.isAnonymous,
+        bannedAt: Date.now(),
+      });
+    }
     this.userToRoom.delete(targetUserId);
 
     if (room.status === "in_progress") {
@@ -831,6 +897,33 @@ export class RoomManager {
     if (!room.players.some((p) => p.connected) && room.emptyCloseAt === null) {
       room.emptyCloseAt = Date.now() + EMPTY_ROOM_CLOSE_DELAY_MS;
     }
+    this.broadcastRoomState(room);
+    return this.toSnapshot(room);
+  }
+
+  unbanPlayer(userId: string, targetUserId: string): RoomSnapshot {
+    const room = this.getRequiredRoomForUser(userId);
+    if (room.ownerId !== userId) {
+      throw new ApiError(
+        "NOT_ROOM_OWNER",
+        "Only the room owner can unban removed players.",
+      );
+    }
+    const isBanned =
+      room.bannedUserIds.includes(targetUserId) ||
+      room.bannedPlayers.some((b) => b.userId === targetUserId);
+    if (!isBanned) {
+      throw new ApiError(
+        "INVALID_TARGET",
+        "That player is not currently removed from this room.",
+      );
+    }
+
+    room.bannedUserIds = room.bannedUserIds.filter((id) => id !== targetUserId);
+    room.bannedPlayers = room.bannedPlayers.filter(
+      (b) => b.userId !== targetUserId,
+    );
+
     this.broadcastRoomState(room);
     return this.toSnapshot(room);
   }
@@ -1087,6 +1180,41 @@ export class RoomManager {
     return this.toSnapshot(room);
   }
 
+  getRoomChatHistory(userId: string): RoomChatMessage[] {
+    const room = this.getRequiredRoomForUser(userId);
+    return this.chatMessages.get(room.code) ?? [];
+  }
+
+  sendRoomChatMessage(user: SocketUser, rawText: string): RoomChatMessage {
+    const room = this.getRequiredRoomForUser(user.id);
+    const cleanText = sanitizeRoomChatText(rawText);
+    if (!cleanText) {
+      throw new ApiError("VALIDATION_ERROR", "Message cannot be empty.");
+    }
+
+    const member = room.players.find((p) => p.userId === user.id);
+    const message: RoomChatMessage = {
+      id: `rchat_${Date.now().toString(36)}_${generateSecureToken(6)}`,
+      roomCode: room.code,
+      userId: user.id,
+      numericId: member?.numericId ?? user.numericId ?? null,
+      name: member?.name ?? user.name,
+      image: sanitizePublicImageUrl(member?.image ?? user.image ?? null),
+      text: cleanText,
+      timestamp: Date.now(),
+    };
+
+    const existing = this.chatMessages.get(room.code) ?? [];
+    existing.push(message);
+    if (existing.length > ROOM_CHAT_MAX_HISTORY) {
+      existing.splice(0, existing.length - ROOM_CHAT_MAX_HISTORY);
+    }
+    this.chatMessages.set(room.code, existing);
+
+    this.broadcaster.broadcastToRoom(room, "room:chat", message);
+    return message;
+  }
+
   destroyRoom(room: InternalRoom, notifyClosed: boolean): void {
     getServerGameModule(room.gameSlug).onRoomDestroyed?.(room.code);
     if (notifyClosed) {
@@ -1100,6 +1228,7 @@ export class RoomManager {
       }
     }
     this.inviteToRoom.delete(room.inviteToken);
+    this.chatMessages.delete(room.code);
     this.rooms.delete(room.code);
   }
 
@@ -1113,6 +1242,7 @@ export class RoomManager {
       status: room.status,
       gameStatus: room.gameStatus,
       players: room.players,
+      bannedPlayers: room.bannedPlayers,
       minPlayers: def.minPlayers,
       maxPlayers: def.maxPlayers,
       createdAt: room.createdAt,

@@ -12,6 +12,7 @@ import {
   type HudTelemetry,
   type PhaserArenaBridge,
   type PlayerScoreRow,
+  type PocketWarChatMessage,
   type PocketWarKillFeedEntry,
   type PocketWarState,
   type SoundBusName,
@@ -28,6 +29,7 @@ export interface PocketWarArenaProps {
   state: PocketWarState;
   currentUserId: string;
   roomPlayers?: readonly RoomPlayer[];
+  chatMessages?: readonly PocketWarChatMessage[];
   isRoomOwner?: boolean;
   soundFx: SoundFX;
   muted: boolean;
@@ -135,6 +137,7 @@ export function PocketWarArena({
   state,
   currentUserId,
   roomPlayers = [],
+  chatMessages: externalChatMessages,
   isRoomOwner = false,
   soundFx,
   muted,
@@ -249,14 +252,15 @@ export function PocketWarArena({
   }, [killFeed.length]);
 
   // Enqueue newly arriving chat messages into the 2-second arena chat feed
+  const activeChatMessages = externalChatMessages ?? state.chatMessages;
   useEffect(() => {
     if (!seenChatIdsRef.current) {
-      seenChatIdsRef.current = new Set(state.chatMessages.map((m) => m.id));
+      seenChatIdsRef.current = new Set(activeChatMessages.map((m) => m.id));
       return;
     }
 
     const seen = seenChatIdsRef.current;
-    const incoming = state.chatMessages.filter((m) => !seen.has(m.id));
+    const incoming = activeChatMessages.filter((m) => !seen.has(m.id));
     if (incoming.length === 0) return;
     for (const msg of incoming) {
       seen.add(msg.id);
@@ -276,7 +280,7 @@ export function PocketWarArena({
     }, 0);
 
     return () => window.clearTimeout(timer);
-  }, [state.chatMessages]);
+  }, [activeChatMessages]);
 
   // Auto-dismiss chat feed entries after 2,000 ms (KILL_FEED_TTL_MS)
   useEffect(() => {

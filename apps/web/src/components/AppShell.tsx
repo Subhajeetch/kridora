@@ -22,6 +22,7 @@ import { RingsBadge } from "@/components/RingsBadge";
 import { QuickStatusModal } from "@/components/social/QuickStatusModal";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { useActiveRoomTooltip } from "@/hooks/useActiveRoomTooltip";
 import { useChatsRealtimeSync } from "@/hooks/useChats";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useNotificationRealtimeSync } from "@/hooks/useNotifications";
@@ -325,6 +326,12 @@ export function AppShell() {
 
   const unreadBadge = formatUnreadBadgeCount(unreadCount);
   const isNotifsRoute = location.pathname === "/notifs";
+  const isOnRoomPage = location.pathname.endsWith("/room");
+  const showRoomTooltip = useActiveRoomTooltip(
+    Boolean(activeRoom),
+    location.pathname,
+    isOnRoomPage,
+  );
   const hidePlatformChrome = inGameMode || isMobileActiveChat;
   const useFixedViewport = hidePlatformChrome || isFixedWorkspaceLayout;
   const baseToastBottomClass = hidePlatformChrome
@@ -368,6 +375,7 @@ export function AppShell() {
       {!hidePlatformChrome && isTabletOrDesktop && (
         <DesktopNavRail
           activeRoom={activeRoom}
+          showRoomTooltip={showRoomTooltip}
           isSignedIn={Boolean(session?.user)}
           userName={me?.user.name ?? session?.user?.name}
           userImage={me ? me.user.image : session?.user?.image}
@@ -619,6 +627,7 @@ export function AppShell() {
       {!hidePlatformChrome && !isTabletOrDesktop && (
         <LiquidGlassDock
           activeRoom={activeRoom}
+          showRoomTooltip={showRoomTooltip}
           isSignedIn={Boolean(session?.user)}
           userName={session?.user?.name}
           userImage={session?.user?.image}
