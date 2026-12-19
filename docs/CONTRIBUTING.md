@@ -136,7 +136,7 @@ A complete game module requires three steps:
    - Create game definition conforming to `GameDefinition` (player counts, `isBeta` status, genres, descriptions, how-to-play).
    - Register the game slug in `packages/shared/src/games/registry.ts`.
 2. **Implement Server-Side State Machine** (`apps/api/src/games/`):
-   - Implement `ServerGameModule<TState, TAction, TOutcome>` with `createInitialState`, `handleAction`, and optional state masking via `serializeStateForPlayer`.
+   - Implement `ServerGameModule<TState, TAction, TOutcome>` with `createInitialState`, `isMatchEnded`, `handleAction`, and optional state masking via `serializeStateForPlayer`. Call `ctx.completeMatch(...)` (or `ctx.markMatchEnded()` for non-rewarded endings) when a match ends so `room.gameStatus` transitions to `"ended"` and `room.status` returns to `"lobby"`.
    - Register your module in `apps/api/src/games/registry.ts`.
 3. **Implement Client-Side Game Component** (`apps/web/src/games/`):
    - Build the interactive game board utilizing `<InGameRoomProvider>`, custom game hooks, and real-time socket events.

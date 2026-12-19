@@ -329,6 +329,11 @@ export const truthAndDareGameModule: ServerGameModule<TruthAndDareState> = {
     };
   },
 
+  isMatchEnded() {
+    // Endless party spinner game — matches stay active until explicitly ended from the room.
+    return false;
+  },
+
   onPlayerRenamed(state, userId, newName) {
     normalizeState(state);
     const player = state.players.find((item) => item.userId === userId);

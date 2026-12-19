@@ -1001,10 +1001,9 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
           }}
           state={state}
           userId={userId}
-          isRoomOwner={isRoomOwner}
           playerAvatars={playerAvatars}
           audioSettings={audio}
-          onEndGame={handleEndGame}
+          onReturnToRoom={onBackToRoom}
         />
       )}
 

@@ -1211,6 +1211,10 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
     };
   },
 
+  isMatchEnded(state: BusinessState): boolean {
+    return state.phase === "game_over";
+  },
+
   serializeStateForPlayer(state: BusinessState): BusinessState {
     return stripServerSecrets(state);
   },

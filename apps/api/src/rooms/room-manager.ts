@@ -67,6 +67,14 @@ export class RoomManager {
         room.emptyCloseAt = Date.now() + EMPTY_ROOM_CLOSE_DELAY_MS;
       }
       room.soloReturnAt ??= null;
+      room.gameStatus ??= room.matchCompleted
+        ? "ended"
+        : room.status === "in_progress"
+          ? "playing"
+          : "idle";
+      if (room.gameStatus === "ended" && room.status === "in_progress") {
+        room.status = "lobby";
+      }
       this.rooms.set(code, room);
       this.inviteToRoom.set(room.inviteToken, code);
     }
@@ -165,8 +173,10 @@ export class RoomManager {
           const gameModule = getServerGameModule(room.gameSlug);
           gameModule.onRoomDestroyed?.(room.code);
           room.status = "lobby";
+          room.gameStatus = "idle";
           room.gameState = null;
           room.matchId = null;
+          room.matchCompleted = false;
           room.soloReturnAt = null;
           for (const p of room.players) {
             p.isReady = p.userId === room.ownerId;
@@ -324,14 +334,25 @@ export class RoomManager {
       } else {
         gameModule.onRoomDestroyed?.(room.code);
         room.status = "lobby";
+        room.gameStatus = "idle";
         room.gameState = null;
         room.matchId = null;
+        room.matchCompleted = false;
         room.soloReturnAt = null;
         for (const p of room.players) {
           p.isReady = p.userId === room.ownerId;
         }
       }
     } else {
+      if (
+        stateMutated &&
+        room.gameState !== null &&
+        gameModule.isMatchEnded?.(room.gameState)
+      ) {
+        this.broadcaster.broadcastGameState(room);
+        this.markMatchEnded(room);
+        return;
+      }
       this.notifyPresenceChange(room, now);
       if (stateMutated) {
         this.broadcaster.broadcastGameState(room);
@@ -546,6 +567,7 @@ export class RoomManager {
       ownerId: user.id,
       visibility,
       status: "lobby",
+      gameStatus: "idle",
       players: [
         {
           userId: user.id,
@@ -814,16 +836,71 @@ export class RoomManager {
   }
 
   /**
-   * Ends an active match and returns every room member back to the lobby
+   * Transitions a finished match to `gameStatus: "ended"` and returns the room itself
+   * to `status: "lobby"` while keeping `matchId` and `gameState` intact so players
+   * currently viewing the Victory / Results screen can inspect standings and return cleanly.
+   */
+  markMatchEnded(room: InternalRoom): RoomSnapshot {
+    if (room.gameStatus === "ended" && room.status === "lobby") {
+      return this.toSnapshot(room);
+    }
+
+    room.status = "lobby";
+    room.gameStatus = "ended";
+    room.soloReturnAt = null;
+    for (const p of room.players) {
+      p.isReady = p.userId === room.ownerId;
+    }
+
+    this.broadcastRoomState(room);
+    return this.toSnapshot(room);
+  }
+
+  /**
+   * Starts a fresh match in-place (used by in-game "Play Again" buttons after a match ends),
+   * creating a new D1 `matches` row so rewards and match history are properly recorded.
+   */
+  async restartMatch(
+    room: InternalRoom,
+    nextState: unknown,
+  ): Promise<RoomSnapshot> {
+    const roomCode = room.code;
+    const matchId = await withDb(this.env, (db) =>
+      createMatch(db, {
+        gameSlug: room.gameSlug,
+        roomCode,
+        playerIds: room.players.map((p) => p.userId),
+      }),
+    );
+
+    if (!this.rooms.has(roomCode)) {
+      return this.toSnapshot(room);
+    }
+
+    room.status = "in_progress";
+    room.gameStatus = "playing";
+    room.matchId = matchId;
+    room.matchCompleted = false;
+    room.soloReturnAt = null;
+    room.gameState = nextState;
+
+    this.broadcastRoomState(room);
+    this.broadcaster.broadcastGameState(room);
+    return this.toSnapshot(room);
+  }
+
+  /**
+   * Ends an active or ended match and returns every room member cleanly back to the lobby
    * without removing anyone from the room.
    */
   endMatch(room: InternalRoom): RoomSnapshot {
-    if (room.status !== "in_progress") {
+    if (room.status !== "in_progress" && room.gameStatus !== "ended") {
       return this.toSnapshot(room);
     }
 
     getServerGameModule(room.gameSlug).onRoomDestroyed?.(room.code);
     room.status = "lobby";
+    room.gameStatus = "idle";
     room.gameState = null;
     room.matchId = null;
     room.matchCompleted = false;
@@ -844,7 +921,7 @@ export class RoomManager {
         "Only the room owner can end the match.",
       );
     }
-    if (room.status !== "in_progress") {
+    if (room.status !== "in_progress" && room.gameStatus !== "ended") {
       throw new ApiError(
         "VALIDATION_ERROR",
         "No match is currently in progress.",
@@ -881,6 +958,7 @@ export class RoomManager {
     }
 
     room.gameSlug = newSlug;
+    room.gameStatus = "idle";
     room.gameState = null;
     room.matchId = null;
     room.matchCompleted = false;
@@ -998,6 +1076,7 @@ export class RoomManager {
 
     const gameModule = getServerGameModule(room.gameSlug);
     room.status = "in_progress";
+    room.gameStatus = "playing";
     room.matchId = matchId;
     room.matchCompleted = false;
     room.soloReturnAt = null;
@@ -1032,6 +1111,7 @@ export class RoomManager {
       ownerId: room.ownerId,
       visibility: room.visibility,
       status: room.status,
+      gameStatus: room.gameStatus,
       players: room.players,
       minPlayers: def.minPlayers,
       maxPlayers: def.maxPlayers,
