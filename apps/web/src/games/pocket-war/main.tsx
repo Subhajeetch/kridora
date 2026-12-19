@@ -13,7 +13,7 @@ import {
   Swords,
   Trophy,
 } from "lucide-react";
-import { useInGameRoom } from "@/games/hooks";
+import { useInGameRoom, useRoomChat } from "@/games/hooks";
 import { describeError, request as socketRequest, socket } from "@/lib/socket";
 import { useRealtime } from "@/providers/realtime-context";
 import type { GameComponentProps } from "../types";
@@ -29,6 +29,7 @@ import {
   MAP_CATALOG,
   type PocketWarActionPayload,
   type PocketWarCharacterId,
+  type PocketWarChatMessage,
   type PocketWarMapId,
   type PocketWarState,
 } from "./types";
@@ -263,11 +264,25 @@ export function PocketWarMain({
     });
   }, [soundInstance]);
 
+  const roomChat = useRoomChat({ roomCode });
+  const chatMessages = useMemo<PocketWarChatMessage[]>(
+    () =>
+      roomChat.messages.map((m) => ({
+        id: m.id,
+        userId: m.userId,
+        username: m.name,
+        text: m.text,
+        timestamp: m.timestamp,
+      })),
+    [roomChat.messages],
+  );
+  const { sendMessage: sendRoomChat } = roomChat;
+
   const handleSendChat = useCallback(
     (text: string) => {
-      dispatchAction({ type: "send_chat", text });
+      void sendRoomChat(text);
     },
-    [dispatchAction],
+    [sendRoomChat],
   );
 
   const handleOpenChat = useCallback(() => {
@@ -387,7 +402,7 @@ export function PocketWarMain({
           />
 
           <ChatOverlay
-            messages={state.chatMessages}
+            messages={chatMessages}
             currentUserId={currentUserId}
             onSendMessage={handleSendChat}
             isOpen={chatOpen}
@@ -542,7 +557,7 @@ export function PocketWarMain({
           </div>
 
           <ChatOverlay
-            messages={state.chatMessages}
+            messages={chatMessages}
             currentUserId={currentUserId}
             onSendMessage={handleSendChat}
             isOpen={chatOpen}
@@ -560,6 +575,7 @@ export function PocketWarMain({
           state={state}
           currentUserId={currentUserId}
           roomPlayers={roomPlayers}
+          chatMessages={chatMessages}
           isRoomOwner={isHost}
           soundFx={soundInstance}
           muted={muted}
@@ -575,7 +591,7 @@ export function PocketWarMain({
         />
 
         <ChatOverlay
-          messages={state.chatMessages}
+          messages={chatMessages}
           currentUserId={currentUserId}
           onSendMessage={handleSendChat}
           onFocusChange={setChatFocused}

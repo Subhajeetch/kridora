@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 
 interface DesktopNavRailProps {
   activeRoom: RoomSnapshot | null;
+  showRoomTooltip?: boolean;
   isSignedIn: boolean;
   userName?: string | null | undefined;
   userImage?: string | null | undefined;
@@ -70,6 +71,7 @@ const PRESENCE_DOT_CLASS: Record<EffectivePresence, string> = {
  */
 export function DesktopNavRail({
   activeRoom,
+  showRoomTooltip = false,
   isSignedIn,
   userName,
   userImage,
@@ -261,9 +263,37 @@ export function DesktopNavRail({
                   {item.icon}
                 </span>
 
+                {item.id === "room-or-join" && activeRoom && (
+                  <span
+                    role="status"
+                    aria-hidden={!showRoomTooltip}
+                    className={cn(
+                      "pointer-events-none absolute top-1/2 left-[calc(100%+14px)] z-50 flex -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-xl border border-emerald-200 bg-[#e8f9ee]/98 px-3 py-1.5 font-display text-xs font-semibold text-[#165b31] shadow-[0_10px_28px_-8px_rgba(22,91,49,0.28)] backdrop-blur-md transition-all duration-200 ease-out",
+                      showRoomTooltip
+                        ? "translate-x-0 opacity-100"
+                        : "-translate-x-1 opacity-0",
+                    )}
+                  >
+                    {/* Left-pointing arrow aiming directly at the Room icon */}
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1/2 -left-[5px] size-2.5 -translate-y-1/2 rotate-45 rounded-[2px] border-b border-l border-emerald-200 bg-[#e8f9ee]"
+                    />
+                    <span className="relative flex size-2 shrink-0">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                      <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
+                    </span>
+                    <span>Active room · {activeRoom.code}</span>
+                  </span>
+                )}
+
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 left-[calc(100%+12px)] z-50 -translate-y-1/2 whitespace-nowrap rounded-xl border border-[#7c4e2e]/12 bg-white/95 px-2.5 py-1 font-display text-xs font-semibold text-foreground opacity-0 shadow-md backdrop-blur-sm transition-all duration-150 group-hover:translate-x-0.5 group-hover:opacity-100 group-focus-visible:translate-x-0.5 group-focus-visible:opacity-100"
+                  className={cn(
+                    "pointer-events-none absolute top-1/2 left-[calc(100%+12px)] z-50 -translate-y-1/2 whitespace-nowrap rounded-xl border border-[#7c4e2e]/12 bg-white/95 px-2.5 py-1 font-display text-xs font-semibold text-foreground opacity-0 shadow-md backdrop-blur-sm transition-all duration-150",
+                    !(item.id === "room-or-join" && showRoomTooltip) &&
+                      "group-hover:translate-x-0.5 group-hover:opacity-100 group-focus-visible:translate-x-0.5 group-focus-visible:opacity-100",
+                  )}
                 >
                   {item.label}
                 </span>

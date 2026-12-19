@@ -337,7 +337,6 @@ export function ProfileWorkspace({
             identity={identity}
             activeSectionId={null}
             isDesktop={false}
-            activeRoom={activeRoom}
             badgeContext={badgeContext}
             loggingOut={loggingOut}
             signOutError={signOutError}
@@ -433,12 +432,10 @@ export function ProfileWorkspace({
           identity={identity}
           activeSectionId={activeSection?.id ?? null}
           isDesktop
-          activeRoom={activeRoom}
           badgeContext={badgeContext}
           loggingOut={loggingOut}
           signOutError={signOutError}
           onSelectSection={isDialog ? setDialogSectionId : undefined}
-          onNavigateOut={isDialog ? onClose : undefined}
           onSignOut={() => void handleSignOut()}
         />
       </aside>

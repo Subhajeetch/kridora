@@ -10,7 +10,6 @@ import { enabledGames } from "@/config/games";
 import { useGameViewMode } from "@/hooks/useGameViewMode";
 import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
-import { useRealtime } from "@/providers/realtime-context";
 
 export default function HomePage() {
   const { data: rawSession } = authClient.useSession();
@@ -20,7 +19,6 @@ export default function HomePage() {
     "user" in rawSession &&
     rawSession.user,
   );
-  const { activeRoom } = useRealtime();
   const [joinOpen, setJoinOpen] = useState(false);
   const [viewMode, setViewMode] = useGameViewMode();
 
@@ -82,42 +80,6 @@ export default function HomePage() {
           </div>
         </div>
       </section>
-
-      {/* Active Room Apricot Highlight Strip */}
-      {activeRoom && (
-        <Link
-          to={`/${activeRoom.gameSlug}/room`}
-          className="cozy-apricot-strip group flex flex-wrap items-center justify-between gap-3 rounded-[24px] px-5 py-4 transition-all duration-150 hover:brightness-[0.99] active:scale-[0.995]"
-        >
-          <div className="flex min-w-0 items-center gap-3.5">
-            <span className="relative grid size-10 shrink-0 place-items-center rounded-2xl bg-white/80 text-primary shadow-xs">
-              <Gamepad2 className="size-5" />
-              <span className="absolute -top-0.5 -right-0.5 flex size-2.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex size-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
-              </span>
-            </span>
-
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-[#8c4c22]">
-                Active room in progress
-              </p>
-              <p className="truncate font-display text-base font-semibold text-[#2c190d]">
-                {GAME_DEFINITIONS[activeRoom.gameSlug]?.name ??
-                  activeRoom.gameSlug}{" "}
-                <span className="ml-1 rounded-full bg-white/75 px-2 py-0.5 font-mono text-xs font-bold tracking-widest text-primary">
-                  {activeRoom.code}
-                </span>
-              </p>
-            </div>
-          </div>
-
-          <span className="inline-flex items-center gap-1 rounded-full bg-white/85 px-3.5 py-1.5 text-xs font-semibold text-[#2c190d] shadow-xs transition-transform group-hover:translate-x-0.5">
-            <span>Return</span>
-            <ChevronRight className="size-4 text-primary" />
-          </span>
-        </Link>
-      )}
 
       {/* Popular Games Section */}
       <section className="space-y-4 sm:space-y-5">

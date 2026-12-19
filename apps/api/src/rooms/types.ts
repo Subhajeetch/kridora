@@ -1,6 +1,7 @@
 import type {
   GameSlug,
   GameStatus,
+  RoomBannedPlayer,
   RoomPlayer,
   RoomStatus,
   RoomVisibility,
@@ -17,6 +18,7 @@ export interface InternalRoom {
   gameStatus: GameStatus;
   players: RoomPlayer[];
   bannedUserIds: string[];
+  bannedPlayers: RoomBannedPlayer[];
   createdAt: number;
   ownerTransferAt: number | null;
   emptyCloseAt: number | null;

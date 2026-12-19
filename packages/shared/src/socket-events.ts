@@ -1,7 +1,11 @@
 import { z } from "zod";
 import type { AckFn } from "./errors";
 import type { NotificationDTO } from "./notifications";
-import type { RoomSnapshot } from "./room";
+import type {
+  RoomChatMessage,
+  RoomChatSendPayload,
+  RoomSnapshot,
+} from "./room";
 import type {
   ChatConversationUpdatedEventPayload,
   ChatMessageEventPayload,
@@ -244,6 +248,10 @@ export interface ClientToServerEvents {
     ack: AckFn<RoomSnapshot>,
   ) => void;
   "room:kick": (payload: TargetPlayerPayload, ack: AckFn<RoomSnapshot>) => void;
+  "room:unban": (
+    payload: TargetPlayerPayload,
+    ack: AckFn<RoomSnapshot>,
+  ) => void;
   "room:end-game": (payload: EmptyPayload, ack: AckFn<RoomSnapshot>) => void;
   "room:start": (payload: EmptyPayload, ack: AckFn<RoomSnapshot>) => void;
   "room:get-invite-token": (
@@ -257,6 +265,14 @@ export interface ClientToServerEvents {
   "room:change-game": (
     payload: ChangeGamePayload,
     ack: AckFn<RoomSnapshot>,
+  ) => void;
+  "room:chat-send": (
+    payload: RoomChatSendPayload,
+    ack: AckFn<RoomChatMessage>,
+  ) => void;
+  "room:chat-history": (
+    payload: EmptyPayload,
+    ack: AckFn<RoomChatMessage[]>,
   ) => void;
   "chat:typing": (
     payload: ChatTypingPayload,
@@ -362,6 +378,8 @@ export interface ServerToClientEvents {
   "bowling:state": (state: BowlingState) => void;
   /** Full room state. Sent after every change and when a socket (re)connects while the user is in a room. */
   "room:state": (room: RoomSnapshot) => void;
+  /** Ephemeral room chat message broadcast to every member of the current room (lobby + in-game). */
+  "room:chat": (message: RoomChatMessage) => void;
   /** The room no longer exists (everyone was offline for too long). */
   "room:closed": (payload: { code: string }) => void;
   /** The owner removed you from the room. */

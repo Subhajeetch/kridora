@@ -2,7 +2,6 @@ import type { MutualFriendDTO } from "@kridora/shared";
 import {
   AlertCircle,
   ArrowLeft,
-  ArrowUpRight,
   Calendar,
   Check,
   Clock,
@@ -12,18 +11,17 @@ import {
   Hash,
   Lock,
   RefreshCw,
-  ShieldCheck,
   Sparkles,
   Trophy,
   User as UserIcon,
   UserX,
+  X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { MutualFriendsSection } from "@/components/social/MutualFriendsSection";
-import { PresencePill } from "@/components/social/PresenceAvatar";
 import { RelationshipActions } from "@/components/social/RelationshipActions";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogCloseButton,
@@ -36,7 +34,6 @@ import {
   DrawerClose,
   DrawerContent,
   DrawerDescription,
-  DrawerFooter,
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
@@ -165,7 +162,6 @@ export function ProfilePreview({
   const isGuest = profile
     ? profile.isAnonymous
     : Boolean(activeFallback?.isAnonymous);
-  const isVerified = profile ? profile.isVerified : false;
   const memberSince = profile ? formatMemberSince(profile.memberSince) : null;
 
   const isBlockedEitherWay =
@@ -181,6 +177,19 @@ export function ProfilePreview({
           ? livePresenceOverride.customStatus
           : profile?.customStatus,
       );
+
+  const presenceDotClass =
+    effectivePresence === "online"
+      ? "bg-emerald-500"
+      : effectivePresence === "idle"
+        ? "bg-amber-400"
+        : "bg-[#b9aba0]";
+  const presenceLabel =
+    effectivePresence === "online"
+      ? "Online"
+      : effectivePresence === "idle"
+        ? "Idle"
+        : "Offline";
 
   const gamesPlayed = profile?.stats.gamesPlayed ?? 0;
   const gamesWon = profile?.stats.gamesWon ?? 0;
@@ -233,7 +242,7 @@ export function ProfilePreview({
     <div
       className={cn(
         "relative w-full overflow-hidden",
-        isCompactLandscape ? "h-16" : "h-22",
+        isCompactLandscape ? "h-18" : "h-26",
       )}
       style={
         hasBannerImage
@@ -251,14 +260,40 @@ export function ProfilePreview({
       ) : (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.22),transparent_60%)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_75%_20%,rgba(255,255,255,0.28),transparent_58%)]"
         />
+      )}
+
+      {/* Smooth bottom fade into white surface, matching /user/:id */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-14"
+        style={{
+          background:
+            "linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,0.52) 65%, #ffffff 100%)",
+        }}
+      />
+
+      {useMobileDrawer && (
+        <>
+          {/* Overlay drag handle pill so the banner runs flush to the top edge with zero white gap */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-2.5 left-1/2 z-20 h-1 w-10 -translate-x-1/2 rounded-full bg-white/75 shadow-xs backdrop-blur-sm"
+          />
+          <DrawerClose
+            aria-label="Close profile preview"
+            className="absolute top-3 right-3 z-20 grid size-8 cursor-pointer place-items-center rounded-full bg-black/35 text-white backdrop-blur-sm transition-colors hover:bg-black/55"
+          >
+            <X className="size-4" />
+          </DrawerClose>
+        </>
       )}
     </div>
   );
 
-  const headerVisual = (
-    <div className="space-y-2.5">
+  const identityHeader = (
+    <div className="space-y-2">
       {inspectedFriend && (
         <button
           type="button"
@@ -272,108 +307,105 @@ export function ProfilePreview({
 
       <div
         className={cn(
-          "flex items-center gap-3.5",
-          !useMobileDrawer && "pr-4",
-          isCompactLandscape && "gap-3",
+          "flex items-end justify-between gap-3",
+          !inspectedFriend && (isCompactLandscape ? "-mt-9" : "-mt-11"),
         )}
       >
-        <div
-          className={cn(
-            "relative z-10 shrink-0",
-            !inspectedFriend && (isCompactLandscape ? "-mt-8" : "-mt-10"),
-          )}
-        >
-          {hasAvatar ? (
-            <img
-              src={avatarUrl!}
-              alt={displayName}
-              onError={() => setFailedAvatarSrc(avatarUrl ?? null)}
+        {/* Avatar with clean bottom-right online/idle/offline presence dot */}
+        <div className="relative z-10 shrink-0">
+          <div
+            className={cn(
+              "overflow-hidden rounded-full bg-white ring-4 ring-white shadow-[0_10px_26px_-8px_rgba(96,52,24,0.28)]",
+              isCompactLandscape ? "size-16" : "size-20",
+            )}
+          >
+            {hasAvatar ? (
+              <img
+                src={avatarUrl!}
+                alt={displayName}
+                onError={() => setFailedAvatarSrc(avatarUrl ?? null)}
+                className="size-full object-cover"
+              />
+            ) : (
+              <div
+                className={cn(
+                  "grid size-full place-items-center bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display font-bold text-white",
+                  isCompactLandscape ? "text-xl" : "text-2xl",
+                )}
+              >
+                {getPlayerInitial(displayName)}
+              </div>
+            )}
+          </div>
+
+          {!isBlockedEitherWay && (
+            <span
+              title={presenceLabel}
+              aria-label={presenceLabel}
               className={cn(
-                "rounded-full bg-white object-cover ring-4 ring-white shadow-sm",
-                isCompactLandscape ? "size-14" : "size-18",
+                "absolute right-0.5 bottom-0.5 rounded-full ring-3 ring-white",
+                isCompactLandscape ? "size-3.5" : "size-4",
+                presenceDotClass,
               )}
             />
-          ) : (
-            <div
-              className={cn(
-                "grid place-items-center rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display font-bold text-white ring-4 ring-white shadow-sm",
-                isCompactLandscape ? "size-14 text-xl" : "size-18 text-2xl",
-              )}
-            >
-              {getPlayerInitial(displayName)}
-            </div>
-          )}
-
-          {isVerified && (
-            <span
-              title="Verified Player"
-              className="absolute -right-0.5 -bottom-0.5 grid size-6 place-items-center rounded-full bg-[#dcf5e4] text-[#1b6b3a] ring-2 ring-white shadow-xs"
-            >
-              <ShieldCheck className="size-3.5" />
-            </span>
           )}
         </div>
+      </div>
 
-        <div className="min-w-0 flex-1">
-          {loading && !activeFallback?.name ? (
-            <div className="space-y-2">
-              <div className="h-6 w-36 animate-pulse rounded-full bg-[#f4eae1]" />
-              <div className="h-4 w-24 animate-pulse rounded-full bg-[#f7efe7]" />
-            </div>
-          ) : (
-            <>
-              <div className="flex min-w-0 items-center gap-2">
-                {useMobileDrawer ? (
-                  <DrawerTitle className="truncate font-display text-xl font-bold text-[#1f1916]">
-                    {displayName}
-                  </DrawerTitle>
-                ) : (
-                  <DialogTitle className="truncate font-display text-xl font-bold text-[#1f1916]">
-                    {displayName}
-                  </DialogTitle>
-                )}
-
-                {profile?.isSelf && (
-                  <span className="shrink-0 rounded-full bg-[#fde5cf] px-2 py-0.5 text-[10px] font-semibold text-[#a84214]">
-                    You
-                  </span>
-                )}
-              </div>
-
+      {/* Name & Single Clean Metadata Line matching /user/:id */}
+      <div className="min-w-0 pt-0.5">
+        {loading && !activeFallback?.name ? (
+          <div className="space-y-2">
+            <div className="h-6 w-36 animate-pulse rounded-full bg-[#f4eae1]" />
+            <div className="h-4 w-44 animate-pulse rounded-full bg-[#f7efe7]" />
+          </div>
+        ) : (
+          <>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               {useMobileDrawer ? (
-                <DrawerDescription className="mt-1 flex flex-wrap items-center gap-1.5">
-                  <AccountStatusBadges
-                    isLoading={loading && !profile}
-                    isGuest={isGuest}
-                    isVerified={isVerified}
-                    level={xpProgress?.level ?? null}
-                    memberSince={memberSince}
-                    presence={
-                      profile && !isBlockedEitherWay
-                        ? effectivePresence
-                        : undefined
-                    }
-                  />
-                </DrawerDescription>
+                <DrawerTitle className="truncate font-display text-xl font-bold tracking-tight text-[#1f1916]">
+                  {displayName}
+                </DrawerTitle>
               ) : (
-                <DialogDescription className="mt-1 flex flex-wrap items-center gap-1.5">
-                  <AccountStatusBadges
-                    isLoading={loading && !profile}
-                    isGuest={isGuest}
-                    isVerified={isVerified}
-                    level={xpProgress?.level ?? null}
-                    memberSince={memberSince}
-                    presence={
-                      profile && !isBlockedEitherWay
-                        ? effectivePresence
-                        : undefined
-                    }
-                  />
-                </DialogDescription>
+                <DialogTitle className="truncate font-display text-xl font-bold tracking-tight text-[#1f1916]">
+                  {displayName}
+                </DialogTitle>
               )}
-            </>
-          )}
-        </div>
+
+              {profile?.isSelf && (
+                <span className="shrink-0 rounded-full bg-[#fde5cf] px-2 py-0.5 text-[10px] font-semibold text-[#a84214]">
+                  You
+                </span>
+              )}
+
+              {isGuest && (
+                <span className="shrink-0 rounded-full bg-[#f4eae1] px-2 py-0.5 text-[10px] font-semibold text-[#7d7068]">
+                  Guest
+                </span>
+              )}
+            </div>
+
+            {useMobileDrawer ? (
+              <DrawerDescription className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#7d7068]">
+                <ProfileMetaRow
+                  numericId={resolvedNumericId}
+                  copiedId={copiedId}
+                  memberSince={memberSince}
+                  onCopyId={() => void handleCopyId()}
+                />
+              </DrawerDescription>
+            ) : (
+              <DialogDescription className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#7d7068]">
+                <ProfileMetaRow
+                  numericId={resolvedNumericId}
+                  copiedId={copiedId}
+                  memberSince={memberSince}
+                  onCopyId={() => void handleCopyId()}
+                />
+              </DialogDescription>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
@@ -433,7 +465,7 @@ export function ProfilePreview({
                 <button
                   type="button"
                   onClick={() => void refresh()}
-                  className="shrink-0 font-semibold underline cursor-pointer"
+                  className="shrink-0 cursor-pointer font-semibold underline"
                 >
                   Retry
                 </button>
@@ -443,18 +475,66 @@ export function ProfilePreview({
 
           {/* Active 24h Custom Status Note */}
           {activeCustomStatus && (
-            <div className="rounded-2xl border border-primary/20 bg-[#fff4ea] px-3.5 py-2.5 text-xs">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-primary">
-                Status Note
-              </p>
-              <p className="mt-0.5 text-[13px] font-semibold text-[#1f1916]">
-                {activeCustomStatus.text}
-              </p>
+            <p className="text-[13px] font-medium leading-snug text-[#2c221d]">
+              {activeCustomStatus.text}
+            </p>
+          )}
+
+          {/* Level & XP Bar matching /user/:id */}
+          {xpProgress ? (
+            <div className="pt-0.5">
+              <div className="flex items-center justify-between gap-3 text-[11px] font-semibold">
+                <span className="font-display uppercase tracking-wider text-[#1f1916]">
+                  Level {xpProgress.level}
+                </span>
+                <span className="tabular-nums text-[#7d7068]">
+                  {xpProgress.xp.toLocaleString()} /{" "}
+                  {xpProgress.next.toLocaleString()} XP
+                </span>
+              </div>
+              <div
+                className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#efe2d5]"
+                role="progressbar"
+                aria-label="Level XP progress"
+                aria-valuenow={Math.round(xpProgress.ratio * 100)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div
+                  className="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#f68a44] to-[#ec561a] transition-transform duration-300 ease-out motion-reduce:transition-none"
+                  style={{ transform: `scaleX(${xpProgress.ratio})` }}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] px-3 py-2 text-[11px] text-[#6e5d53]">
+              <Sparkles className="size-3.5 shrink-0 text-[#ec561a]" />
+              <span>
+                {profile.isAnonymous
+                  ? "Guest session — stats are tracked for this session."
+                  : "Unverified account — XP levels unlock after verification."}
+              </span>
             </div>
           )}
 
-          {/* Dynamic Relationship Controls */}
-          {!profile.isSelf && (
+          {/* Dynamic Relationship Controls + inline Profile button */}
+          {profile.isSelf ? (
+            canNavigateToFullProfile && (
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={loading && !profile}
+                  onClick={handleFullProfileClick}
+                  className="shrink-0"
+                >
+                  <UserIcon className="size-3.5 text-primary" />
+                  <span>Profile</span>
+                </Button>
+              </div>
+            )
+          ) : (
             <RelationshipActions
               targetNumericId={profile.numericId}
               targetName={profile.name}
@@ -465,6 +545,21 @@ export function ProfilePreview({
                 onOpenChange(false);
                 void navigate(`/chats/${encodeURIComponent(conversationId)}`);
               }}
+              extraActions={
+                canNavigateToFullProfile ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={loading && !profile}
+                    onClick={handleFullProfileClick}
+                    className="shrink-0"
+                  >
+                    <UserIcon className="size-3.5 text-primary" />
+                    <span>Profile</span>
+                  </Button>
+                ) : undefined
+              }
             />
           )}
 
@@ -478,158 +573,43 @@ export function ProfilePreview({
             />
           )}
 
-          {/* Recognizable Numeric Player ID Strip */}
-          <div className="cozy-apricot-strip flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="grid size-7 shrink-0 place-items-center rounded-xl bg-white/85 text-[#c25914] shadow-2xs">
-                <Hash className="size-3.5" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#8c4c22]">
-                  Player User ID
-                </p>
-                <p className="font-mono text-sm font-bold tracking-[0.18em] text-[#2c190d]">
-                  {profile.numericId}
-                </p>
+          {/* Clean Public Stats Grid */}
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-2.5 text-center">
+              <div className="mx-auto mb-1 grid size-7 place-items-center rounded-xl bg-[#f4eae1] text-[#8c4c22]">
+                <Gamepad2 className="size-3.5" />
               </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void handleCopyId()}
-              className="inline-flex h-7.5 shrink-0 items-center gap-1 rounded-full bg-white/90 px-3 text-[11px] font-semibold text-[#1f1916] shadow-xs ring-1 ring-[#7c4e2e]/10 transition-all hover:bg-white active:scale-95 cursor-pointer"
-            >
-              {copiedId ? (
-                <>
-                  <Check className="size-3 text-[#1b6b3a]" />
-                  <span className="text-[#1b6b3a]">Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="size-3 text-[#ec561a]" />
-                  <span>Copy ID</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          {/* XP Level Bar for Verified Accounts */}
-          {xpProgress && (
-            <div className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-[#fde5cf] px-2.5 py-0.5 font-display font-bold tabular-nums text-[#b83e0e]">
-                    Level {xpProgress.level}
-                  </span>
-                  <span className="font-semibold tabular-nums text-[#1f1916]">
-                    {xpProgress.xp.toLocaleString()} XP
-                  </span>
-                </div>
-                <span className="font-medium tabular-nums text-[#7d7068]">
-                  {xpProgress.intoLevel.toLocaleString()} /{" "}
-                  {xpProgress.neededForNext.toLocaleString()} to Lv{" "}
-                  {xpProgress.level + 1}
-                </span>
-              </div>
-
-              <div
-                className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#efe2d5]"
-                role="progressbar"
-                aria-label="Level XP progress"
-                aria-valuenow={Math.round(xpProgress.ratio * 100)}
-                aria-valuemin={0}
-                aria-valuemax={100}
-              >
-                <div
-                  className="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#f68a44] to-[#ec561a] transition-transform duration-300 ease-out motion-reduce:transition-none"
-                  style={{ transform: `scaleX(${xpProgress.ratio})` }}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Guest / Unverified Notice */}
-          {!xpProgress && (
-            <div className="flex items-center gap-2.5 rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] px-3.5 py-2.5 text-xs text-[#6e5d53]">
-              <Sparkles className="size-4 shrink-0 text-[#ec561a]" />
-              <span>
-                {profile.isAnonymous
-                  ? "Temporary guest player — match wins and games played are tracked this session."
-                  : "Unverified account — XP levels unlock once the account is verified."}
-              </span>
-            </div>
-          )}
-
-          {/* Public Stats Grid */}
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-3 text-center">
-              <div className="mx-auto mb-1.5 grid size-8 place-items-center rounded-xl bg-[#f4eae1] text-[#8c4c22]">
-                <Gamepad2 className="size-4" />
-              </div>
-              <p className="font-display text-lg font-bold tabular-nums text-[#1f1916]">
+              <p className="font-display text-lg font-bold tabular-nums leading-tight text-[#1f1916]">
                 {gamesPlayed.toLocaleString()}
               </p>
-              <p className="text-[11px] font-medium text-[#7d7068]">Played</p>
+              <p className="text-[10px] font-medium text-[#7d7068]">Played</p>
             </div>
 
-            <div className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-3 text-center">
-              <div className="mx-auto mb-1.5 grid size-8 place-items-center rounded-xl bg-[#dcf5e4] text-[#1b6b3a]">
-                <Trophy className="size-4" />
+            <div className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-2.5 text-center">
+              <div className="mx-auto mb-1 grid size-7 place-items-center rounded-xl bg-[#dcf5e4] text-[#1b6b3a]">
+                <Trophy className="size-3.5" />
               </div>
-              <p className="font-display text-lg font-bold tabular-nums text-[#1f1916]">
+              <p className="font-display text-lg font-bold tabular-nums leading-tight text-[#1f1916]">
                 {gamesWon.toLocaleString()}
               </p>
-              <p className="text-[11px] font-medium text-[#7d7068]">
+              <p className="text-[10px] font-medium text-[#7d7068]">
                 Victories
               </p>
             </div>
 
-            <div className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-3 text-center">
-              <div className="mx-auto mb-1.5 grid size-8 place-items-center rounded-xl bg-[#fde9d6] text-[#ec561a]">
-                <Crown className="size-4" />
+            <div className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-2.5 text-center">
+              <div className="mx-auto mb-1 grid size-7 place-items-center rounded-xl bg-[#fde9d6] text-[#ec561a]">
+                <Crown className="size-3.5" />
               </div>
-              <p className="font-display text-lg font-bold tabular-nums text-[#1f1916]">
+              <p className="font-display text-lg font-bold tabular-nums leading-tight text-[#1f1916]">
                 {winRate}%
               </p>
-              <p className="text-[11px] font-medium text-[#7d7068]">Win Rate</p>
+              <p className="text-[10px] font-medium text-[#7d7068]">Win Rate</p>
             </div>
           </div>
         </>
       ) : null}
     </div>
-  );
-
-  const footerActions = (
-    <>
-      {profile?.isSelf && (
-        <Button
-          type="button"
-          variant="outline"
-          size={isCompactLandscape ? "sm" : "default"}
-          onClick={() => void handleNavigate("/profile")}
-          className={cn(
-            "border-[#7c4e2e]/14 bg-white text-[#1f1916] hover:bg-[#f4eae1]/70",
-            useMobileDrawer && "w-full",
-          )}
-        >
-          <UserIcon className="size-3.5" />
-          <span>My profile</span>
-        </Button>
-      )}
-
-      {canNavigateToFullProfile && (
-        <Button
-          type="button"
-          size={isCompactLandscape ? "sm" : "default"}
-          disabled={loading && !profile}
-          onClick={handleFullProfileClick}
-          className={cn(useMobileDrawer ? "w-full" : "flex-1")}
-        >
-          <span>View full profile</span>
-          <ArrowUpRight className="size-4" />
-        </Button>
-      )}
-    </>
   );
 
   if (!useMobileDrawer) {
@@ -638,14 +618,14 @@ export function ProfilePreview({
         <DialogContent
           container={portalContainer}
           className={cn(
-            "cozy-surface-reset max-w-md touch-auto overflow-hidden overscroll-contain p-0 sm:p-0",
+            "cozy-surface-reset max-w-md touch-auto overflow-hidden overscroll-contain bg-white p-0 sm:p-0",
             isCompactLandscape &&
               "max-h-[calc(100dvh-1.5rem)] w-[min(calc(100%-2rem),26rem)]",
           )}
         >
           <DialogCloseButton
             onClick={() => onOpenChange(false)}
-            className="bg-black/45 text-white hover:bg-black/65 hover:text-white"
+            className="bg-black/40 text-white hover:bg-black/60 hover:text-white"
           />
 
           {bannerStrip}
@@ -654,30 +634,13 @@ export function ProfilePreview({
             className={cn(
               isCompactLandscape
                 ? "px-4 pb-4 sm:px-5 sm:pb-5"
-                : "px-6 pb-6 sm:px-7 sm:pb-7",
+                : "px-6 pb-6 sm:px-6 sm:pb-6",
             )}
           >
-            {headerVisual}
+            {identityHeader}
 
-            <div className={cn(isCompactLandscape ? "mt-3" : "mt-5")}>
+            <div className={cn(isCompactLandscape ? "mt-3" : "mt-4")}>
               {bodyVisual}
-            </div>
-
-            <div
-              className={cn(
-                "flex flex-wrap items-center justify-end gap-2 border-t border-[#7c4e2e]/10",
-                isCompactLandscape ? "mt-3.5 pt-3" : "mt-5 pt-4",
-              )}
-            >
-              <Button
-                type="button"
-                variant="secondary"
-                size={isCompactLandscape ? "sm" : "default"}
-                onClick={() => onOpenChange(false)}
-              >
-                Close
-              </Button>
-              {footerActions}
             </div>
           </div>
         </DialogContent>
@@ -686,79 +649,61 @@ export function ProfilePreview({
   }
 
   return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
+    <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle={false}>
       <DrawerContent
         container={portalContainer}
-        className="cozy-surface-reset touch-auto overflow-hidden"
+        className="cozy-surface-reset touch-auto overflow-hidden border-t-0 bg-white pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]"
       >
         {bannerStrip}
-        <DrawerHeader className="text-left">{headerVisual}</DrawerHeader>
+        <DrawerHeader className="px-5 pt-0 pb-0 text-left">
+          {identityHeader}
+        </DrawerHeader>
 
         <div className="px-5 pt-4">{bodyVisual}</div>
-
-        <DrawerFooter className="pt-4">
-          {footerActions}
-          <DrawerClose
-            className={cn(buttonVariants({ variant: "secondary" }), "w-full")}
-          >
-            Close
-          </DrawerClose>
-        </DrawerFooter>
       </DrawerContent>
     </Drawer>
   );
 }
 
-function AccountStatusBadges({
-  isLoading,
-  isGuest,
-  isVerified,
-  level,
+function ProfileMetaRow({
+  numericId,
+  copiedId,
   memberSince,
-  presence,
+  onCopyId,
 }: {
-  isLoading: boolean;
-  isGuest: boolean;
-  isVerified: boolean;
-  level: number | null;
+  numericId: string;
+  copiedId: boolean;
   memberSince: string | null;
-  presence?: "online" | "idle" | "offline" | undefined;
+  onCopyId: () => void;
 }) {
-  if (isLoading) {
-    return (
-      <span className="inline-block h-4.5 w-24 animate-pulse rounded-full bg-[#f4eae1]" />
-    );
-  }
-
   return (
     <>
-      {presence && <PresencePill presence={presence} />}
-
-      {isGuest ? (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fde5cf] px-2.5 py-0.5 text-[11px] font-semibold text-[#9a3f12]">
-          <span className="size-1.5 rounded-full bg-[#ec561a]" />
-          Guest session
-        </span>
-      ) : isVerified ? (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#dcf5e4] px-2.5 py-0.5 text-[11px] font-semibold text-[#1b6b3a]">
-          <span className="size-1.5 rounded-full bg-[#22c55e]" />
-          Verified account
-        </span>
-      ) : (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f4eae1] px-2.5 py-0.5 text-[11px] font-semibold text-[#6b5d54]">
-          Unverified player
-        </span>
-      )}
-
-      {level !== null && (
-        <span className="rounded-full bg-[#fde5cf] px-2.5 py-0.5 font-display text-[11px] font-semibold tabular-nums text-[#b83e0e]">
-          Lv {level}
-        </span>
-      )}
+      <button
+        type="button"
+        onClick={onCopyId}
+        title="Click to copy Player User ID"
+        className={cn(
+          "group inline-flex cursor-pointer items-center gap-1 rounded font-mono text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40 active:scale-[0.98]",
+          copiedId ? "text-[#1b6b3a]" : "text-[#7d7068] hover:text-[#1f1916]",
+        )}
+      >
+        <Hash
+          className={cn(
+            "size-3 transition-colors",
+            copiedId ? "text-[#1b6b3a]" : "text-[#ec561a]",
+          )}
+        />
+        <span className="tracking-[0.1em]">{numericId}</span>
+        {copiedId ? (
+          <Check className="size-3 text-[#1b6b3a]" />
+        ) : (
+          <Copy className="size-3 text-[#9a8b80] transition-colors group-hover:text-[#ec561a]" />
+        )}
+      </button>
 
       {memberSince && (
         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#7d7068]">
-          <Calendar className="size-3" />
+          <Calendar className="size-3 text-[#ec561a]" />
           <span>Joined {memberSince}</span>
         </span>
       )}
@@ -769,12 +714,11 @@ function AccountStatusBadges({
 function PreviewBodySkeleton() {
   return (
     <div aria-label="Loading player profile" className="space-y-3">
-      <div className="h-12 w-full animate-pulse rounded-2xl bg-[#f7efe7]" />
-      <div className="h-14 w-full animate-pulse rounded-2xl bg-[#f7efe7]" />
-      <div className="grid grid-cols-3 gap-2.5">
-        <div className="h-24 animate-pulse rounded-2xl bg-[#f7efe7]" />
-        <div className="h-24 animate-pulse rounded-2xl bg-[#f7efe7]" />
-        <div className="h-24 animate-pulse rounded-2xl bg-[#f7efe7]" />
+      <div className="h-9 w-full animate-pulse rounded-2xl bg-[#f7efe7]" />
+      <div className="grid grid-cols-3 gap-2">
+        <div className="h-20 animate-pulse rounded-2xl bg-[#f7efe7]" />
+        <div className="h-20 animate-pulse rounded-2xl bg-[#f7efe7]" />
+        <div className="h-20 animate-pulse rounded-2xl bg-[#f7efe7]" />
       </div>
     </div>
   );

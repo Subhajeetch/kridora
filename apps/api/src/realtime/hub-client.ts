@@ -1,5 +1,6 @@
 import type {
   GameSlug,
+  PresenceMode,
   RoomPreview,
   RoomStatus,
   ServerToClientEvents,
@@ -126,6 +127,19 @@ export async function syncUserProfileInHub(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(params),
+  });
+}
+
+export async function syncUserPresenceInHub(
+  env: Env,
+  userId: string,
+  presenceMode: PresenceMode,
+): Promise<void> {
+  const stub = getHubStub(env);
+  await stub.fetch(`${INTERNAL_ORIGIN}/internal/sync-presence`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId, presenceMode }),
   });
 }
 

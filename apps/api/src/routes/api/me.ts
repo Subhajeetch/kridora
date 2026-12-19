@@ -43,6 +43,7 @@ import {
   checkNameRateLimitAndSyncHub,
   pushMultiUserEventsInHub,
   queryOnlineUsersInHub,
+  syncUserPresenceInHub,
   type HubEventDelivery,
 } from "../../realtime/hub-client";
 import type { AppContext } from "../../types";
@@ -393,7 +394,10 @@ meRoutes.patch("/me/status", requireAuth, async (c) => {
     }
   }
 
-  const pushTask = pushMultiUserEventsInHub(c.env, deliveries).catch((err) => {
+  const pushTask = Promise.all([
+    pushMultiUserEventsInHub(c.env, deliveries),
+    syncUserPresenceInHub(c.env, user.id, saved.presenceMode),
+  ]).catch((err) => {
     console.error("[me/status] Failed to fan out status update:", err);
   });
 

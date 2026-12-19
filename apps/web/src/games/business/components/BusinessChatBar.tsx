@@ -1,23 +1,26 @@
-import {
-  BUSINESS_CHAT_MAX_LENGTH,
-  type BusinessChatMessage,
-} from "@kridora/shared";
+import { ROOM_CHAT_MAX_LENGTH, type RoomChatMessage } from "@kridora/shared";
 import { AnimatePresence, motion } from "framer-motion";
 import { MessageSquareText, SendHorizontal, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isSafeAvatarUrl } from "../utils";
 
 interface BusinessChatBarProps {
-  messages: readonly BusinessChatMessage[];
-  activePopup: BusinessChatMessage | null;
+  messages: readonly RoomChatMessage[];
+  activePopup: RoomChatMessage | null;
   currentUserId: string;
+  playerColors?: Record<string, string>;
+  error?: string | null;
   onSendMessage: (text: string) => void;
 }
+
+const DEFAULT_AVATAR_COLOR = "#1885f2";
 
 export function BusinessChatBar({
   messages,
   activePopup,
   currentUserId,
+  playerColors,
+  error,
   onSendMessage,
 }: BusinessChatBarProps) {
   const [draft, setDraft] = useState("");
@@ -45,12 +48,15 @@ export function BusinessChatBar({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const cleaned = draft.trim().slice(0, BUSINESS_CHAT_MAX_LENGTH);
+    const cleaned = draft.trim().slice(0, ROOM_CHAT_MAX_LENGTH);
     if (!cleaned) return;
     onSendMessage(cleaned);
     setDraft("");
     setSeenCount(messages.length + 1);
   };
+
+  const resolveColor = (userId: string) =>
+    playerColors?.[userId] ?? DEFAULT_AVATAR_COLOR;
 
   return (
     <div className="relative z-40 w-full shrink-0">
@@ -67,28 +73,30 @@ export function BusinessChatBar({
               className="flex max-w-[260px] items-center gap-2 rounded-2xl border border-white/15 bg-[#1e1d24]/95 px-3 py-2 text-white shadow-2xl backdrop-blur-md sm:max-w-[310px]"
             >
               <div
-                style={{ borderColor: activePopup.color }}
+                style={{ borderColor: resolveColor(activePopup.userId) }}
                 className="h-7 w-7 shrink-0 overflow-hidden rounded-full border-2 bg-slate-800"
               >
-                {isSafeAvatarUrl(activePopup.avatarUrl) ? (
+                {isSafeAvatarUrl(activePopup.image) ? (
                   <img
-                    src={activePopup.avatarUrl ?? undefined}
-                    alt={activePopup.username}
+                    src={activePopup.image ?? undefined}
+                    alt={activePopup.name}
                     className="h-full w-full object-cover"
                   />
                 ) : (
                   <div
-                    style={{ backgroundColor: activePopup.color }}
+                    style={{
+                      backgroundColor: resolveColor(activePopup.userId),
+                    }}
                     className="flex h-full w-full items-center justify-center text-[10px] font-black text-white"
                   >
-                    {activePopup.username.slice(0, 2).toUpperCase()}
+                    {activePopup.name.slice(0, 2).toUpperCase()}
                   </div>
                 )}
               </div>
 
               <div className="min-w-0 text-left">
                 <div className="truncate text-[10px] font-extrabold text-slate-300">
-                  {activePopup.username}
+                  {activePopup.name}
                 </div>
                 <p className="break-words text-xs font-semibold leading-snug text-white">
                   {activePopup.text}
@@ -140,21 +148,23 @@ export function BusinessChatBar({
                       }`}
                     >
                       <div
-                        style={{ borderColor: msg.color }}
+                        style={{ borderColor: resolveColor(msg.userId) }}
                         className="mt-0.5 h-6 w-6 shrink-0 overflow-hidden rounded-full border bg-slate-800"
                       >
-                        {isSafeAvatarUrl(msg.avatarUrl) ? (
+                        {isSafeAvatarUrl(msg.image) ? (
                           <img
-                            src={msg.avatarUrl ?? undefined}
-                            alt={msg.username}
+                            src={msg.image ?? undefined}
+                            alt={msg.name}
                             className="h-full w-full object-cover"
                           />
                         ) : (
                           <div
-                            style={{ backgroundColor: msg.color }}
+                            style={{
+                              backgroundColor: resolveColor(msg.userId),
+                            }}
                             className="flex h-full w-full items-center justify-center text-[9px] font-black text-white"
                           >
-                            {msg.username.slice(0, 2).toUpperCase()}
+                            {msg.name.slice(0, 2).toUpperCase()}
                           </div>
                         )}
                       </div>
@@ -168,7 +178,7 @@ export function BusinessChatBar({
                       >
                         {!mine && (
                           <div className="mb-0.5 text-[10px] font-extrabold text-slate-300">
-                            {msg.username}
+                            {msg.name}
                           </div>
                         )}
                         <p className="break-words leading-snug">{msg.text}</p>
@@ -185,6 +195,14 @@ export function BusinessChatBar({
 
       {/* Bottom Chat Input Bar Matching Reference UI */}
       <div className="w-full border-t border-white/10 bg-[#17161c] px-2.5 py-2 sm:px-4">
+        {error && (
+          <p
+            role="alert"
+            className="mx-auto mb-1 max-w-2xl px-1 text-[11px] font-semibold text-rose-400"
+          >
+            {error}
+          </p>
+        )}
         <form
           onSubmit={handleSubmit}
           className="mx-auto flex w-full max-w-2xl items-center gap-2"
@@ -209,16 +227,16 @@ export function BusinessChatBar({
               type="text"
               value={draft}
               onChange={(e) =>
-                setDraft(e.target.value.slice(0, BUSINESS_CHAT_MAX_LENGTH))
+                setDraft(e.target.value.slice(0, ROOM_CHAT_MAX_LENGTH))
               }
-              maxLength={BUSINESS_CHAT_MAX_LENGTH}
+              maxLength={ROOM_CHAT_MAX_LENGTH}
               placeholder="Say hello..."
               autoComplete="off"
               className="w-full rounded-xl outline-none bg-white/4 px-2.5 py-1.5 text-sm text-white"
             />
-            {draft.length >= BUSINESS_CHAT_MAX_LENGTH - 25 && (
+            {draft.length >= ROOM_CHAT_MAX_LENGTH - 25 && (
               <span className="absolute right-3 text-[10px] font-bold text-slate-400">
-                {BUSINESS_CHAT_MAX_LENGTH - draft.length}
+                {ROOM_CHAT_MAX_LENGTH - draft.length}
               </span>
             )}
           </div>
