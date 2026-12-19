@@ -217,8 +217,13 @@ export const monopolyGameModule: ServerGameModule<MonopolyState> = {
       })),
       phase: "setup", // or "playing"
       turnIndex: 0,
+      winnerId: null as string | null,
       updatedAt: Date.now(),
     };
+  },
+
+  isMatchEnded(state) {
+    return state.phase === "game_over" || state.winnerId !== null;
   },
 
   handleAction(ctx, action, rawPayload) {
@@ -334,6 +339,46 @@ export const gameComponents: Record<
 
 ---
 
+## Match & Game Status Lifecycle (`room.status` & `room.gameStatus`)
+
+Kridora separates **room availability** (`room.status: "lobby" | "in_progress"`) from **match lifecycle** (`room.gameStatus: "idle" | "playing" | "ended"`) so finished matches never leave a stale _"Match in progress / Return to game"_ banner in the room:
+
+| `room.gameStatus` | `room.status`   | Behavior                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"idle"`          | `"lobby"`       | No active or recently ended match. Players can join, ready up, switch games, and start.                                                                                                                                                                                                                                                                                                       |
+| `"playing"`       | `"in_progress"` | A match is actively running. Clicking **← Room** or closing and reopening the tab preserves access to the live game and shows the _"match is live / Return to game"_ banner.                                                                                                                                                                                                                  |
+| `"ended"`         | `"lobby"`       | A winner was decided and results are ready. Players **currently watching** the match stay on the Victory / Final Scores screen until they click **Return to Room**. Meanwhile, the room itself is back in lobby mode: players who return or reopen the room see the clean lobby with **no** _"Return to game"_ banner and can immediately ready up, join, switch games, or start a new match. |
+
+```mermaid
+stateDiagram-v2
+    [*] --> idle
+    idle --> playing: room:start (creates D1 match)
+    playing --> ended: ctx.completeMatch() / ctx.markMatchEnded() / isMatchEnded on player leave
+    playing --> idle: room:end-game / solo timeout
+    ended --> playing: room:start or ctx.restartMatch(nextState) (new D1 match)
+    ended --> idle: room:end-game / room:change-game
+```
+
+### Server Lifecycle Helpers (`GameActionContext` / `RealtimeTickContext`)
+
+| Helper / Hook                                     | When to Use                                                                                                                                                                                                              |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ctx.completeMatch({ winnerUserId, placements })` | Normal match completion. Atomically transitions `gameStatus` to `"ended"` and `room.status` to `"lobby"`, persists state, broadcasts `room:state`, marks the D1 `matches` row `"completed"`, and awards Rings & XP once. |
+| `ctx.markMatchEnded()`                            | Ending a match **without** awarding D1 Rings/XP (for example, debug instant-win scenarios). Transitions `gameStatus` to `"ended"` and `room.status` to `"lobby"` while keeping the victory screen visible.               |
+| `ctx.restartMatch(nextState)`                     | Optional in-game **Play Again** action directly from a game-over screen. Creates a **new** D1 `matches` row, resets `matchCompleted = false`, transitions `gameStatus` back to `"playing"`, and syncs all players.       |
+| `ctx.endMatch()`                                  | Force-aborts an active match (or clears an ended match) and returns all players immediately to the lobby (`gameStatus: "idle"`).                                                                                         |
+| `module.isMatchEnded(state)`                      | Declarative check on `ServerGameModule` returning `true` when `state` represents a finished match. Acts as a safeguard when synchronous hooks like `onPlayerLeft` push a match into its terminal state.                  |
+
+### Victory / Results Screen Guidelines (Client)
+
+- **Always call `onBackToRoom()` for every player** on your Victory / Final Scores / Podium screen — both host and non-hosts should see a **Return to Room** button.
+- Do **not** call `room:end-game` from a post-match Victory Screen: `room.gameStatus` is already `"ended"` and `room.status` is already `"lobby"`, so `onBackToRoom()` returns that player cleanly to the lobby without kicking other players off the standings screen.
+- Reserve `room:end-game` strictly for aborting a **live** match (for example, from an offline-player wait dialog).
+- On a fresh page load or reconnect after a match has already reached `gameStatus === "ended"`, `RoomPage.tsx` automatically lands players in the clean room lobby instead of reopening the finished game.
+- **Endless party games** (such as Truth and Dare) should return `false` from `isMatchEnded()` so `gameStatus` remains `"playing"` until the host explicitly ends the session.
+
+---
+
 ## In-Game Room Hooks (`@/games/hooks`)
 
 Games have 100% full viewport ownership without an external platform header forced over the screen.
@@ -362,7 +407,9 @@ To build your in-game navigation, player badges, audio controls, or pause menu, 
 | Owner offline 40s -> ownership transfers to earliest-joined online player            | RealtimeHub (`processDeadline`)                   |
 | Game screen mounted once `room.status === "in_progress"`                             | `RoomPage.tsx` -> `<InGameRoomProvider>`          |
 | A `matches` row + `match_players` rows created on start (`room.matchId`)             | `@kridora/db`                                     |
-| End-of-match economy rewards (Rings & XP)                                            | `ctx.completeMatch({ winnerUserId, placements })` |
+| End-of-match lifecycle & economy rewards (Rings & XP)                                | `ctx.completeMatch({ winnerUserId, placements })` |
+| Non-rewarded match completion (e.g., debug instant-win)                              | `ctx.markMatchEnded()`                            |
+| In-game "Play Again" with fresh D1 match row & rewards                               | `ctx.restartMatch(nextState)`                     |
 
 ---
 

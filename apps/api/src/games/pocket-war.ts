@@ -999,6 +999,10 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     };
   },
 
+  isMatchEnded(state: PocketWarState): boolean {
+    return state.phase === "game_over";
+  },
+
   onPlayerRenamed(
     state: PocketWarState,
     userId: string,
@@ -1902,6 +1906,9 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     }
 
     if (state.phase === "game_over" && act.type === "play_again" && isHost) {
+      if (ctx.players.length < POCKET_WAR_LIMITS.MIN_PLAYERS) {
+        return state;
+      }
       state.phase = "setup";
       state.winnerUserId = null;
       state.mvpUserId = null;
@@ -1915,27 +1922,54 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       state.recentEvents = [];
       state.recentDeaths = [];
       state.recentSpawns = {};
-      for (const p of Object.values(state.players)) {
-        const c = CHARACTER_CATALOG[p.characterId];
-        p.isReady = false;
-        p.leftMatch = false;
-        p.isAlive = true;
-        p.livesLeft = POCKET_WAR_LIMITS.STARTING_LIVES;
-        p.maxLives = POCKET_WAR_LIMITS.STARTING_LIVES;
-        p.deaths = 0;
-        p.eliminatedAt = null;
-        p.respawnAt = null;
-        p.placement = null;
-        p.hp = c.maxHp;
-        p.maxHp = c.maxHp;
-        p.kills = 0;
-        p.damageDealt = 0;
-        p.weapons = createStarterLoadout(p.characterId);
-        p.activeSlot = 0;
+      state.onlineUserIds = ctx.players
+        .filter((m) => m.connected)
+        .map((m) => m.userId);
+
+      // Sync player roster with current room members while preserving returning players' character choices
+      const activeIds = new Set(ctx.players.map((m) => m.userId));
+      for (const id of Object.keys(state.players)) {
+        if (!activeIds.has(id)) {
+          delete state.players[id];
+        }
       }
+      ctx.players
+        .slice(0, POCKET_WAR_LIMITS.MAX_PLAYERS)
+        .forEach((member, index) => {
+          const existing = state.players[member.userId];
+          if (!existing) {
+            state.players[member.userId] = createDefaultPlayer(
+              { userId: member.userId, username: member.name },
+              index,
+              state.settings.mapId,
+            );
+            return;
+          }
+          const c = CHARACTER_CATALOG[existing.characterId];
+          existing.username = member.name;
+          existing.isReady = false;
+          existing.leftMatch = false;
+          existing.isAlive = true;
+          existing.livesLeft = POCKET_WAR_LIMITS.STARTING_LIVES;
+          existing.maxLives = POCKET_WAR_LIMITS.STARTING_LIVES;
+          existing.deaths = 0;
+          existing.eliminatedAt = null;
+          existing.respawnAt = null;
+          existing.placement = null;
+          existing.hp = c.maxHp;
+          existing.maxHp = c.maxHp;
+          existing.kills = 0;
+          existing.damageDealt = 0;
+          existing.weapons = createStarterLoadout(existing.characterId);
+          existing.activeSlot = 0;
+        });
       runtimes.delete(ctx.roomCode);
-      ctx.setState(state);
-      ctx.broadcastState();
+      if (ctx.restartMatch) {
+        await ctx.restartMatch(state);
+      } else {
+        ctx.setState(state);
+        ctx.broadcastState();
+      }
       return state;
     }
 

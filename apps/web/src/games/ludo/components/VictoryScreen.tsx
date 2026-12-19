@@ -20,10 +20,9 @@ interface VictoryScreenProps {
   onOpenChange: (open: boolean) => void;
   state: LudoGameState;
   userId: string;
-  isRoomOwner: boolean;
   playerAvatars: Record<string, string | null | undefined>;
   audioSettings: AudioSettings;
-  onEndGame: () => Promise<void> | void;
+  onReturnToRoom: () => void;
 }
 
 export function VictoryScreen({
@@ -31,10 +30,9 @@ export function VictoryScreen({
   onOpenChange,
   state,
   userId,
-  isRoomOwner,
   playerAvatars,
   audioSettings,
-  onEndGame,
+  onReturnToRoom,
 }: VictoryScreenProps) {
   const winnerPlayer = state.winnerId
     ? state.players.find((p) => p.userId === state.winnerId)
@@ -325,21 +323,15 @@ export function VictoryScreen({
             <span>View Board</span>
           </Button>
 
-          {isRoomOwner ? (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => void onEndGame()}
-              className="gap-1.5 rounded-xl bg-amber-400 font-bold text-slate-950 hover:bg-amber-300 shadow-md active:scale-95 transition-all"
-            >
-              <DoorOpen className="size-4" />
-              <span>Return to Lobby</span>
-            </Button>
-          ) : (
-            <p className="text-xs text-slate-400 italic">
-              Waiting for host to return to lobby...
-            </p>
-          )}
+          <Button
+            type="button"
+            size="sm"
+            onClick={onReturnToRoom}
+            className="gap-1.5 rounded-xl bg-amber-400 font-bold text-slate-950 hover:bg-amber-300 shadow-md active:scale-95 transition-all"
+          >
+            <DoorOpen className="size-4" />
+            <span>Return to Room</span>
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

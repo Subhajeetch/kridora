@@ -38,6 +38,10 @@ export const fateByAiGameModule: ServerGameModule<FateByAiServerState> = {
     };
   },
 
+  isMatchEnded(state) {
+    return state.phase === "completed";
+  },
+
   // Example of hidden-information sanitization: each player only sees their own unrevealed choice
   serializeStateForPlayer(state, userId) {
     return {

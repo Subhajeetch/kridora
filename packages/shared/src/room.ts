@@ -3,8 +3,17 @@ import type { GameSlug } from "./games/registry";
 import type { StartCheck } from "./games/requirements";
 
 export type RoomVisibility = "private" | "public";
-/** `lobby` = waiting for the owner to start, `in_progress` = a game is running. */
+/** `lobby` = waiting for the owner to start (including after a match ends), `in_progress` = a game is actively running. */
 export type RoomStatus = "lobby" | "in_progress";
+
+/**
+ * Lifecycle state of the game/match inside a room:
+ * - `idle`    = no active or recently ended match in this room.
+ * - `playing` = a match is actively running (returning to the room keeps the "Return to game" banner visible).
+ * - `ended`   = the match has finished and results are shown to players currently in the game view; the room
+ *               itself is back in lobby mode so players can ready up, join, switch games, or start a new match.
+ */
+export type GameStatus = "idle" | "playing" | "ended";
 
 export interface RoomPlayer {
   userId: string;
@@ -49,6 +58,8 @@ export interface RoomSnapshot {
   ownerId: string;
   visibility: RoomVisibility;
   status: RoomStatus;
+  /** Lifecycle of the room's current/most-recent match (`idle` | `playing` | `ended`). */
+  gameStatus: GameStatus;
   /** In join order (the room creator is first). */
   players: RoomPlayer[];
   minPlayers: number;

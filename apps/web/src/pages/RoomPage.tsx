@@ -2,6 +2,7 @@ import {
   getGameDefinition,
   type GameDefinition,
   type GameSlug,
+  type GameStatus,
   type RoomPlayer,
   type RoomSnapshot,
   type RoomVisibility,
@@ -549,28 +550,58 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
     prevPlayerIdsRef.current = currentIds;
   }, [room.players]);
 
-  // When match is in progress, user can toggle between the game view and the room roster
-  const [inGameViewActive, setInGameViewActive] = useState(true);
-  const viewMode: "game" | "room" =
-    room.status === "in_progress" && inGameViewActive ? "game" : "room";
+  // When match is actively playing, user can toggle between the game view and the room roster.
+  // When a match finishes while the user is actively watching it, keep the results/victory screen
+  // open until they return to the room. Reopening the room after a match has already ended lands
+  // straight in the clean room lobby with no "Return to game" banner.
+  const isMatchActive = room.gameStatus === "playing";
+  const [inGameViewActive, setInGameViewActive] = useState(
+    () => room.gameStatus === "playing",
+  );
+  const [showingEndedResults, setShowingEndedResults] = useState(false);
 
-  // Reset inGameViewActive to true whenever a match transitions to in_progress
-  const [prevStatus, setPrevStatus] = useState(room.status);
-  if (room.status !== prevStatus) {
-    setPrevStatus(room.status);
-    if (prevStatus === "lobby" && room.status === "in_progress") {
+  const [prevGameStatus, setPrevGameStatus] = useState<GameStatus>(
+    room.gameStatus,
+  );
+  const [prevMatchId, setPrevMatchId] = useState<string | null>(room.matchId);
+  if (room.gameStatus !== prevGameStatus || room.matchId !== prevMatchId) {
+    const wasPlayingSameMatch =
+      prevGameStatus === "playing" &&
+      room.gameStatus === "ended" &&
+      prevMatchId !== null &&
+      prevMatchId === room.matchId;
+
+    setPrevGameStatus(room.gameStatus);
+    setPrevMatchId(room.matchId);
+
+    if (room.gameStatus === "playing") {
       setInGameViewActive(true);
+      setShowingEndedResults(false);
+    } else if (wasPlayingSameMatch && inGameViewActive) {
+      setShowingEndedResults(true);
+    } else {
+      setInGameViewActive(false);
+      setShowingEndedResults(false);
     }
   }
 
-  // Synchronize global layout: hide the top header & dock when actively in game mode
+  const showGameContainer =
+    isMatchActive || (room.gameStatus === "ended" && showingEndedResults);
+  const viewMode: "game" | "room" =
+    showGameContainer && inGameViewActive ? "game" : "room";
+
+  function handleBackToRoom() {
+    setInGameViewActive(false);
+    setShowingEndedResults(false);
+  }
+
+  // Synchronize global layout: hide the top header & dock when actively viewing a game or its results screen
   useEffect(() => {
-    const isPlayingGame = room.status === "in_progress" && viewMode === "game";
-    setInGameMode(isPlayingGame);
+    setInGameMode(viewMode === "game");
     return () => {
       setInGameMode(false);
     };
-  }, [room.status, viewMode, setInGameMode]);
+  }, [viewMode, setInGameMode]);
 
   const me = room.players.find((p) => p.userId === userId);
   const owner = room.players.find((p) => p.userId === room.ownerId);
@@ -658,8 +689,8 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
 
   return (
     <>
-      {/* In-Game View: kept mounted while match is active to preserve game state & sockets */}
-      {room.status === "in_progress" && (
+      {/* In-Game View: kept mounted while match is active, or while user views the ended results screen */}
+      {showGameContainer && (
         <div
           className={cn(
             "h-full max-h-full min-h-0 w-full min-w-full flex-1 flex-col overflow-hidden",
@@ -667,13 +698,14 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
           )}
         >
           <InGameContainer
+            key={room.matchId ?? room.gameSlug}
             room={room}
             userId={userId}
             game={game}
             secondsLeft={secondsLeft}
             owner={owner}
             successor={successor}
-            onBackToRoom={() => setInGameViewActive(false)}
+            onBackToRoom={handleBackToRoom}
             onLeave={requestLeave}
             leaveBusy={busy}
           />
@@ -684,7 +716,7 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
       <div className={cn(viewMode === "room" ? "block" : "hidden")}>
         <section className="mx-auto w-full space-y-5 pt-2 sm:space-y-6 sm:pt-4">
           {/* Live Match Apricot Strip when viewing roster mid-game */}
-          {room.status === "in_progress" && (
+          {isMatchActive && (
             <div className="cozy-apricot-strip flex flex-wrap items-center justify-between gap-4 rounded-[26px] px-5 py-4">
               <div className="flex items-center gap-3">
                 <span className="relative flex size-3 shrink-0">
@@ -897,7 +929,7 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
             <div className="space-y-4">
               {/* Primary Action Card */}
               <div className="cozy-card rounded-[28px] p-5 space-y-3.5">
-                {room.status === "in_progress" ? (
+                {isMatchActive ? (
                   <>
                     <div className="inline-flex items-center gap-2 rounded-full bg-[#dcf5e4] px-3 py-1 text-xs font-semibold text-[#1b6b3a]">
                       <span className="size-2 animate-pulse rounded-full bg-emerald-500" />

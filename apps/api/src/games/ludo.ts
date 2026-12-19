@@ -105,6 +105,10 @@ export const ludoGameModule: ServerGameModule<LudoGameState> = {
     );
   },
 
+  isMatchEnded(state) {
+    return state.winnerId !== null;
+  },
+
   serializeStateForPlayer(state) {
     return toClientState(state);
   },
@@ -579,7 +583,11 @@ export const ludoGameModule: ServerGameModule<LudoGameState> = {
             state.movableTokens = [];
             state.winnerId = activePlayer.userId;
             state.lastAction = `[DEBUG] ${activePlayer.name} brought all pieces home! Victory!`;
-            break;
+            state.updatedAt = Date.now();
+            ctx.setState(state);
+            ctx.broadcastState();
+            await ctx.markMatchEnded();
+            return toClientState(state);
 
           case "scatter":
             state.players.forEach((p, pIdx) => {

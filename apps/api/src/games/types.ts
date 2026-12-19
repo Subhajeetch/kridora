@@ -33,8 +33,16 @@ export interface GameActionContext<TState> {
   broadcastBinary?: (bytes: Uint8Array) => void;
   /** Sends a binary frame to a specific player. */
   sendBinaryToPlayer?: (userId: string, bytes: Uint8Array) => void;
-  /** Atomically marks the match completed in D1 and awards Rings & XP once. */
+  /** Atomically marks the match completed in D1, transitions gameStatus to `ended`, and awards Rings & XP once. */
   completeMatch: (outcome: MatchCompletionOutcome) => Promise<void>;
+  /**
+   * Transitions the match to `gameStatus: "ended"` and `room.status: "lobby"` without awarding D1 rewards
+   * (e.g. debug instant-win or non-rewarded endings). Players viewing the results screen remain on it until
+   * they return to the room.
+   */
+  markMatchEnded: () => Promise<void>;
+  /** Starts a fresh match in-place (e.g. "Play Again" from a game-over screen), creating a new D1 match row. */
+  restartMatch?: (nextState: TState) => Promise<void>;
   /** Ends the active match and returns all players to the room lobby without leaving the room. */
   endMatch: () => Promise<void>;
 }
@@ -50,6 +58,7 @@ export interface RealtimeTickContext<TState> {
   broadcastState: () => void;
   broadcastBinary: (bytes: Uint8Array) => void;
   completeMatch: (outcome: MatchCompletionOutcome) => Promise<void>;
+  markMatchEnded: () => Promise<void>;
   endMatch: () => Promise<void>;
   persistState: () => Promise<void>;
 }
@@ -66,6 +75,8 @@ export interface ServerGameModule<TState = unknown> {
   readonly soloWaitGraceMs?: number;
   /** Creates initial match state when the room owner presses Start. */
   createInitialState: (players: readonly RoomPlayer[]) => TState;
+  /** Declarative check indicating whether the current game state represents a finished match. */
+  isMatchEnded?: (state: TState) => boolean;
   serializeStateForPlayer?: (state: TState, userId: string) => unknown;
   onPlayerRenamed?: (state: TState, userId: string, newName: string) => boolean;
   onPlayerLeft?: (state: TState, userId: string) => boolean;

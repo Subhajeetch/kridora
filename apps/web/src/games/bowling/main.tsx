@@ -126,21 +126,6 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
   );
 
   const isHost = room.ownerId === userId || owner?.userId === userId;
-  const returnAfterMatch = async () => {
-    if (busy) return;
-    if (isHost) {
-      setBusy(true);
-      try {
-        await request("room:end-game", {});
-      } catch (cause) {
-        setError(describeError(cause));
-        return;
-      } finally {
-        setBusy(false);
-      }
-    }
-    onBackToRoom();
-  };
   const active = state?.players[state.turnIndex];
   const myTurn = state?.phase === "playing" && active?.userId === userId;
   const animating =
@@ -351,7 +336,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
                 type="button"
                 className={styles.primary}
                 disabled={busy || state.completionPending}
-                onClick={() => void returnAfterMatch()}
+                onClick={onBackToRoom}
               >
                 Back to room <span>→</span>
               </button>

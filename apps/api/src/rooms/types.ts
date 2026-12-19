@@ -1,5 +1,6 @@
 import type {
   GameSlug,
+  GameStatus,
   RoomPlayer,
   RoomStatus,
   RoomVisibility,
@@ -12,6 +13,8 @@ export interface InternalRoom {
   ownerId: string;
   visibility: RoomVisibility;
   status: RoomStatus;
+  /** Explicit lifecycle of the match inside this room (`idle` | `playing` | `ended`). */
+  gameStatus: GameStatus;
   players: RoomPlayer[];
   bannedUserIds: string[];
   createdAt: number;

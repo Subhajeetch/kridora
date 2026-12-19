@@ -80,6 +80,10 @@ export const bowlingGameModule: ServerGameModule<BowlingState> = {
     };
   },
 
+  isMatchEnded(state) {
+    return state.phase === "finished";
+  },
+
   serializeStateForPlayer: snapshot,
 
   onPlayerRenamed(state, userId, newName) {

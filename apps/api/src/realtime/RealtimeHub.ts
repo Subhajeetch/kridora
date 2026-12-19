@@ -24,7 +24,11 @@ import {
 import { DurableObject } from "cloudflare:workers";
 import { recordMatchRewards } from "../games/match-rewards";
 import { getServerGameModule } from "../games/registry";
-import type { GameActionContext, RealtimeTickContext } from "../games/types";
+import type {
+  GameActionContext,
+  MatchCompletionOutcome,
+  RealtimeTickContext,
+} from "../games/types";
 import { withDb } from "../lib/db";
 import { ApiError, errAck, okAck, toErrorPayload } from "../lib/errors";
 import { RoomManager } from "../rooms/room-manager";
@@ -154,20 +158,7 @@ export class RealtimeHub extends DurableObject<Env> {
           broadcastBinary: (bytes) => {
             this.broadcastBinaryToRoom(room, bytes);
           },
-          completeMatch: async (outcome) => {
-            if (room.matchCompleted || !room.matchId) return;
-            room.matchCompleted = true;
-            await recordMatchRewards(this.env, {
-              matchId: room.matchId,
-              gameSlug: room.gameSlug,
-              players: room.players,
-              outcome,
-            });
-          },
-          endMatch: async () => {
-            this.roomManager.endMatch(room);
-            await this.persistAndSchedule();
-          },
+          ...this.createMatchLifecycle(room),
           persistState: async () => {
             await this.persistAndSchedule();
           },
@@ -732,6 +723,50 @@ export class RealtimeHub extends DurableObject<Env> {
     }
   }
 
+  private createMatchLifecycle(
+    room: InternalRoom,
+    onMutated?: () => void,
+  ): {
+    completeMatch: (outcome: MatchCompletionOutcome) => Promise<void>;
+    markMatchEnded: () => Promise<void>;
+    restartMatch: (nextState: unknown) => Promise<void>;
+    endMatch: () => Promise<void>;
+  } {
+    return {
+      completeMatch: async (outcome) => {
+        if (room.matchCompleted || !room.matchId) return;
+        const matchId = room.matchId;
+        const gameSlug = room.gameSlug;
+        const playersSnapshot = [...room.players];
+        room.matchCompleted = true;
+        this.roomManager.markMatchEnded(room);
+        onMutated?.();
+        await this.persistAndSchedule();
+        await recordMatchRewards(this.env, {
+          matchId,
+          gameSlug,
+          players: playersSnapshot,
+          outcome,
+        });
+      },
+      markMatchEnded: async () => {
+        this.roomManager.markMatchEnded(room);
+        onMutated?.();
+        await this.persistAndSchedule();
+      },
+      restartMatch: async (nextState) => {
+        await this.roomManager.restartMatch(room, nextState);
+        onMutated?.();
+        await this.persistAndSchedule();
+      },
+      endMatch: async () => {
+        this.roomManager.endMatch(room);
+        onMutated?.();
+        await this.persistAndSchedule();
+      },
+    };
+  }
+
   private handleBinaryMessage(user: SocketUser, bytes: Uint8Array): void {
     const code = this.roomManager.userToRoom.get(user.id);
     if (!code) return;
@@ -769,20 +804,7 @@ export class RealtimeHub extends DurableObject<Env> {
       sendBinaryToPlayer: (targetUserId, frame) => {
         this.sendBinaryToUser(targetUserId, frame);
       },
-      completeMatch: async (outcome) => {
-        if (room.matchCompleted || !room.matchId) return;
-        room.matchCompleted = true;
-        await recordMatchRewards(this.env, {
-          matchId: room.matchId,
-          gameSlug: room.gameSlug,
-          players: room.players,
-          outcome,
-        });
-      },
-      endMatch: async () => {
-        this.roomManager.endMatch(room);
-        await this.persistAndSchedule();
-      },
+      ...this.createMatchLifecycle(room),
     };
 
     gameModule.handleBinaryFrame(ctx, bytes);
@@ -920,7 +942,7 @@ export class RealtimeHub extends DurableObject<Env> {
     }
 
     const room = this.roomManager.getRequiredRoomForUser(user.id);
-    if (room.status !== "in_progress") {
+    if (room.status !== "in_progress" && room.gameStatus !== "ended") {
       throw new ApiError(
         "VALIDATION_ERROR",
         "No match is currently in progress in this room.",
@@ -968,21 +990,9 @@ export class RealtimeHub extends DurableObject<Env> {
       sendBinaryToPlayer: (targetUserId, frame) => {
         this.sendBinaryToUser(targetUserId, frame);
       },
-      completeMatch: async (outcome) => {
-        if (room.matchCompleted || !room.matchId) return;
-        room.matchCompleted = true;
+      ...this.createMatchLifecycle(room, () => {
         stateMutated = true;
-        await recordMatchRewards(this.env, {
-          matchId: room.matchId,
-          gameSlug: room.gameSlug,
-          players: room.players,
-          outcome,
-        });
-      },
-      endMatch: async () => {
-        this.roomManager.endMatch(room);
-        await this.persistAndSchedule();
-      },
+      }),
     };
 
     const response = await gameModule.handleAction(ctx, action, rawPayload);
