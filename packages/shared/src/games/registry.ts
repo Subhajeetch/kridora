@@ -133,13 +133,7 @@ export const GAME_DEFINITIONS = {
     ],
     screenshots: [
       {
-        url: "/games/thumbs/fatebyai.webp",
-        title: "The AI Oracle Monolith",
-        caption:
-          "Mystic 16-bit terminal channeling cosmic narrative intelligence.",
-      },
-      {
-        url: "/games/ss/fatebyai-gameplay.webp",
+        url: "/games/ss/fatebyai/gameplay.webp",
         title: "Encounter & Voting Deck",
         caption:
           "Live scenario exposition, real-time player votes, and interactive decision branches.",
@@ -212,18 +206,37 @@ export const GAME_DEFINITIONS = {
         action: "Quick roll dice when it is your turn",
       },
     ],
+    banner: "/games/ludo/bg.webp",
     screenshots: [
       {
-        url: "/games/thumbs/ludo.webp",
-        title: "Classic Quad-Color Board",
+        url: "/games/ss/ludo/look-with-4-players.webp",
+        title: "Full 4-Player Match",
         caption:
-          "Authentic retro colors with red, green, yellow, and blue starting yards.",
+          "All four yards active with live player cards, piece progress dots, and quick emotes.",
       },
       {
-        url: "/games/ss/ludo-gameplay.webp",
-        title: "In-Game Isometric Action",
+        url: "/games/ss/ludo/game-shows-whose-turn-it-is.webp",
+        title: "Clear Turn Indicators",
         caption:
-          "Live dice roll action, token hops, and multiplayer HUD indicators.",
+          "The board and side panel highlight whose turn it is while you wait for the next roll.",
+      },
+      {
+        url: "/games/ss/ludo/select-tokens-to-move.webp",
+        title: "Select Tokens to Move",
+        caption:
+          "After rolling, eligible pieces and their landing tile light up so you can tap your next move.",
+      },
+      {
+        url: "/games/ss/ludo/react-with-emojis.webp",
+        title: "React with Emojis",
+        caption:
+          "Send instant emoji reactions right over player cards during the match.",
+      },
+      {
+        url: "/games/ss/ludo/gameplay.webp",
+        title: "2-Player Match View",
+        caption:
+          "Jump in with as few as two players—unoccupied yards clear out automatically.",
       },
     ],
   },
@@ -351,7 +364,7 @@ export const GAME_DEFINITIONS = {
     ],
     screenshots: [
       {
-        url: "/games/ss/business-gameplay.webp",
+        url: "/games/ss/business/gameplay.webp",
         title: "In-Game Isometric Action",
         caption:
           "Live dice roll action, token hops, and multiplayer HUD indicators.",
@@ -427,7 +440,7 @@ export const GAME_DEFINITIONS = {
     ],
     screenshots: [
       {
-        url: "/games/ss/pocket-war-gameplay.webp",
+        url: "/games/ss/pocket-war/gameplay.webp",
         title: "Intense 2D Dogfights",
         caption:
           "Jetpack boost skirmishes, bullet tracers, and platform tactical combat.",
@@ -438,15 +451,44 @@ export const GAME_DEFINITIONS = {
 
 export type GameSlug = keyof typeof GAME_DEFINITIONS;
 
-// Fail fast (at import time) on slugs that would collide with real routes or break URLs.
+const GAME_SLUG_RE = /^[a-zA-Z0-9-]+$/;
+const SCREENSHOT_FILENAME_RE = /^[a-zA-Z0-9_-]+\.webp$/;
+
+// Fail fast (at import time) on invalid slugs, route collisions, or misplaced screenshot paths.
 for (const slug of Object.keys(GAME_DEFINITIONS)) {
-  if (!/^[a-zA-Z0-9-]+$/.test(slug)) {
+  if (!GAME_SLUG_RE.test(slug)) {
     throw new Error(
       `Invalid game slug "${slug}": use alphanumeric characters and dashes only.`,
     );
   }
   if ((RESERVED_SLUGS as readonly string[]).includes(slug)) {
     throw new Error(`Game slug "${slug}" is reserved by the app router.`);
+  }
+
+  const def: GameDefinition =
+    GAME_DEFINITIONS[slug as keyof typeof GAME_DEFINITIONS];
+  if (def.screenshots) {
+    const expectedPrefix = `/games/ss/${slug}/`;
+    const seenUrls = new Set<string>();
+    for (const shot of def.screenshots) {
+      if (!shot.url.startsWith(expectedPrefix)) {
+        throw new Error(
+          `Invalid screenshot path "${shot.url}" for game "${slug}": screenshots must live strictly under "${expectedPrefix}".`,
+        );
+      }
+      const filename = shot.url.slice(expectedPrefix.length);
+      if (!SCREENSHOT_FILENAME_RE.test(filename)) {
+        throw new Error(
+          `Invalid screenshot filename "${filename}" for game "${slug}": use flat "<name>.webp" files (alphanumeric, dashes, underscores) inside "${expectedPrefix}".`,
+        );
+      }
+      if (seenUrls.has(shot.url)) {
+        throw new Error(
+          `Duplicate screenshot URL "${shot.url}" in game "${slug}".`,
+        );
+      }
+      seenUrls.add(shot.url);
+    }
   }
 }
 
