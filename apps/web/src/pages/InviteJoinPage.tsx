@@ -68,6 +68,15 @@ export default function InviteJoinPage() {
   } | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
 
+  // Keep the tab title static so host/game details never leak into browser history or tabs
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = "You're invited to a game room";
+    return () => {
+      document.title = previousTitle;
+    };
+  }, []);
+
   useEffect(() => {
     if (!token) return;
 

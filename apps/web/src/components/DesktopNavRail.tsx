@@ -207,7 +207,7 @@ export function DesktopNavRail({
   return (
     <aside
       aria-label="Primary navigation"
-      className="sticky top-0 z-30 hidden h-dvh w-[68px] shrink-0 flex-col items-center border-r border-[#7c4e2e]/10 bg-white/75 px-2.5 py-3.5 backdrop-blur-md select-none md:flex"
+      className="sticky top-0 z-30 hidden h-dvh w-[68px] shrink-0 self-start flex-col items-center border-r border-[#7c4e2e]/10 bg-white/75 px-2.5 py-3.5 backdrop-blur-md select-none md:flex"
     >
       {/* Top Brand Emblem with Brand-Themed Hover Tooltip */}
       <Link

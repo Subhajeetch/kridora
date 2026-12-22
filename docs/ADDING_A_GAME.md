@@ -119,32 +119,81 @@ export const GAME_DEFINITIONS = {
     controls: [
       { key: "Click / Tap", action: "Roll dice and select properties" },
     ],
+    banner: "/games/banners/monopoly.webp",
+    screenshots: [
+      {
+        url: "/games/ss/monopoly/gameplay.webp",
+        title: "Main Board",
+        caption: "Live dice rolls, property deeds, and player turns.",
+      },
+    ],
   },
 } satisfies Record<string, GameDefinition>;
 ```
 
 #### `GameDefinition` Schema Reference
 
-| Field               | Type                                                         | Required | Description                                                                                                              |
-| ------------------- | ------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `slug`              | `string`                                                     | Yes      | URL segment (`/<slug>`). Alphanumeric characters and dashes only; must not collide with reserved app routes.             |
-| `name`              | `string`                                                     | Yes      | Display title shown across game cards, lobbies, room headers, and invite previews.                                       |
-| `tagline`           | `string`                                                     | Yes      | Short one-line pitch displayed beneath the title.                                                                        |
-| `description`       | `string`                                                     | Yes      | Concise game summary used on game cards and as fallback copy on the lobby page.                                          |
-| `accent`            | `string`                                                     | Yes      | CSS color value used for themed borders and accents.                                                                     |
-| `playTime`          | `string`                                                     | Yes      | Estimated match duration label (e.g. `"15-30 min"`).                                                                     |
-| `minPlayers`        | `number`                                                     | Yes      | Minimum players required before the host can start a match.                                                              |
-| `maxPlayers`        | `number`                                                     | Yes      | Maximum players allowed in a room.                                                                                       |
-| `isBeta`            | `boolean`                                                    | Yes      | Displays a `BETA` badge across the platform (even in production) when `true`. Set `false` only when completely finished. |
-| `requirements`      | `{ allPlayersReady: boolean; allPlayersConnected: boolean }` | Yes      | Standard platform start-gate rules enforced on both client and server.                                                   |
-| `extraRequirements` | `(ctx: StartContext) => UnmetRequirement[]`                  | No       | Optional custom start-gate validation hook.                                                                              |
-| `overview`          | `string[]`                                                   | No       | Detailed paragraphs displayed in the **About** section of the game lobby page.                                           |
-| `genre`             | `string[]`                                                   | No       | Genre/category tags for the game.                                                                                        |
-| `difficulty`        | `string`                                                     | No       | Complexity rating displayed in the game lobby metadata bar.                                                              |
-| `howToPlay`         | `{ step: number; title: string; description: string }[]`     | No       | Numbered step-by-step instructions shown on the lobby page.                                                              |
-| `rulesSummary`      | `string[]`                                                   | No       | Quick bullet list of core match rules.                                                                                   |
-| `controls`          | `{ key: string; action: string }[]`                          | No       | Input control hints rendered as keybinding rows.                                                                         |
-| `screenshots`       | `{ url: string; title: string; caption: string }[]`          | No       | Gallery preview images shown in the lobby screenshot strip and lightbox.                                                 |
+| Field               | Type                                                         | Required | Description                                                                                                                                                                                                           |
+| ------------------- | ------------------------------------------------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `slug`              | `string`                                                     | Yes      | URL segment (`/<slug>`). Alphanumeric characters and dashes only; must not collide with reserved app routes.                                                                                                          |
+| `name`              | `string`                                                     | Yes      | Display title shown across game cards, lobbies, room headers, and invite previews.                                                                                                                                    |
+| `tagline`           | `string`                                                     | Yes      | Short one-line pitch displayed beneath the title.                                                                                                                                                                     |
+| `description`       | `string`                                                     | Yes      | Concise game summary used on game cards and as fallback copy on the lobby page.                                                                                                                                       |
+| `accent`            | `string`                                                     | Yes      | CSS color value used for themed borders and accents.                                                                                                                                                                  |
+| `playTime`          | `string`                                                     | Yes      | Estimated match duration label (e.g. `"15-30 min"`).                                                                                                                                                                  |
+| `minPlayers`        | `number`                                                     | Yes      | Minimum players required before the host can start a match.                                                                                                                                                           |
+| `maxPlayers`        | `number`                                                     | Yes      | Maximum players allowed in a room.                                                                                                                                                                                    |
+| `isBeta`            | `boolean`                                                    | Yes      | Displays a `BETA` badge across the platform (even in production) when `true`. Set `false` only when completely finished.                                                                                              |
+| `requirements`      | `{ allPlayersReady: boolean; allPlayersConnected: boolean }` | Yes      | Standard platform start-gate rules enforced on both client and server.                                                                                                                                                |
+| `extraRequirements` | `(ctx: StartContext) => UnmetRequirement[]`                  | No       | Optional custom start-gate validation hook.                                                                                                                                                                           |
+| `overview`          | `string[]`                                                   | No       | Detailed paragraphs displayed in the **About** section of the game lobby page.                                                                                                                                        |
+| `genre`             | `string[]`                                                   | No       | Genre/category tags for the game.                                                                                                                                                                                     |
+| `difficulty`        | `string`                                                     | No       | Complexity rating displayed in the game lobby metadata bar.                                                                                                                                                           |
+| `howToPlay`         | `{ step: number; title: string; description: string }[]`     | No       | Numbered step-by-step instructions shown on the lobby page.                                                                                                                                                           |
+| `rulesSummary`      | `string[]`                                                   | No       | Quick bullet list of core match rules.                                                                                                                                                                                |
+| `controls`          | `{ key: string; action: string }[]`                          | No       | Input control hints rendered as keybinding rows.                                                                                                                                                                      |
+| `banner`            | `string`                                                     | No       | Wide hero banner path or URL shown at the top of `/<slug>` (recommended: `"/games/banners/<slug>.webp"`). Falls back to a softened gameplay screenshot, then an adaptive color gradient extracted from the thumbnail. |
+| `screenshots`       | `{ url: string; title: string; caption: string }[]`          | No       | Gallery preview images shown in the lobby screenshot showcase and fullscreen lightbox. Must live strictly inside `/games/ss/<slug>/<name>.webp` (validated at import time).                                           |
+
+#### Game Artwork & Media Assets
+
+Store platform-facing game images inside `apps/web/public/games/` so Vite serves them cleanly at `/games/...`:
+
+| Asset                                | File Path                                                            | Recommended Format & Size                                      | Framing Notes                                                                                                                                                                                                                                                                             |
+| ------------------------------------ | -------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Banner** (`game.banner`)           | `apps/web/public/games/banners/<slug>.webp`                          | WebP, **`1920×640`** (`3:1`) or `1920×720`, keep under ~250 KB | Keep the focal artwork centered horizontally and slightly above the bottom edge. The top-left holds the floating `All games` button, and the bottom edge fades smoothly into `#fff6ee` with the square thumbnail overlapping on the left. Avoid baking text or UI labels into the banner. |
+| **Thumbnail**                        | `apps/web/public/games/thumbs/<slug>.webp`                           | WebP, **`512×512`** (`1:1` square)                             | Used on game cards (`/` and `/games`), the room header, invite previews, and the overlapping logo on `/<slug>`.                                                                                                                                                                           |
+| **Screenshots** (`game.screenshots`) | `apps/web/public/games/ss/<slug>/<name>.webp` (e.g. `gameplay.webp`) | WebP, **`1920×1080`** or `1280×720` (`16:9` landscape)         | **Strict per-game folder rule**: put **only** `<slug>`'s own screenshots inside `apps/web/public/games/ss/<slug>/`. Never place files directly in `apps/web/public/games/ss/`, never mix games, and never list thumbnails (`/games/thumbs/...`) in `screenshots`.                         |
+
+```text
+apps/web/public/games/
+├── banners/
+│   └── <slug>.webp
+├── thumbs/
+│   └── <slug>.webp
+└── ss/
+    ├── business/
+    │   └── gameplay.webp
+    ├── fatebyai/
+    │   └── gameplay.webp
+    ├── ludo/
+    │   ├── gameplay.webp
+    │   └── <variant>.webp
+    └── pocket-war/
+        └── gameplay.webp
+```
+
+> [!IMPORTANT]
+> **Strict Screenshot Folder Rule (Enforced at Runtime/Import Time)**
+>
+> `packages/shared/src/games/registry.ts` validates every entry in `game.screenshots` on load:
+>
+> - Every URL must start with `/games/ss/<slug>/` (matching that game's exact slug).
+> - Filenames must be flat `<name>.webp` files using only letters, numbers, dashes, or underscores (no nested folders or traversal).
+> - Duplicate screenshot URLs within the same game are rejected.
+
+> [!TIP]
+> **Optional `banner` Fallback**: Only set `banner` in `GAME_DEFINITIONS` once the image file exists in `apps/web/public/games/banners/<slug>.webp` (or another valid path under `apps/web/public/`) to avoid 404 requests. If `banner` is omitted, `/<slug>` automatically falls back to a softened gameplay screenshot (from `screenshots`) or an adaptive gradient extracted from the game's thumbnail. Helper builders (`getGameBannerSrc`, `getGameThumbnailSrc`, `getGameScreenshotSrc`) live in `apps/web/src/lib/game-art.ts`.
 
 ### Step 2: Turn It On (Development Only) — `packages/shared/src/games/config.development.ts`
 

@@ -62,6 +62,8 @@ export interface GameDefinition {
   rulesSummary?: string[];
   /** Control scheme hints. */
   controls?: GameControlHint[];
+  /** Wide hero banner image path or URL shown at the top of the game page (e.g. "/games/banners/ludo.webp"). */
+  banner?: string;
   /** Visual screenshots & gallery previews. */
   screenshots?: GameScreenshot[];
 }
