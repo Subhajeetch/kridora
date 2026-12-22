@@ -13,6 +13,26 @@
 /
   Cache-Control: no-cache, no-store, must-revalidate
 
+# Keep private room invite links out of search indexes while still letting chat apps read static OG tags
+/join.html
+  Cache-Control: no-cache, no-store, must-revalidate
+  X-Robots-Tag: noindex, nofollow
+
+/join/*
+  Cache-Control: no-cache, no-store, must-revalidate
+  X-Robots-Tag: noindex, nofollow
+
+/*/join/*
+  Cache-Control: no-cache, no-store, must-revalidate
+  X-Robots-Tag: noindex, nofollow
+
+# Social link preview images (friendly caching for crawlers)
+/link-prev-img.jpg
+  Cache-Control: public, max-age=86400
+
+/room-inv-link-prev-img.jpg
+  Cache-Control: public, max-age=86400
+
 # Hashed assets are content-addressed and safe to cache immutably
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
