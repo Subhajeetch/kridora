@@ -1,13 +1,16 @@
 import {
+  BUSINESS_AUCTION_BONUS,
   BUSINESS_BOARD,
   BUSINESS_START_SALARY,
   computeBusinessTileRent,
   formatBusinessCash,
   formatOrdinalRank,
   getColorGroupProgress,
+  getColorGroupTiles,
   isPlayerActive,
   sortBusinessStandings,
   type BusinessActionPayload,
+  type BusinessColorGroup,
   type BusinessEventNotice,
   type BusinessPlayer,
   type BusinessState,
@@ -41,6 +44,11 @@ import {
   CenterWebGLDice,
   type CenterDiceRollTrigger,
 } from "./components/CenterWebGLDice";
+import {
+  TileBuyPopup,
+  type CashPopupEvent,
+  type TileBuyEffect,
+} from "./components/CoinPopup";
 import { PlayerSeatCard } from "./components/PlayerSeatCard";
 import { isSafeAvatarUrl } from "./utils";
 
@@ -113,13 +121,29 @@ export default function BusinessGame({ userId }: GameComponentProps) {
   const [activeNotice, setActiveNotice] = useState<BusinessEventNotice | null>(
     null,
   );
+  const [cashPopupsByPlayer, setCashPopupsByPlayer] = useState<
+    Record<string, CashPopupEvent[]>
+  >({});
+  const [cashDisplayOverrides, setCashDisplayOverrides] = useState<
+    Record<string, number>
+  >({});
+  const [tileBuyEffects, setTileBuyEffects] = useState<
+    Record<number, TileBuyEffect>
+  >({});
+  const [setCompleteEffects, setSetCompleteEffects] = useState<
+    Record<number, number>
+  >({});
 
+  const prevStateRef = useRef<BusinessState | null>(null);
+  const effectSeqRef = useRef(0);
   const lastRollIdRef = useRef<string | null>(null);
   const lastNoticeIdRef = useRef<string | null>(null);
   const lastFinisherEventIdRef = useRef<string | null>(null);
+  const lastTxTimestampRef = useRef<number | null>(null);
   const isMutedRef = useRef(isMuted);
   const animTimeoutsRef = useRef<number[]>([]);
   const noticeTimeoutsRef = useRef<number[]>([]);
+  const effectTimeoutsRef = useRef<number[]>([]);
   const celebratedGameOverRef = useRef(false);
 
   // Unified ephemeral room chat shared with RoomPage and all games
@@ -147,11 +171,135 @@ export default function BusinessGame({ userId }: GameComponentProps) {
 
   useEffect(() => {
     businessAudio.preload();
+    const unlockAudio = () => businessAudio.unlock();
+    window.addEventListener("pointerdown", unlockAudio, { passive: true });
+    window.addEventListener("keydown", unlockAudio);
+    return () => {
+      window.removeEventListener("pointerdown", unlockAudio);
+      window.removeEventListener("keydown", unlockAudio);
+    };
   }, []);
 
   useEffect(() => {
     isMutedRef.current = isMuted;
   }, [isMuted]);
+
+  const clearEffectTimers = useCallback(() => {
+    for (const id of effectTimeoutsRef.current) {
+      window.clearTimeout(id);
+    }
+    effectTimeoutsRef.current = [];
+  }, []);
+
+  const scheduleEffectTimeout = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      effectTimeoutsRef.current = effectTimeoutsRef.current.filter(
+        (t) => t !== id,
+      );
+      fn();
+    }, ms);
+    effectTimeoutsRef.current.push(id);
+  }, []);
+
+  const nextEffectId = useCallback((prefix: string): string => {
+    effectSeqRef.current += 1;
+    return `${prefix}_${effectSeqRef.current}`;
+  }, []);
+
+  const pushCashPopup = useCallback(
+    (playerId: string, amount: number) => {
+      if (amount <= 0) return;
+      const id = nextEffectId("cash");
+      setCashPopupsByPlayer((prev) => ({
+        ...prev,
+        [playerId]: [...(prev[playerId] ?? []), { id, amount }],
+      }));
+      scheduleEffectTimeout(() => {
+        setCashPopupsByPlayer((prev) => {
+          const list = prev[playerId];
+          if (!list) return prev;
+          const filtered = list.filter((item) => item.id !== id);
+          if (filtered.length === 0) {
+            const copy = { ...prev };
+            delete copy[playerId];
+            return copy;
+          }
+          return { ...prev, [playerId]: filtered };
+        });
+      }, 1650);
+    },
+    [nextEffectId, scheduleEffectTimeout],
+  );
+
+  const pushTileBuyEffect = useCallback(
+    (
+      tileIndex: number,
+      buyer: BusinessPlayer,
+      cost: number,
+      options?: { level?: number; variant?: TileBuyEffect["variant"] },
+    ) => {
+      const id = nextEffectId("buy");
+      const effect: TileBuyEffect = {
+        id,
+        tileIndex,
+        buyerName: buyer.username,
+        buyerColor: buyer.color,
+        avatarUrl: buyer.avatarUrl,
+        cost,
+        ...(options?.level !== undefined ? { level: options.level } : {}),
+        ...(options?.variant !== undefined ? { variant: options.variant } : {}),
+      };
+      setTileBuyEffects((prev) => ({ ...prev, [tileIndex]: effect }));
+      scheduleEffectTimeout(() => {
+        setTileBuyEffects((prev) => {
+          if (prev[tileIndex]?.id !== id) return prev;
+          const copy = { ...prev };
+          delete copy[tileIndex];
+          return copy;
+        });
+      }, 1550);
+    },
+    [nextEffectId, scheduleEffectTimeout],
+  );
+
+  const triggerSetComplete = useCallback(
+    (group: BusinessColorGroup, delayMs = 0) => {
+      const tileIndices = getColorGroupTiles(group).map((t) => t.index);
+      if (tileIndices.length === 0) return;
+
+      const fire = () => {
+        effectSeqRef.current += 1;
+        const seq = effectSeqRef.current;
+        setSetCompleteEffects((prev) => {
+          const updated = { ...prev };
+          for (const idx of tileIndices) {
+            updated[idx] = seq;
+          }
+          return updated;
+        });
+        scheduleEffectTimeout(() => {
+          setSetCompleteEffects((prev) => {
+            let changed = false;
+            const updated = { ...prev };
+            for (const idx of tileIndices) {
+              if (updated[idx] === seq) {
+                delete updated[idx];
+                changed = true;
+              }
+            }
+            return changed ? updated : prev;
+          });
+        }, 1050);
+      };
+
+      if (delayMs > 0) {
+        scheduleEffectTimeout(fire, delayMs);
+      } else {
+        fire();
+      }
+    },
+    [scheduleEffectTimeout],
+  );
 
   const clearNoticeTimers = useCallback(() => {
     for (const id of noticeTimeoutsRef.current) {
@@ -228,14 +376,18 @@ export default function BusinessGame({ userId }: GameComponentProps) {
 
   const applyIncomingState = useCallback(
     (next: BusinessState, isInitialFetch: boolean) => {
+      const prev = prevStateRef.current;
+      prevStateRef.current = next;
       setState(next);
 
       if (next.phase === "setup") {
         clearTurnAnimationTimers();
         clearNoticeTimers();
+        clearEffectTimers();
         lastRollIdRef.current = null;
         lastNoticeIdRef.current = null;
         lastFinisherEventIdRef.current = null;
+        lastTxTimestampRef.current = null;
         celebratedGameOverRef.current = false;
         setVisualPositions({});
         setHoppingState(null);
@@ -244,6 +396,10 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         setActiveNotice(null);
         setAuctionPickMode(null);
         setUpgradeModalTileIndex(null);
+        setCashPopupsByPlayer({});
+        setCashDisplayOverrides({});
+        setTileBuyEffects({});
+        setSetCompleteEffects({});
         return;
       }
 
@@ -253,6 +409,9 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         if (roll) lastRollIdRef.current = roll.rollId;
         if (next.latestFinisher) {
           lastFinisherEventIdRef.current = next.latestFinisher.eventId;
+        }
+        if (next.lastTransaction) {
+          lastTxTimestampRef.current = next.lastTransaction.timestamp;
         }
         if (next.phase === "game_over") {
           celebratedGameOverRef.current = true;
@@ -270,25 +429,271 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         return;
       }
 
-      // Non-roll update (buy, upgrade, sell, bail, auction, etc.)
+      // Non-roll update (buy, upgrade, sell, bail, auction, pay-debt, etc.)
       if (!roll || roll.rollId === lastRollIdRef.current) {
-        setVisualPositions((prev) => {
+        setCashDisplayOverrides({});
+        setVisualPositions((curr) => {
           let changed = false;
-          const updated = { ...prev };
+          const updated = { ...curr };
           for (const p of next.players) {
             if (updated[p.userId] === undefined) {
               updated[p.userId] = p.position;
               changed = true;
             }
           }
-          return changed ? updated : prev;
+          return changed ? updated : curr;
         });
+
+        // Diff previous vs next properties for authoritative buy, sell, upgrade, and set-complete effects
+        if (prev && prev.phase === "playing") {
+          const boughtTiles: {
+            tileIndex: number;
+            buyer: BusinessPlayer;
+            cost: number;
+          }[] = [];
+          const upgradedTiles: {
+            tileIndex: number;
+            owner: BusinessPlayer;
+            cost: number;
+            level: number;
+          }[] = [];
+          const soldByPlayers = new Set<string>();
+          const completedGroups = new Set<BusinessColorGroup>();
+
+          for (const tile of BUSINESS_BOARD) {
+            const prevProp = prev.properties[tile.index];
+            const nextProp = next.properties[tile.index];
+            if (!prevProp || !nextProp) continue;
+
+            if (prevProp.ownerId === null && nextProp.ownerId !== null) {
+              const buyer = next.players.find(
+                (p) => p.userId === nextProp.ownerId,
+              );
+              if (buyer) {
+                boughtTiles.push({
+                  tileIndex: tile.index,
+                  buyer,
+                  cost: tile.cost ?? 0,
+                });
+              }
+            } else if (prevProp.ownerId !== null && nextProp.ownerId === null) {
+              soldByPlayers.add(prevProp.ownerId);
+            } else if (
+              prevProp.ownerId !== null &&
+              prevProp.ownerId === nextProp.ownerId &&
+              nextProp.level > prevProp.level
+            ) {
+              const owner = next.players.find(
+                (p) => p.userId === nextProp.ownerId,
+              );
+              if (owner) {
+                upgradedTiles.push({
+                  tileIndex: tile.index,
+                  owner,
+                  cost: tile.upgradeCost ?? 0,
+                  level: nextProp.level,
+                });
+              }
+            }
+
+            // Detect newly completed color groups (works for both buys AND auction swaps, cities AND slate set!)
+            if (
+              tile.colorGroup &&
+              nextProp.ownerId !== null &&
+              prevProp.ownerId !== nextProp.ownerId
+            ) {
+              const beforeProgress = getColorGroupProgress(
+                prev.properties,
+                tile.colorGroup,
+                nextProp.ownerId,
+              );
+              const afterProgress = getColorGroupProgress(
+                next.properties,
+                tile.colorGroup,
+                nextProp.ownerId,
+              );
+              if (!beforeProgress.hasMonopoly && afterProgress.hasMonopoly) {
+                completedGroups.add(tile.colorGroup);
+              }
+            }
+          }
+
+          let playedCashSound = false;
+          const isAuctionResolution =
+            prev.turnSubPhase === "auction_trade" &&
+            Boolean(prev.auctionTrade) &&
+            next.turnSubPhase !== "auction_trade" &&
+            next.auctionTrade === null;
+
+          if (boughtTiles.length > 0) {
+            for (const buy of boughtTiles) {
+              pushTileBuyEffect(buy.tileIndex, buy.buyer, buy.cost);
+            }
+            businessAudio.playCashGain(isMutedRef.current);
+            playedCashSound = true;
+          }
+
+          if (!isAuctionResolution && soldByPlayers.size > 0) {
+            for (const sellerId of soldByPlayers) {
+              const prevSeller = prev.players.find(
+                (p) => p.userId === sellerId,
+              );
+              const nextSeller = next.players.find(
+                (p) => p.userId === sellerId,
+              );
+              if (
+                prevSeller &&
+                nextSeller &&
+                isPlayerActive(nextSeller) &&
+                nextSeller.cash > prevSeller.cash
+              ) {
+                pushCashPopup(sellerId, nextSeller.cash - prevSeller.cash);
+                if (!playedCashSound) {
+                  businessAudio.playCashGain(isMutedRef.current);
+                  playedCashSound = true;
+                }
+              }
+            }
+          }
+
+          // Detect completed Auction trade -> both traders receive +$100 coin popup & money sound
+          if (isAuctionResolution) {
+            const traderIds = new Set<string>();
+            for (const tile of BUSINESS_BOARD) {
+              const prevProp = prev.properties[tile.index];
+              const nextProp = next.properties[tile.index];
+              if (
+                prevProp &&
+                nextProp &&
+                prevProp.ownerId !== null &&
+                nextProp.ownerId !== null &&
+                prevProp.ownerId !== nextProp.ownerId
+              ) {
+                traderIds.add(prevProp.ownerId);
+                traderIds.add(nextProp.ownerId);
+              }
+            }
+
+            // Fallback if both traders hit Target Net Worth on the bonus and released all deeds
+            if (traderIds.size === 0) {
+              const dualFinishers = next.players.filter((np) => {
+                const pp = prev.players.find((p) => p.userId === np.userId);
+                return (
+                  pp &&
+                  pp.finishRank === null &&
+                  np.finishRank !== null &&
+                  np.cash - pp.cash === BUSINESS_AUCTION_BONUS
+                );
+              });
+              if (dualFinishers.length >= 2) {
+                for (const fin of dualFinishers) {
+                  traderIds.add(fin.userId);
+                }
+              }
+            }
+
+            if (traderIds.size > 0) {
+              let showedTraderBonus = false;
+              for (const traderId of traderIds) {
+                const prevTrader = prev.players.find(
+                  (p) => p.userId === traderId,
+                );
+                const nextTrader = next.players.find(
+                  (p) => p.userId === traderId,
+                );
+                const bonus =
+                  prevTrader && nextTrader
+                    ? nextTrader.cash - prevTrader.cash
+                    : 0;
+                if (bonus > 0) {
+                  pushCashPopup(traderId, bonus);
+                  showedTraderBonus = true;
+                }
+              }
+              if (showedTraderBonus && !playedCashSound) {
+                businessAudio.playCashGain(isMutedRef.current);
+                playedCashSound = true;
+              }
+            }
+          }
+
+          // Detect creditor payout from pay-debt resolution
+          if (
+            next.lastTransaction &&
+            next.lastTransaction.timestamp !== lastTxTimestampRef.current
+          ) {
+            lastTxTimestampRef.current = next.lastTransaction.timestamp;
+            pushCashPopup(
+              next.lastTransaction.payeeId,
+              next.lastTransaction.amount,
+            );
+            if (!playedCashSound) {
+              businessAudio.playCashGain(isMutedRef.current);
+              playedCashSound = true;
+            }
+          }
+
+          if (upgradedTiles.length > 0) {
+            for (const upg of upgradedTiles) {
+              pushTileBuyEffect(upg.tileIndex, upg.owner, upg.cost, {
+                level: upg.level,
+                variant: "upgrade",
+              });
+            }
+            if (!playedCashSound) {
+              businessAudio.playUpgrade(isMutedRef.current);
+              playedCashSound = true;
+            }
+          }
+
+          // Jail choice resolution: play jail door sound ONLY when staying 3 rounds,
+          // or show PFP + coin burst on the Jail tile with money sound when paying bail!
+          if (
+            prev.turnSubPhase === "jail_choice" &&
+            next.turnSubPhase !== "jail_choice"
+          ) {
+            const prevJailedPlayer = prev.players[prev.turnIndex];
+            const nextJailedPlayer = prevJailedPlayer
+              ? next.players.find((p) => p.userId === prevJailedPlayer.userId)
+              : null;
+
+            if (
+              prevJailedPlayer &&
+              nextJailedPlayer &&
+              isPlayerActive(nextJailedPlayer)
+            ) {
+              if (
+                !nextJailedPlayer.inJail &&
+                nextJailedPlayer.cash < prevJailedPlayer.cash
+              ) {
+                const bailPaid = prevJailedPlayer.cash - nextJailedPlayer.cash;
+                pushTileBuyEffect(14, nextJailedPlayer, bailPaid, {
+                  variant: "bail",
+                });
+                if (!playedCashSound) {
+                  businessAudio.playCashGain(isMutedRef.current);
+                }
+              } else if (nextJailedPlayer.inJail) {
+                businessAudio.playJail(isMutedRef.current);
+              }
+            }
+          }
+
+          if (completedGroups.size > 0) {
+            // Slight stagger after a buy stamp so the player reads BUY -> SET POP & SHAKE!
+            const delayMs = boughtTiles.length > 0 ? 260 : 80;
+            for (const group of completedGroups) {
+              triggerSetComplete(group, delayMs);
+            }
+          }
+        }
+
         checkCelebrations(next);
         playNoticeSequence(next.turnNotices);
         return;
       }
 
-      // NEW ROLL DETECTED -> Side Dice -> Step-by-Step Hop (with START stop + $200 cash sound!)
+      // NEW ROLL DETECTED -> Side Dice -> Step-by-Step Hop (with START stop + $200 coin popup & sound!)
       lastRollIdRef.current = roll.rollId;
       clearTurnAnimationTimers();
       clearNoticeTimers();
@@ -296,6 +701,31 @@ export default function BusinessGame({ userId }: GameComponentProps) {
       setUpgradeModalTileIndex(null);
       setAuctionPickMode(null);
       setActiveNotice(null);
+
+      // Snapshot pre-roll cash for roller and rent payee so coin popups sync with balance updates
+      const prevRollerCash =
+        prev?.players.find((p) => p.userId === roll.rollerId)?.cash ?? null;
+      const pendingTx = next.lastTransaction;
+      const isNewTx = Boolean(
+        pendingTx && pendingTx.timestamp !== lastTxTimestampRef.current,
+      );
+      if (isNewTx && pendingTx) {
+        lastTxTimestampRef.current = pendingTx.timestamp;
+      }
+
+      const initialCashHolds: Record<string, number> = {};
+      if (prevRollerCash !== null) {
+        initialCashHolds[roll.rollerId] = prevRollerCash;
+      }
+      if (isNewTx && pendingTx && prev) {
+        const prevPayee = prev.players.find(
+          (p) => p.userId === pendingTx.payeeId,
+        );
+        if (prevPayee) {
+          initialCashHolds[pendingTx.payeeId] = prevPayee.cash;
+        }
+      }
+      setCashDisplayOverrides(initialCashHolds);
 
       setVisualPositions(() => {
         const synced: Record<string, number> = {};
@@ -331,20 +761,43 @@ export default function BusinessGame({ userId }: GameComponentProps) {
       const finishTurnAnimation = () => {
         setHoppingState(null);
         setIsAnimatingTurn(false);
+        setCashDisplayOverrides({});
         checkCelebrations(next);
         playNoticeSequence(next.turnNotices);
 
-        if (next.lastTransaction) {
-          businessAudio.playRentCoin(isMutedRef.current);
-        } else if (
-          roll.sentToJail ||
-          BUSINESS_BOARD[roll.toTile]?.type === "jail"
-        ) {
-          businessAudio.playJail(isMutedRef.current);
-        } else if (BUSINESS_BOARD[roll.toTile]?.type === "chance") {
-          businessAudio.playMystery(isMutedRef.current);
-        } else if (BUSINESS_BOARD[roll.toTile]?.type === "auction_tax") {
-          businessAudio.playTrade(isMutedRef.current);
+        const landedTile = BUSINESS_BOARD[roll.toTile];
+        const rollerBankDelta =
+          roller && prevRollerCash !== null && !roller.isBankrupt
+            ? roller.cash -
+              prevRollerCash -
+              (roll.passedStart ? BUSINESS_START_SALARY : 0)
+            : 0;
+
+        if (isNewTx && pendingTx) {
+          pushCashPopup(pendingTx.payeeId, pendingTx.amount);
+          businessAudio.playCashGain(isMutedRef.current);
+        } else if (roll.sentToJail || landedTile?.type === "jail") {
+          // Wait for the player's Stay (3r) vs Pay Bail decision when jail_choice opens;
+          // play jail door immediately only if they lacked cash and were jailed automatically.
+          if (next.turnSubPhase !== "jail_choice") {
+            businessAudio.playJail(isMutedRef.current);
+          }
+        } else if (landedTile?.type === "chance") {
+          if (rollerBankDelta > 0) {
+            pushCashPopup(roll.rollerId, rollerBankDelta);
+            businessAudio.playCashGain(isMutedRef.current);
+          } else {
+            businessAudio.playMystery(isMutedRef.current);
+          }
+        } else if (landedTile?.type === "auction_tax") {
+          if (next.turnSubPhase === "auction_trade") {
+            businessAudio.playAuction(isMutedRef.current);
+          } else if (rollerBankDelta > 0) {
+            pushCashPopup(roll.rollerId, rollerBankDelta);
+            businessAudio.playCashGain(isMutedRef.current);
+          } else {
+            businessAudio.playTrade(isMutedRef.current);
+          }
         }
       };
 
@@ -358,8 +811,8 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         }
 
         if (roll.sentToJail) {
-          setVisualPositions((prev) => ({
-            ...prev,
+          setVisualPositions((prevPos) => ({
+            ...prevPos,
             [roll.rollerId]: roll.toTile,
           }));
           setHoppingState({ playerId: roll.rollerId, stepSeq: 1 });
@@ -381,17 +834,24 @@ export default function BusinessGame({ userId }: GameComponentProps) {
             return;
           }
 
-          setVisualPositions((prev) => ({
-            ...prev,
+          setVisualPositions((prevPos) => ({
+            ...prevPos,
             [roll.rollerId]: tileIdx,
           }));
           setHoppingState({ playerId: roll.rollerId, stepSeq: idx + 1 });
 
           const isLastStep = idx === path.length - 1;
 
-          // Passing or landing on START: stop there, announce "You got $200" + cash sound, then continue!
+          // Passing or landing on START: stop there, coin popup + "$200" + ka-ching sound, then continue!
           if (tileIdx === 0) {
             businessAudio.playStartSalary(isMutedRef.current);
+            pushCashPopup(roll.rollerId, BUSINESS_START_SALARY);
+            if (prevRollerCash !== null) {
+              setCashDisplayOverrides((prevHolds) => ({
+                ...prevHolds,
+                [roll.rollerId]: prevRollerCash + BUSINESS_START_SALARY,
+              }));
+            }
             setActiveNotice({
               id: `start_${roll.rollId}`,
               text: `${roller?.username ?? "Player"} got $${BUSINESS_START_SALARY}`,
@@ -403,10 +863,10 @@ export default function BusinessGame({ userId }: GameComponentProps) {
             });
 
             if (isLastStep) {
-              scheduleTimeout(finishTurnAnimation, 550);
+              scheduleTimeout(finishTurnAnimation, 600);
             } else {
-              // Pause smoothly on START so players read the $200 message before remaining hops
-              scheduleTimeout(() => runStep(idx + 1), 950);
+              // Pause smoothly on START so players enjoy the $200 popup before remaining hops
+              scheduleTimeout(() => runStep(idx + 1), 980);
             }
             return;
           }
@@ -425,10 +885,14 @@ export default function BusinessGame({ userId }: GameComponentProps) {
     },
     [
       checkCelebrations,
+      clearEffectTimers,
       clearNoticeTimers,
       clearTurnAnimationTimers,
       playNoticeSequence,
+      pushCashPopup,
+      pushTileBuyEffect,
       scheduleTimeout,
+      triggerSetComplete,
       userId,
     ],
   );
@@ -446,21 +910,17 @@ export default function BusinessGame({ userId }: GameComponentProps) {
       socket.off("business:state", onState);
       clearTurnAnimationTimers();
       clearNoticeTimers();
+      clearEffectTimers();
     };
-  }, [applyIncomingState, clearNoticeTimers, clearTurnAnimationTimers]);
+  }, [
+    applyIncomingState,
+    clearEffectTimers,
+    clearNoticeTimers,
+    clearTurnAnimationTimers,
+  ]);
 
   const sendAction = useCallback(
     (payload: BusinessActionPayload) => {
-      if (payload.type === "buy-property") {
-        businessAudio.playCashRegister(isMutedRef.current);
-      } else if (payload.type === "upgrade-property") {
-        businessAudio.playUpgrade(isMutedRef.current);
-      } else if (payload.type === "sell-property") {
-        businessAudio.playSell(isMutedRef.current);
-      } else if (payload.type === "auction-accept-offer") {
-        businessAudio.playTrade(isMutedRef.current);
-      }
-
       void request("business:action", payload)
         .then((next) => {
           if (payload.type !== "send-chat") {
@@ -897,6 +1357,9 @@ export default function BusinessGame({ userId }: GameComponentProps) {
                 isHost={seats.topLeft.userId === state.hostUserId}
                 puckSide="left"
                 compact
+                popupDirection="down"
+                cashPopups={cashPopupsByPlayer[seats.topLeft.userId]}
+                displayCash={cashDisplayOverrides[seats.topLeft.userId]}
               />
             )}
             {seats.topRight && (
@@ -907,6 +1370,9 @@ export default function BusinessGame({ userId }: GameComponentProps) {
                 isHost={seats.topRight.userId === state.hostUserId}
                 puckSide="right"
                 compact
+                popupDirection="down"
+                cashPopups={cashPopupsByPlayer[seats.topRight.userId]}
+                displayCash={cashDisplayOverrides[seats.topRight.userId]}
               />
             )}
           </div>
@@ -947,6 +1413,10 @@ export default function BusinessGame({ userId }: GameComponentProps) {
             const isDimmedForAuctionPick =
               effectiveAuctionPickMode !== null && !isOwnedByMe;
             const isUpgradeable = upgradeableTileSet.has(tile.index);
+            const tileBuyEffect = tileBuyEffects[tile.index] ?? null;
+            const setCompleteSeq = setCompleteEffects[tile.index] ?? null;
+            const isInfraTile =
+              tile.type === "transit" || tile.type === "utility";
 
             const handleTileClick = () => {
               if (effectiveAuctionPickMode !== null) {
@@ -987,16 +1457,35 @@ export default function BusinessGame({ userId }: GameComponentProps) {
                 }}
                 onClick={handleTileClick}
                 className={`relative flex flex-col overflow-visible rounded-[7px] transition duration-200 ${
-                  isAuctionPickTarget
-                    ? `${styles.selectableTilePump} cursor-pointer`
-                    : isDimmedForAuctionPick
-                      ? "opacity-45"
-                      : prop
-                        ? "cursor-pointer hover:brightness-105 active:scale-95"
-                        : ""
+                  tileBuyEffect
+                    ? "z-50"
+                    : setCompleteSeq !== null
+                      ? "z-40"
+                      : isAuctionPickTarget
+                        ? `${styles.selectableTilePump} cursor-pointer`
+                        : isDimmedForAuctionPick
+                          ? "opacity-45"
+                          : prop
+                            ? "cursor-pointer hover:brightness-105 active:scale-95"
+                            : ""
                 }`}
               >
-                <div className="flex h-full w-full flex-col overflow-hidden rounded-[7px]">
+                <div
+                  key={
+                    setCompleteSeq !== null
+                      ? `set_${setCompleteSeq}`
+                      : tileBuyEffect
+                        ? `buy_${tileBuyEffect.id}`
+                        : "rest"
+                  }
+                  className={`flex h-full w-full flex-col overflow-hidden rounded-[7px] ${
+                    setCompleteSeq !== null
+                      ? styles.setCompletePopShake
+                      : tileBuyEffect
+                        ? styles.tileBuyStamp
+                        : ""
+                  }`}
+                >
                   {tile.type === "city" ? (
                     <>
                       <div
@@ -1030,23 +1519,44 @@ export default function BusinessGame({ userId }: GameComponentProps) {
                         )}
                       </div>
                     </>
-                  ) : (
+                  ) : isInfraTile ? (
                     <>
-                      <SpecialTileArtwork
-                        tileIndex={tile.index}
-                        name={tile.name}
-                      />
-                      {isBought && owner && (
-                        <span
-                          style={{ backgroundColor: owner.color }}
-                          className="absolute top-0.5 left-0.5 z-10 rounded-full border border-white/90 px-1 py-[0.5px] text-[7.5px] font-black leading-none text-white shadow-xs sm:text-[9px]"
-                        >
-                          ${displayPrice}
-                        </span>
-                      )}
+                      <div
+                        style={{ backgroundColor: tile.topBgHex ?? "#64748b" }}
+                        className="flex h-[32%] w-full shrink-0 items-center justify-center px-0.5"
+                      >
+                        {isBought && owner ? (
+                          <span
+                            style={{ backgroundColor: owner.color }}
+                            className="rounded-full border border-white/90 px-1.5 py-[0.5px] text-[7.5px] font-black leading-none text-white shadow-xs sm:text-[9px] md:text-[10.5px]"
+                          >
+                            ${displayPrice}
+                          </span>
+                        ) : (
+                          <span className="text-[8px] font-black leading-none text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)] sm:text-[9.5px] md:text-[11px]">
+                            ${displayPrice}
+                          </span>
+                        )}
+                      </div>
+                      <div className="min-h-0 flex-1 overflow-hidden">
+                        <SpecialTileArtwork
+                          tileIndex={tile.index}
+                          name={tile.name}
+                        />
+                      </div>
                     </>
+                  ) : (
+                    <SpecialTileArtwork
+                      tileIndex={tile.index}
+                      name={tile.name}
+                    />
                   )}
                 </div>
+
+                {/* Buyer PFP + Spinning Coin Burst on Tile Purchase */}
+                {tileBuyEffect && (
+                  <TileBuyPopup key={tileBuyEffect.id} effect={tileBuyEffect} />
+                )}
 
                 {/* Pumping/Shaking Circular UP-Arrow Badge (Top-Right, ONLY on Owner's Turn!) */}
                 {isUpgradeable && (
@@ -1145,6 +1655,9 @@ export default function BusinessGame({ userId }: GameComponentProps) {
                 isTurn={activePlayer?.userId === seats.bottomLeft.userId}
                 isHost={seats.bottomLeft.userId === state.hostUserId}
                 puckSide="left"
+                popupDirection="up"
+                cashPopups={cashPopupsByPlayer[seats.bottomLeft.userId]}
+                displayCash={cashDisplayOverrides[seats.bottomLeft.userId]}
               />
             )}
           </div>
@@ -1178,6 +1691,9 @@ export default function BusinessGame({ userId }: GameComponentProps) {
                 isTurn={activePlayer?.userId === seats.bottomRight.userId}
                 isHost={seats.bottomRight.userId === state.hostUserId}
                 puckSide="right"
+                popupDirection="up"
+                cashPopups={cashPopupsByPlayer[seats.bottomRight.userId]}
+                displayCash={cashDisplayOverrides[seats.bottomRight.userId]}
               />
             )}
           </div>

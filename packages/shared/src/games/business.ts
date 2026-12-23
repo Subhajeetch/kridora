@@ -19,7 +19,8 @@ export type BusinessColorGroup =
   | "emerald"
   | "brown"
   | "purple"
-  | "coral";
+  | "coral"
+  | "slate";
 
 export type BusinessPuckColor =
   | "#ef4444" // Red
@@ -51,7 +52,7 @@ export interface BusinessTileDefinition {
   topBgHex?: string;
   bottomBgHex?: string;
   cost?: number;
-  /** City rents: [base, level1, level2, skyscraper]; Transit rents: [1 owned, 2 owned, 3 owned] */
+  /** City rents: [base, level1, level2, skyscraper]; Infrastructure rents: [1 owned, 2 owned, 3 owned, 4 owned] */
   rent?: readonly number[];
   /** Bonus base rent when player owns the full color group (level 0) */
   monopolyBaseRent?: number;
@@ -70,8 +71,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#b5d96c",
     bottomBgHex: "#8ec138",
     cost: 100,
-    rent: [15, 55, 130, 260],
-    monopolyBaseRent: 25,
+    rent: [20, 50, 130, 260],
+    monopolyBaseRent: 30,
     upgradeCost: 60,
   },
   {
@@ -82,8 +83,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#b5d96c",
     bottomBgHex: "#8ec138",
     cost: 110,
-    rent: [18, 60, 145, 290],
-    monopolyBaseRent: 28,
+    rent: [20, 60, 150, 290],
+    monopolyBaseRent: 30,
     upgradeCost: 60,
   },
   {
@@ -94,16 +95,19 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#89cff8",
     bottomBgHex: "#48a6eb",
     cost: 130,
-    rent: [22, 75, 175, 340],
-    monopolyBaseRent: 35,
+    rent: [20, 80, 180, 340],
+    monopolyBaseRent: 40,
     upgradeCost: 80,
   },
   {
     index: 4,
     name: "HARBOR",
     type: "transit",
+    colorGroup: "slate",
+    topBgHex: "#64748b",
+    bottomBgHex: "#334155",
     cost: 180,
-    rent: [45, 110, 220],
+    rent: [50, 110, 220, 360],
   },
   {
     index: 5,
@@ -113,8 +117,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#89cff8",
     bottomBgHex: "#48a6eb",
     cost: 150,
-    rent: [25, 85, 195, 380],
-    monopolyBaseRent: 38,
+    rent: [30, 90, 200, 380],
+    monopolyBaseRent: 40,
     upgradeCost: 80,
   },
   {
@@ -125,8 +129,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#89cff8",
     bottomBgHex: "#48a6eb",
     cost: 160,
-    rent: [28, 95, 215, 420],
-    monopolyBaseRent: 42,
+    rent: [30, 100, 220, 420],
+    monopolyBaseRent: 50,
     upgradeCost: 80,
   },
 
@@ -141,8 +145,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#de618c",
     bottomBgHex: "#bd366d",
     cost: 180,
-    rent: [32, 110, 250, 480],
-    monopolyBaseRent: 48,
+    rent: [30, 110, 250, 480],
+    monopolyBaseRent: 50,
     upgradeCost: 110,
   },
   {
@@ -153,8 +157,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#de618c",
     bottomBgHex: "#bd366d",
     cost: 190,
-    rent: [35, 120, 270, 520],
-    monopolyBaseRent: 52,
+    rent: [40, 120, 270, 520],
+    monopolyBaseRent: 60,
     upgradeCost: 110,
   },
   {
@@ -165,16 +169,19 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#f9c65c",
     bottomBgHex: "#f29a11",
     cost: 210,
-    rent: [38, 130, 290, 560],
-    monopolyBaseRent: 58,
+    rent: [40, 130, 290, 560],
+    monopolyBaseRent: 60,
     upgradeCost: 130,
   },
   {
     index: 11,
     name: "RAILWAY",
     type: "transit",
+    colorGroup: "slate",
+    topBgHex: "#64748b",
+    bottomBgHex: "#334155",
     cost: 180,
-    rent: [45, 110, 220],
+    rent: [50, 110, 220, 360],
   },
   {
     index: 12,
@@ -196,8 +203,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#f9c65c",
     bottomBgHex: "#f29a11",
     cost: 240,
-    rent: [45, 155, 340, 650],
-    monopolyBaseRent: 68,
+    rent: [50, 160, 340, 650],
+    monopolyBaseRent: 70,
     upgradeCost: 130,
   },
 
@@ -213,7 +220,7 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     bottomBgHex: "#1c8a5a",
     cost: 260,
     rent: [50, 170, 380, 720],
-    monopolyBaseRent: 75,
+    monopolyBaseRent: 80,
     upgradeCost: 160,
   },
   {
@@ -224,8 +231,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#66c99b",
     bottomBgHex: "#1c8a5a",
     cost: 280,
-    rent: [55, 185, 410, 780],
-    monopolyBaseRent: 82,
+    rent: [60, 190, 410, 780],
+    monopolyBaseRent: 80,
     upgradeCost: 160,
   },
   {
@@ -236,16 +243,19 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#c99a67",
     bottomBgHex: "#8d5b28",
     cost: 300,
-    rent: [58, 195, 430, 820],
-    monopolyBaseRent: 88,
+    rent: [60, 200, 430, 820],
+    monopolyBaseRent: 90,
     upgradeCost: 180,
   },
   {
     index: 18,
     name: "ELECTRICITY",
     type: "utility",
+    colorGroup: "slate",
+    topBgHex: "#64748b",
+    bottomBgHex: "#334155",
     cost: 160,
-    rent: [75],
+    rent: [50, 110, 220, 360],
   },
   {
     index: 19,
@@ -255,7 +265,7 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#c99a67",
     bottomBgHex: "#8d5b28",
     cost: 310,
-    rent: [60, 205, 450, 860],
+    rent: [60, 210, 450, 860],
     monopolyBaseRent: 90,
     upgradeCost: 180,
   },
@@ -267,8 +277,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#c99a67",
     bottomBgHex: "#8d5b28",
     cost: 330,
-    rent: [65, 220, 485, 920],
-    monopolyBaseRent: 98,
+    rent: [70, 220, 490, 920],
+    monopolyBaseRent: 100,
     upgradeCost: 180,
   },
 
@@ -283,8 +293,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#9b87f5",
     bottomBgHex: "#624da8",
     cost: 360,
-    rent: [72, 240, 540, 1020],
-    monopolyBaseRent: 108,
+    rent: [70, 240, 540, 1020],
+    monopolyBaseRent: 110,
     upgradeCost: 220,
   },
   {
@@ -295,8 +305,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#9b87f5",
     bottomBgHex: "#624da8",
     cost: 380,
-    rent: [78, 260, 580, 1100],
-    monopolyBaseRent: 118,
+    rent: [80, 260, 580, 1100],
+    monopolyBaseRent: 120,
     upgradeCost: 220,
   },
   {
@@ -307,16 +317,19 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#f78e69",
     bottomBgHex: "#e65132",
     cost: 420,
-    rent: [85, 285, 630, 1200],
-    monopolyBaseRent: 128,
+    rent: [90, 290, 630, 1200],
+    monopolyBaseRent: 130,
     upgradeCost: 260,
   },
   {
     index: 25,
     name: "AIRPORT",
     type: "transit",
+    colorGroup: "slate",
+    topBgHex: "#64748b",
+    bottomBgHex: "#334155",
     cost: 180,
-    rent: [45, 110, 220],
+    rent: [50, 110, 220, 360],
   },
   {
     index: 26,
@@ -326,8 +339,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     topBgHex: "#f78e69",
     bottomBgHex: "#e65132",
     cost: 440,
-    rent: [90, 305, 670, 1280],
-    monopolyBaseRent: 135,
+    rent: [90, 310, 670, 1280],
+    monopolyBaseRent: 140,
     upgradeCost: 260,
   },
   {
@@ -345,6 +358,10 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
 ] as const;
 
 export const BUSINESS_TRANSIT_INDICES: readonly number[] = [4, 11, 25] as const;
+/** Combined 4-tile infrastructure color pair: Harbor, Railway, Electricity, Airport */
+export const BUSINESS_INFRA_INDICES: readonly number[] = [
+  4, 11, 18, 25,
+] as const;
 
 export interface BusinessSettings {
   targetNetWorth: 3000 | 5000 | 7000 | 10000;
@@ -549,9 +566,7 @@ export function sortBusinessStandings(
 export function getColorGroupTiles(
   group: BusinessColorGroup,
 ): readonly BusinessTileDefinition[] {
-  return BUSINESS_BOARD.filter(
-    (tile) => tile.type === "city" && tile.colorGroup === group,
-  );
+  return BUSINESS_BOARD.filter((tile) => tile.colorGroup === group);
 }
 
 export function getColorGroupProgress(
@@ -581,15 +596,11 @@ export function computeBusinessTileRent(
   const prop = properties[tileIndex];
   if (!tile || !prop || !prop.ownerId) return 0;
 
-  if (tile.type === "transit") {
-    const ownedTransits = BUSINESS_TRANSIT_INDICES.filter(
+  if (tile.type === "transit" || tile.type === "utility") {
+    const ownedInfra = BUSINESS_INFRA_INDICES.filter(
       (idx) => properties[idx]?.ownerId === prop.ownerId,
     ).length;
-    return tile.rent?.[Math.max(0, ownedTransits - 1)] ?? 45;
-  }
-
-  if (tile.type === "utility") {
-    return tile.rent?.[0] ?? 75;
+    return tile.rent?.[Math.max(0, ownedInfra - 1)] ?? 50;
   }
 
   if (tile.type === "city" && tile.rent) {
@@ -616,7 +627,7 @@ export function computePropertySellRefund(
 ): number {
   const base = tile.cost ?? 0;
   const upgrades = level > 0 && tile.upgradeCost ? level * tile.upgradeCost : 0;
-  return Math.round((base + upgrades) * BUSINESS_SELL_REFUND_RATE);
+  return Math.round(((base + upgrades) * BUSINESS_SELL_REFUND_RATE) / 10) * 10;
 }
 
 export function formatBusinessNotice(

@@ -348,8 +348,10 @@ export const GAME_DEFINITIONS = {
     rulesSummary: [
       "Passing START awards a +$200 salary bonus.",
       "Rolling a 6 gives you a bonus turn unless you land in Jail.",
-      "Landing on your own city lets you upgrade its rent level.",
-      "If you owe more rent than your cash on hand, sell a property back to the bank at 75% value to clear your debt.",
+      "Completing an Auction trade awards +$100 to both players who traded (or +$100 solo bonus if no rival has deeds to trade).",
+      "Harbor, Railway, Electricity, and Airport form a 4-tile color set whose rent scales with how many you own ($50, $110, $220, $360).",
+      "Owning all places in a city color set lets you upgrade their rent level.",
+      "If you owe more rent than your cash on hand, sell a property back to the bank at ~75% value (rounded to $10) to clear your debt.",
     ],
     controls: [
       { key: "Click / Space", action: "Roll the Die" },
