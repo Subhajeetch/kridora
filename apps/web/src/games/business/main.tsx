@@ -50,6 +50,7 @@ import {
   type TileBuyEffect,
 } from "./components/CoinPopup";
 import { PlayerSeatCard } from "./components/PlayerSeatCard";
+import { TilePriceTag } from "./components/TilePriceTag";
 import { isSafeAvatarUrl } from "./utils";
 
 function getGridCoords(index: number): { gridRow: number; gridColumn: number } {
@@ -1490,20 +1491,12 @@ export default function BusinessGame({ userId }: GameComponentProps) {
                     <>
                       <div
                         style={{ backgroundColor: tile.topBgHex }}
-                        className="flex h-[37%] w-full items-center justify-center px-0.5"
+                        className="flex h-[37%] w-full items-center justify-center"
                       >
-                        {isBought && owner ? (
-                          <span
-                            style={{ backgroundColor: owner.color }}
-                            className="rounded-full border border-white/90 px-1.5 py-[0.5px] text-[8px] font-black leading-none text-white shadow-xs sm:text-[9.5px] md:text-[11px]"
-                          >
-                            ${displayPrice}
-                          </span>
-                        ) : (
-                          <span className="text-[8.5px] font-black leading-none text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)] sm:text-[10.5px] md:text-[12px]">
-                            ${displayPrice}
-                          </span>
-                        )}
+                        <TilePriceTag
+                          price={displayPrice}
+                          ownerColor={isBought && owner ? owner.color : null}
+                        />
                       </div>
                       <div
                         style={{ backgroundColor: tile.bottomBgHex }}
@@ -1523,20 +1516,13 @@ export default function BusinessGame({ userId }: GameComponentProps) {
                     <>
                       <div
                         style={{ backgroundColor: tile.topBgHex ?? "#64748b" }}
-                        className="flex h-[32%] w-full shrink-0 items-center justify-center px-0.5"
+                        className="flex h-[32%] w-full shrink-0 items-center justify-center"
                       >
-                        {isBought && owner ? (
-                          <span
-                            style={{ backgroundColor: owner.color }}
-                            className="rounded-full border border-white/90 px-1.5 py-[0.5px] text-[7.5px] font-black leading-none text-white shadow-xs sm:text-[9px] md:text-[10.5px]"
-                          >
-                            ${displayPrice}
-                          </span>
-                        ) : (
-                          <span className="text-[8px] font-black leading-none text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)] sm:text-[9.5px] md:text-[11px]">
-                            ${displayPrice}
-                          </span>
-                        )}
+                        <TilePriceTag
+                          price={displayPrice}
+                          ownerColor={isBought && owner ? owner.color : null}
+                          isInfra
+                        />
                       </div>
                       <div className="min-h-0 flex-1 overflow-hidden">
                         <SpecialTileArtwork
