@@ -4,7 +4,9 @@ import {
   type BusinessPlayer,
 } from "@kridora/shared";
 import { Crown, Lock, Trophy } from "lucide-react";
+import styles from "../business.module.css";
 import { isSafeAvatarUrl } from "../utils";
+import { PlayerCashPopup, type CashPopupEvent } from "./CoinPopup";
 
 interface PlayerSeatCardProps {
   player: BusinessPlayer;
@@ -13,6 +15,9 @@ interface PlayerSeatCardProps {
   isHost: boolean;
   puckSide: "left" | "right";
   compact?: boolean;
+  cashPopups?: readonly CashPopupEvent[];
+  popupDirection?: "up" | "down";
+  displayCash?: number;
 }
 
 const RANK_BADGE_STYLE: Record<number, string> = {
@@ -28,14 +33,19 @@ export function PlayerSeatCard({
   isHost,
   puckSide,
   compact = false,
+  cashPopups = [],
+  popupDirection = "up",
+  displayCash,
 }: PlayerSeatCardProps) {
+  const shownCash = displayCash ?? player.cash;
   const remainingJail = Math.max(1, player.jailTurns);
   const safeAvatar = isSafeAvatarUrl(player.avatarUrl)
     ? player.avatarUrl
     : null;
   const isFinished = player.finishRank !== null;
-  const isNegativeCash = !player.isBankrupt && player.cash < 0;
-  const isDangerCash = !player.isBankrupt && player.cash <= -400;
+  const isNegativeCash = !player.isBankrupt && shownCash < 0;
+  const isDangerCash = !player.isBankrupt && shownCash <= -400;
+  const latestCashPopupId = cashPopups[cashPopups.length - 1]?.id ?? null;
 
   const puck = (
     <div
@@ -62,7 +72,15 @@ export function PlayerSeatCard({
       <div className="flex items-center gap-1.5 sm:gap-2.5">
         {puckSide === "left" && puck}
 
-        <div className="relative">
+        <div className="relative overflow-visible">
+          {latestCashPopupId && (
+            <span
+              key={latestCashPopupId}
+              aria-hidden="true"
+              className={`${styles.cashGainPulse} pointer-events-none absolute inset-0 rounded-full`}
+            />
+          )}
+          <PlayerCashPopup popups={cashPopups} direction={popupDirection} />
           <div
             style={{
               borderColor: isFinished
@@ -171,11 +189,13 @@ export function PlayerSeatCard({
             <>
               <span
                 className={
-                  isDangerCash
-                    ? "animate-pulse text-rose-400"
-                    : isNegativeCash
-                      ? "text-rose-300"
-                      : "text-white"
+                  latestCashPopupId
+                    ? "text-emerald-300 transition-colors"
+                    : isDangerCash
+                      ? "animate-pulse text-rose-400"
+                      : isNegativeCash
+                        ? "text-rose-300"
+                        : "text-white"
                 }
                 title={
                   isNegativeCash
@@ -183,7 +203,7 @@ export function PlayerSeatCard({
                     : undefined
                 }
               >
-                {formatBusinessCash(player.cash)}
+                {formatBusinessCash(shownCash)}
               </span>
               <span className="text-[#8ee04e]">
                 ({formatBusinessCash(player.netWorth)})

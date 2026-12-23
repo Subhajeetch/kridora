@@ -1,38 +1,31 @@
 export type BusinessSoundKey =
   | "dice-roll"
   | "token-hop"
-  | "cash-buy"
+  | "cash-gain"
   | "upgrade"
-  | "sell"
-  | "rent-pay"
-  | "start-salary"
   | "mystery"
   | "jail"
+  | "auction"
   | "trade"
   | "chat-pop"
   | "win";
 
 const SOUND_BASE_PATH = "/sounds/business";
 
-const SOUND_FILES: Record<BusinessSoundKey, string> = {
-  "dice-roll": `${SOUND_BASE_PATH}/dice-roll.mp3`,
-  "token-hop": `${SOUND_BASE_PATH}/token-hop.mp3`,
-  "cash-buy": `${SOUND_BASE_PATH}/cash-buy.mp3`,
-  upgrade: `${SOUND_BASE_PATH}/upgrade.mp3`,
-  sell: `${SOUND_BASE_PATH}/sell.mp3`,
-  "rent-pay": `${SOUND_BASE_PATH}/rent-pay.mp3`,
-  "start-salary": `${SOUND_BASE_PATH}/start-salary.mp3`,
-  mystery: `${SOUND_BASE_PATH}/mystery.mp3`,
+/** Only list audio files that actually exist under `apps/web/public/sounds/business/` to avoid 404 requests. */
+const BUNDLED_SOUND_FILES: Partial<Record<BusinessSoundKey, string>> = {
+  "cash-gain": `${SOUND_BASE_PATH}/cash-gain.mp3`,
   jail: `${SOUND_BASE_PATH}/jail.mp3`,
-  trade: `${SOUND_BASE_PATH}/trade.mp3`,
-  "chat-pop": `${SOUND_BASE_PATH}/chat-pop.mp3`,
-  win: `${SOUND_BASE_PATH}/win.mp3`,
+  auction: `${SOUND_BASE_PATH}/auction.mp3`,
 };
+
+const MIN_RETRIGGER_MS = 80;
 
 class BusinessAudioEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private customBuffers = new Map<BusinessSoundKey, AudioBuffer>();
+  private lastPlayedAt = new Map<BusinessSoundKey, number>();
   private preloadStarted = false;
 
   private getContext(): AudioContext | null {
@@ -40,20 +33,31 @@ class BusinessAudioEngine {
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext })
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
           .webkitAudioContext;
-      if (AudioCtx) this.ctx = new AudioCtx();
+      if (AudioCtx) {
+        try {
+          this.ctx = new AudioCtx();
+        } catch {
+          return null;
+        }
+      }
     }
     if (this.ctx && this.ctx.state === "suspended") {
-      void this.ctx.resume();
+      void this.ctx.resume().catch(() => undefined);
     }
     return this.ctx;
   }
 
+  /** Resumes the Web Audio context after a user gesture so Safari/Chrome autoplay policies never mute SFX. */
+  public unlock(): void {
+    this.getContext();
+  }
+
   /**
-   * Call on Business game mount. Quietly fetches any custom .mp3 files in
-   * `public/sounds/business/` without lagging pages outside the game.
-   * Missing files are ignored and fall back to the built-in synth seamlessly.
+   * Call on Business game mount. Fetches bundled `.mp3` files from
+   * `public/sounds/business/` without issuing 404s for unbundled keys.
+   * Any fetch or decode error falls back cleanly to the built-in synth.
    */
   public preload(): void {
     if (typeof window === "undefined" || this.preloadStarted) return;
@@ -62,7 +66,10 @@ class BusinessAudioEngine {
     const ctx = this.getContext();
     if (!ctx) return;
 
-    const entries = Object.entries(SOUND_FILES) as [BusinessSoundKey, string][];
+    const entries = Object.entries(BUNDLED_SOUND_FILES) as [
+      BusinessSoundKey,
+      string,
+    ][];
     for (const [key, url] of entries) {
       void fetch(url)
         .then(async (res) => {
@@ -73,10 +80,20 @@ class BusinessAudioEngine {
           const arrayBuffer = await res.arrayBuffer();
           if (arrayBuffer.byteLength < 64) return;
           const decoded = await ctx.decodeAudioData(arrayBuffer);
-          this.customBuffers.set(key, decoded);
+          if (decoded.duration > 0) {
+            this.customBuffers.set(key, decoded);
+          }
         })
         .catch(() => undefined);
     }
+  }
+
+  private canTrigger(key: BusinessSoundKey): boolean {
+    const now = performance.now();
+    const prev = this.lastPlayedAt.get(key) ?? -Infinity;
+    if (now - prev < MIN_RETRIGGER_MS) return false;
+    this.lastPlayedAt.set(key, now);
+    return true;
   }
 
   private playCustom(
@@ -86,19 +103,23 @@ class BusinessAudioEngine {
   ): boolean {
     const buffer = this.customBuffers.get(key);
     const ctx = this.getContext();
-    if (!buffer || !ctx) return false;
+    if (!buffer || !ctx || ctx.state === "closed") return false;
 
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.playbackRate.setValueAtTime(playbackRate, ctx.currentTime);
+    try {
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.playbackRate.setValueAtTime(playbackRate, ctx.currentTime);
 
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(volume, ctx.currentTime);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(volume, ctx.currentTime);
 
-    source.connect(gain);
-    gain.connect(ctx.destination);
-    source.start(0);
-    return true;
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      source.start(0);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -124,25 +145,29 @@ class BusinessAudioEngine {
     endFreq?: number,
   ): void {
     const ctx = this.getContext();
-    if (!ctx) return;
-    const start = ctx.currentTime + delay;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    if (!ctx || ctx.state === "closed") return;
+    try {
+      const start = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
 
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, start);
-    if (endFreq) {
-      osc.frequency.exponentialRampToValueAtTime(endFreq, start + duration);
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
+      if (endFreq) {
+        osc.frequency.exponentialRampToValueAtTime(endFreq, start + duration);
+      }
+
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(gainPeak, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + duration + 0.02);
+    } catch {
+      // Ignore transient Web Audio scheduling errors
     }
-
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.linearRampToValueAtTime(gainPeak, start + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(start);
-    osc.stop(start + duration + 0.02);
   }
 
   private percussiveClick(
@@ -153,29 +178,34 @@ class BusinessAudioEngine {
     duration = 0.035,
   ): void {
     const ctx = this.getContext();
-    if (!ctx) return;
-    const start = ctx.currentTime + delay;
-    const source = ctx.createBufferSource();
-    source.buffer = this.getNoiseBuffer(ctx);
+    if (!ctx || ctx.state === "closed") return;
+    try {
+      const start = ctx.currentTime + delay;
+      const source = ctx.createBufferSource();
+      source.buffer = this.getNoiseBuffer(ctx);
 
-    const filter = ctx.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.setValueAtTime(centerFreq, start);
-    filter.Q.setValueAtTime(q, start);
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(centerFreq, start);
+      filter.Q.setValueAtTime(q, start);
 
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(gainPeak, start);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(gainPeak, start);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
-    source.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-    source.start(start);
-    source.stop(start + duration + 0.01);
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      source.start(start);
+      source.stop(start + duration + 0.01);
+    } catch {
+      // Ignore transient Web Audio scheduling errors
+    }
   }
 
   public playDieRoll(muted = false): void {
-    if (muted || this.playCustom("dice-roll", 0.8)) return;
+    if (muted || !this.canTrigger("dice-roll")) return;
+    if (this.playCustom("dice-roll", 0.8)) return;
     this.percussiveClick(0.02, 1100, 3.2, 0.22, 0.03);
     this.percussiveClick(0.14, 920, 2.8, 0.18, 0.03);
     this.percussiveClick(0.28, 780, 3.5, 0.14, 0.025);
@@ -193,8 +223,10 @@ class BusinessAudioEngine {
     this.percussiveClick(0, 1800, 5, 0.04, 0.015);
   }
 
-  public playCashRegister(muted = false): void {
-    if (muted || this.playCustom("cash-buy", 0.85)) return;
+  /** Plays the bundled ka-ching clip for receiving money, buying, selling, or passing START. */
+  public playCashGain(muted = false): void {
+    if (muted || !this.canTrigger("cash-gain")) return;
+    if (this.playCustom("cash-gain", 0.85)) return;
     this.percussiveClick(0, 2600, 2.0, 0.18, 0.045);
     this.percussiveClick(0.055, 3800, 3.0, 0.14, 0.03);
     this.tone(1318.51, "triangle", 0.07, 0.28, 0.16);
@@ -203,61 +235,74 @@ class BusinessAudioEngine {
     this.tone(3520.0, "sine", 0.14, 0.3, 0.05);
   }
 
+  public playCashRegister(muted = false): void {
+    this.playCashGain(muted);
+  }
+
+  public playStartSalary(muted = false): void {
+    this.playCashGain(muted);
+  }
+
+  public playSell(muted = false): void {
+    this.playCashGain(muted);
+  }
+
+  public playRentCoin(muted = false): void {
+    this.playCashGain(muted);
+  }
+
   public playUpgrade(muted = false): void {
-    if (muted || this.playCustom("upgrade", 0.85)) return;
-    this.playCashRegister(false);
+    if (muted || !this.canTrigger("upgrade")) return;
+    this.playCashGain(false);
     [587.33, 739.99, 880, 1174.66].forEach((f, idx) => {
       this.tone(f, "triangle", 0.16 + idx * 0.055, 0.2, 0.12);
     });
   }
 
-  public playSell(muted = false): void {
-    if (muted || this.playCustom("sell", 0.8)) return;
-    this.tone(1174.66, "sine", 0, 0.16, 0.14);
-    this.tone(1567.98, "sine", 0.07, 0.22, 0.15);
-  }
-
-  public playStartSalary(muted = false): void {
-    if (muted) return;
-    if (this.playCustom("start-salary", 0.85)) return;
-    if (this.playCustom("cash-buy", 0.85)) return;
-    this.playCashRegister(false);
-  }
-
-  public playRentCoin(muted = false): void {
-    if (muted || this.playCustom("rent-pay", 0.8)) return;
-    this.tone(987.77, "sine", 0, 0.18, 0.15);
-    this.tone(1318.51, "sine", 0.08, 0.28, 0.16);
-  }
-
   public playMystery(muted = false): void {
-    if (muted || this.playCustom("mystery", 0.8)) return;
+    if (muted || !this.canTrigger("mystery")) return;
+    if (this.playCustom("mystery", 0.8)) return;
     [440, 554.37, 659.25, 880].forEach((f, idx) => {
       this.tone(f, "sine", idx * 0.045, 0.22, 0.12);
     });
   }
 
+  /** Plays the bundled jail door closing clip. */
   public playJail(muted = false): void {
-    if (muted || this.playCustom("jail", 0.8)) return;
+    if (muted || !this.canTrigger("jail")) return;
+    if (this.playCustom("jail", 0.85)) return;
     [250, 195, 145].forEach((f, idx) => {
       this.tone(f, "sawtooth", idx * 0.09, 0.24, 0.09);
     });
   }
 
+  /** Plays the bundled auction gavel clip. */
+  public playAuction(muted = false): void {
+    if (muted || !this.canTrigger("auction")) return;
+    if (this.playCustom("auction", 0.85)) return;
+    this.percussiveClick(0, 620, 1.8, 0.28, 0.07);
+    this.percussiveClick(0.24, 580, 1.9, 0.3, 0.08);
+    this.tone(180, "triangle", 0, 0.08, 0.14, 90);
+    this.tone(175, "triangle", 0.24, 0.09, 0.16, 85);
+  }
+
   public playTrade(muted = false): void {
-    if (muted || this.playCustom("trade", 0.85)) return;
+    if (muted || !this.canTrigger("trade")) return;
+    if (this.playCustom("trade", 0.85)) return;
     [659.25, 880, 1046.5].forEach((f, idx) => {
       this.tone(f, "triangle", idx * 0.065, 0.22, 0.14);
     });
   }
 
   public playChatPop(muted = false): void {
-    if (muted || this.playCustom("chat-pop", 0.55)) return;
+    if (muted || !this.canTrigger("chat-pop")) return;
+    if (this.playCustom("chat-pop", 0.55)) return;
     this.tone(620, "sine", 0, 0.055, 0.05, 920);
   }
 
   public playWin(muted = false): void {
-    if (muted || this.playCustom("win", 0.9)) return;
+    if (muted || !this.canTrigger("win")) return;
+    if (this.playCustom("win", 0.9)) return;
     [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => {
       this.tone(f, "triangle", i * 0.085, 0.45, 0.18);
     });

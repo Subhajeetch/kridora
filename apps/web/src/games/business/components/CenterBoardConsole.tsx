@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import {
   BUSINESS_BAIL_COST,
   BUSINESS_BANKRUPT_LIMIT,
@@ -28,8 +28,10 @@ import {
   Store,
   X,
 } from "lucide-react";
+import styles from "../business.module.css";
 import { isSafeAvatarUrl } from "../utils";
 import { CenterBankIllustration } from "./BoardArtwork";
+import { GameCoinSvg } from "./CoinPopup";
 
 export type AuctionPickMode = "host-tile" | "rival-offer" | null;
 
@@ -62,13 +64,103 @@ interface CenterBoardConsoleProps {
   onAuctionSkip: () => void;
 }
 
-const NOTICE_STYLES: Record<BusinessEventNotice["tone"], string> = {
-  info: "border-sky-200 bg-white/96 text-slate-800",
-  cash: "border-emerald-300 bg-emerald-50/96 text-emerald-900",
-  danger: "border-rose-300 bg-rose-50/96 text-rose-900",
-  jail: "border-slate-300 bg-slate-100/96 text-slate-800",
-  trade: "border-violet-300 bg-violet-50/96 text-violet-950",
+const NOTICE_STYLES: Record<
+  BusinessEventNotice["tone"],
+  { card: string; text: string }
+> = {
+  info: {
+    card: "border-sky-300 bg-gradient-to-b from-white to-sky-50 shadow-[0_4px_0_rgba(14,165,233,0.32),0_12px_24px_rgba(15,23,42,0.16)]",
+    text: "text-slate-900",
+  },
+  cash: {
+    card: "border-emerald-400 bg-gradient-to-b from-emerald-50 to-emerald-100/95 shadow-[0_4px_0_rgba(16,185,129,0.42),0_12px_24px_rgba(6,78,59,0.18)]",
+    text: "text-emerald-950",
+  },
+  danger: {
+    card: "border-rose-400 bg-gradient-to-b from-rose-50 to-rose-100/95 shadow-[0_4px_0_rgba(244,63,94,0.38),0_12px_24px_rgba(136,19,55,0.18)]",
+    text: "text-rose-950",
+  },
+  jail: {
+    card: "border-slate-400 bg-gradient-to-b from-slate-100 to-slate-200/95 shadow-[0_4px_0_rgba(71,85,105,0.38),0_12px_24px_rgba(15,23,42,0.18)]",
+    text: "text-slate-900",
+  },
+  trade: {
+    card: "border-violet-400 bg-gradient-to-b from-violet-50 to-violet-100/95 shadow-[0_4px_0_rgba(139,92,246,0.38),0_12px_24px_rgba(76,29,149,0.18)]",
+    text: "text-violet-950",
+  },
 };
+
+/**
+ * Dynamically fits notice text starting at 22px and binary-searches downward
+ * so longer sentences wrap cleanly across up to 2 lines without overflowing,
+ * truncating, or stretching the board. Mutates DOM fontSize directly to avoid
+ * React 19 cascading effect renders.
+ */
+function AutoFitNoticeText({
+  text,
+  className = "",
+}: {
+  text: string;
+  className?: string;
+}) {
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const textRef = useRef<HTMLSpanElement | null>(null);
+
+  const fitText = useCallback(() => {
+    const box = boxRef.current;
+    const label = textRef.current;
+    if (!box || !label) return;
+
+    const maxWidth = box.clientWidth;
+    const maxHeight = box.clientHeight;
+    if (maxWidth <= 0 || maxHeight <= 0) return;
+
+    const minFont = 10;
+    const maxFont = 22;
+    let lo = minFont;
+    let hi = maxFont;
+    let best = minFont;
+
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      label.style.fontSize = `${mid}px`;
+      const fitsHeight = label.scrollHeight <= maxHeight + 1;
+      const fitsWidth = label.scrollWidth <= maxWidth + 1;
+      if (fitsHeight && fitsWidth) {
+        best = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+
+    label.style.fontSize = `${best}px`;
+  }, []);
+
+  useLayoutEffect(() => {
+    fitText();
+    const box = boxRef.current;
+    if (!box || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => fitText());
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [fitText, text]);
+
+  return (
+    <div
+      ref={boxRef}
+      className="flex h-full min-h-0 w-full items-center justify-center overflow-hidden"
+    >
+      <span
+        ref={textRef}
+        style={{ fontSize: "22px" }}
+        className={`font-display block max-w-full break-words text-center font-extrabold leading-[1.12] tracking-tight ${className}`}
+      >
+        {text}
+      </span>
+    </div>
+  );
+}
 
 function AuctionBranchArrows({ count }: { count: number }) {
   if (count <= 1) {
@@ -334,7 +426,7 @@ export function CenterBoardConsole({
                       </div>
                       <div className="text-[9.5px] font-semibold text-slate-500">
                         Rent ${currentRent}
-                        {tile.type === "city" &&
+                        {tile.colorGroup &&
                           (monopoly.hasMonopoly
                             ? " • Full Set ✓"
                             : ` • Set ${monopoly.owned}/${monopoly.total}`)}
@@ -534,7 +626,7 @@ export function CenterBoardConsole({
             </div>
           )}
 
-          {selectedTile.type === "city" && selectedTile.colorGroup && (
+          {selectedTile.colorGroup && (
             <div className="flex flex-wrap items-center justify-center gap-1 text-[9.5px] font-bold sm:text-[11px]">
               <span
                 className={`rounded-full px-2 py-0.5 ${
@@ -547,7 +639,9 @@ export function CenterBoardConsole({
                   ? "Full Color Set ✓"
                   : owner
                     ? `Color Set ${monopoly.owned}/${monopoly.total}`
-                    : "Own full color set to upgrade"}
+                    : selectedTile.type === "city"
+                      ? "Own full color set to upgrade"
+                      : "Own more in set to boost rent"}
               </span>
               {currentLevel > 0 && (
                 <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-700">
@@ -573,6 +667,25 @@ export function CenterBoardConsole({
               </div>
             </div>
           )}
+
+          {(selectedTile.type === "transit" ||
+            selectedTile.type === "utility") &&
+            selectedTile.rent && (
+              <div className="mt-0.5 grid grid-cols-4 gap-1 text-[8.5px] font-bold text-slate-600 sm:text-[10px]">
+                <div className="rounded-lg bg-slate-100 px-1.5 py-0.5">
+                  1× ${selectedTile.rent[0]}
+                </div>
+                <div className="rounded-lg bg-slate-100 px-1.5 py-0.5">
+                  2× ${selectedTile.rent[1]}
+                </div>
+                <div className="rounded-lg bg-slate-100 px-1.5 py-0.5">
+                  3× ${selectedTile.rent[2]}
+                </div>
+                <div className="rounded-lg bg-slate-100 px-1.5 py-0.5">
+                  4× ${selectedTile.rent[3]}
+                </div>
+              </div>
+            )}
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -1275,18 +1388,18 @@ export function CenterBoardConsole({
     : null;
 
   return (
-    <div className="relative flex h-full w-full flex-col items-center justify-center p-2 text-center select-none sm:p-4">
-      {/* Base Layer (z-10): Smoothly fades out when rolling the die, fades back in after */}
+    <div className="absolute inset-0 flex flex-col items-center justify-between overflow-hidden px-2 pt-2 pb-2 text-center select-none sm:px-3 sm:pt-3 sm:pb-3">
+      {/* Base Layer (z-10): Static 3-Floor Bank (no pop/scale animation) */}
       <div
-        className={`relative z-10 transition-all will-change-transform ${
+        className={`relative z-10 flex min-h-0 w-full flex-1 items-center justify-center ${
           isDiceRolling
-            ? "scale-90 opacity-0 duration-150 ease-out"
+            ? "opacity-0"
             : hasCenterOverlay
-              ? "scale-95 opacity-15 duration-200 ease-out"
-              : "scale-100 opacity-100 duration-500 ease-out"
+              ? "opacity-15"
+              : "opacity-100"
         }`}
       >
-        <CenterBankIllustration />
+        <CenterBankIllustration className="h-full max-h-full w-full max-w-full" />
       </div>
 
       {/* Deeds Shortcut (z-20) */}
@@ -1294,26 +1407,35 @@ export function CenterBoardConsole({
         <button
           type="button"
           onClick={() => setShowPortfolio(true)}
-          className="absolute top-2 right-2 z-20 flex cursor-pointer items-center gap-1 rounded-full border border-white/80 bg-white/88 px-2.5 py-1 text-[9.5px] font-black text-slate-700 shadow-xs backdrop-blur transition hover:bg-white active:scale-95 sm:top-3 sm:right-3 sm:text-[11px]"
+          className="absolute top-2 right-2 z-20 flex cursor-pointer items-center gap-1 rounded-full border border-white/80 bg-white/90 px-2.5 py-1 text-[9.5px] font-black text-slate-700 shadow-xs backdrop-blur transition hover:bg-white active:scale-95 sm:top-3 sm:right-3 sm:text-[11px]"
         >
           <Store className="h-3 w-3 text-emerald-600 sm:h-3.5 sm:w-3.5" />
           <span>Deeds ({myProperties.length})</span>
         </button>
       )}
 
-      {/* Viewer-Personalized Short Event Notice Pill (z-20) */}
+      {/* Compact Auto-Sizing Event Notice Plaque (z-20): max 22px, auto-fits long lines */}
       {!isDiceRolling && activeNotice && formattedNoticeText && (
         <div
           key={activeNotice.id}
-          className={`animate-in fade-in slide-in-from-bottom-2 duration-200 absolute bottom-2 z-20 mx-2 flex max-w-[94%] items-center gap-1.5 rounded-full border px-3 py-1 text-[10.5px] font-extrabold shadow-md sm:bottom-3 sm:px-4 sm:py-1.5 sm:text-xs ${NOTICE_STYLES[activeNotice.tone]}`}
+          className={`${styles.noticePlaqueEnter} relative z-20 mt-1 flex h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-2xl border-2 px-2.5 py-1 backdrop-blur-md transition-opacity sm:h-[58px] sm:gap-2 sm:px-3.5 sm:py-1.5 ${
+            hasCenterOverlay ? "opacity-0 pointer-events-none" : "opacity-100"
+          } ${NOTICE_STYLES[activeNotice.tone].card}`}
         >
-          {activeNotice.playerColor && (
+          {activeNotice.tone === "cash" ? (
+            <GameCoinSvg className="h-5 w-5 sm:h-6 sm:w-6" />
+          ) : activeNotice.playerColor ? (
             <span
               style={{ backgroundColor: activeNotice.playerColor }}
-              className="h-2 w-2 shrink-0 rounded-full"
+              className="h-2.5 w-2.5 shrink-0 rounded-full border-2 border-white shadow-xs sm:h-3 sm:w-3"
             />
-          )}
-          <span className="truncate">{formattedNoticeText}</span>
+          ) : null}
+          <div className="h-full min-w-0 flex-1">
+            <AutoFitNoticeText
+              text={formattedNoticeText}
+              className={NOTICE_STYLES[activeNotice.tone].text}
+            />
+          </div>
         </div>
       )}
 

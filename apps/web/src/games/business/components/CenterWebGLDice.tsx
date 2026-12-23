@@ -141,18 +141,26 @@ export function CenterWebGLDice({ trigger }: CenterWebGLDiceProps) {
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
 
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      alpha: true,
-      antialias: true,
-      powerPreference: "high-performance",
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        alpha: true,
+        antialias: true,
+        powerPreference: "high-performance",
+      });
+    } catch {
+      return;
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setClearColor(0x000000, 0);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 50);
     camera.position.set(0, 1.05, 6.8);
     camera.lookAt(0, 0, 0);
+
+    let rafId: number | null = null;
 
     const resize = () => {
       const w = Math.max(120, container.clientWidth);
@@ -160,6 +168,9 @@ export function CenterWebGLDice({ trigger }: CenterWebGLDiceProps) {
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      if (rafId === null) {
+        renderer.clear();
+      }
     };
     resize();
 
@@ -217,8 +228,6 @@ export function CenterWebGLDice({ trigger }: CenterWebGLDiceProps) {
     shadowMesh.position.y = -0.52;
     shadowMesh.visible = false;
     scene.add(shadowMesh);
-
-    let rafId: number | null = null;
 
     const stopAnim = () => {
       if (rafId !== null) {
@@ -342,7 +351,10 @@ export function CenterWebGLDice({ trigger }: CenterWebGLDiceProps) {
       ref={containerRef}
       className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center overflow-hidden"
     >
-      <canvas ref={canvasRef} className="h-full w-full" />
+      <canvas
+        ref={canvasRef}
+        className={`h-full w-full ${trigger ? "opacity-100" : "opacity-0"}`}
+      />
 
       {trigger && (
         <div

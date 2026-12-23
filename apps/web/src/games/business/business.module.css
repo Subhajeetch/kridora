@@ -57,6 +57,8 @@
 .centerWell {
   grid-column: 2 / 8;
   grid-row: 2 / 8;
+  min-width: 0;
+  min-height: 0;
   background: linear-gradient(160deg, #c6d8e6 0%, #b5c9d9 100%);
   border-radius: 14px;
   position: relative;
@@ -177,5 +179,139 @@
     box-shadow:
       0 5px 0 #1463bd,
       0 10px 30px rgba(56, 189, 248, 0.65);
+  }
+}
+
+/* Quick stamp bounce when a player buys a tile */
+.tileBuyStamp {
+  animation: tileBuyStampAnim 0.45s cubic-bezier(0.22, 1, 0.36, 1) 1;
+  z-index: 50 !important;
+}
+
+@keyframes tileBuyStampAnim {
+  0% {
+    transform: scale(1);
+  }
+
+  35% {
+    transform: scale(1.13);
+  }
+
+  70% {
+    transform: scale(0.96);
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* One-time popup + shake highlight across all tiles in a newly completed color set */
+.setCompletePopShake {
+  animation: setCompletePopShakeAnim 0.9s cubic-bezier(0.22, 1, 0.36, 1) 1;
+  box-shadow:
+    0 0 0 2.5px #ffffff,
+    0 0 0 5px #facc15,
+    0 10px 26px rgba(250, 204, 21, 0.65);
+  z-index: 40 !important;
+}
+
+@keyframes setCompletePopShakeAnim {
+  0% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+
+  18% {
+    transform: translateY(-10px) scale(1.16) rotate(0deg);
+  }
+
+  32% {
+    transform: translateY(-10px) scale(1.16) rotate(-7deg);
+  }
+
+  48% {
+    transform: translateY(-10px) scale(1.16) rotate(7deg);
+  }
+
+  62% {
+    transform: translateY(-8px) scale(1.12) rotate(-5deg);
+  }
+
+  76% {
+    transform: translateY(-4px) scale(1.06) rotate(3deg);
+  }
+
+  100% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+/* 3D coin flip gleam inside "+ $amount" popup */
+.coinFlipSpin {
+  animation: coinFlipAnim 0.65s ease-in-out 2;
+  transform-style: preserve-3d;
+}
+
+@keyframes coinFlipAnim {
+  0% {
+    transform: perspective(180px) rotateY(0deg);
+  }
+
+  50% {
+    transform: perspective(180px) rotateY(180deg);
+  }
+
+  100% {
+    transform: perspective(180px) rotateY(360deg);
+  }
+}
+
+/* Brief green glow ring pulse on PlayerSeatCard when receiving money */
+.cashGainPulse {
+  animation: cashGainPulseAnim 0.95s ease-out 1;
+}
+
+@keyframes cashGainPulseAnim {
+  0% {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.85);
+  }
+
+  55% {
+    box-shadow: 0 0 0 10px rgba(52, 211, 153, 0);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0);
+  }
+}
+
+/* Big center notice plaque entrance */
+.noticePlaqueEnter {
+  animation: noticePlaquePop 0.28s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+@keyframes noticePlaquePop {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.95);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tileBuyStamp,
+  .setCompletePopShake,
+  .coinFlipSpin,
+  .cashGainPulse,
+  .noticePlaqueEnter,
+  .hoppingToken,
+  .selectableTilePump,
+  .upgradeBadgePump,
+  .rollBtnPulse {
+    animation: none;
   }
 }

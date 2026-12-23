@@ -1040,11 +1040,17 @@ async function handleGameAction(
       const hostTile = BUSINESS_BOARD[state.auctionTrade.hostTileIndex];
       const rivalTile = BUSINESS_BOARD[offer.offeredTileIndex];
 
+      const rivalPlayer = state.players.find(
+        (p) => p.userId === offer.fromUserId,
+      );
+
       if (
         !hostProp ||
         !rivalProp ||
         !hostTile ||
         !rivalTile ||
+        !rivalPlayer ||
+        !isPlayerActive(rivalPlayer) ||
         hostProp.ownerId !== activePlayer.userId ||
         rivalProp.ownerId !== offer.fromUserId
       ) {
@@ -1053,12 +1059,14 @@ async function handleGameAction(
 
       hostProp.ownerId = offer.fromUserId;
       rivalProp.ownerId = activePlayer.userId;
+      activePlayer.cash += BUSINESS_AUCTION_BONUS;
+      rivalPlayer.cash += BUSINESS_AUCTION_BONUS;
       state.auctionTrade = null;
       recalculateNetWorths(state);
 
       pushNotice(state, {
-        template: `{actor} traded ${hostTile.name} ⇄ ${rivalTile.name} with {target}`,
-        tone: "trade",
+        template: `{actor} traded ${hostTile.name} ⇄ ${rivalTile.name} with {target} (+$${BUSINESS_AUCTION_BONUS} each)`,
+        tone: "cash",
         actorId: activePlayer.userId,
         targetId: offer.fromUserId,
         playerColor: activePlayer.color,
