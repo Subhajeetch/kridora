@@ -25,6 +25,7 @@
     0 4px 14px rgba(0, 0, 0, 0.22),
     inset 0 0 0 1px rgba(15, 23, 42, 0.08);
   flex-shrink: 0;
+  isolation: isolate;
 }
 
 .boardFrameWithTopPlayers {
@@ -75,6 +76,32 @@
   inset: var(--board-pad);
   pointer-events: none;
   z-index: 42;
+  overflow: visible;
+}
+
+/* Dedicated top grid layer mirroring .boardFrame so upgrade badges always stay above every tile, rent price tag, center well, and tile animation */
+.upgradeBadgeLayer {
+  position: absolute;
+  inset: var(--board-pad);
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+  gap: var(--board-gap);
+  pointer-events: none;
+  z-index: 55;
+  overflow: visible;
+}
+
+/* Dedicated popup layer above upgrade badges so buy/upgrade/jail PFP bursts always play on top */
+.tilePopupLayer {
+  position: absolute;
+  inset: var(--board-pad);
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+  gap: var(--board-gap);
+  pointer-events: none;
+  z-index: 60;
   overflow: visible;
 }
 
@@ -194,10 +221,9 @@
   }
 }
 
-/* Quick stamp bounce when a player buys a tile */
+/* Quick stamp bounce when a player buys a tile (stacking order controlled by outer tile wrapper) */
 .tileBuyStamp {
   animation: tileBuyStampAnim 0.45s cubic-bezier(0.22, 1, 0.36, 1) 1;
-  z-index: 50 !important;
 }
 
 @keyframes tileBuyStampAnim {
@@ -218,14 +244,13 @@
   }
 }
 
-/* One-time popup + shake highlight across all tiles in a newly completed color set */
+/* One-time popup + shake highlight across all tiles in a newly completed color set (stacking order controlled by outer tile wrapper) */
 .setCompletePopShake {
   animation: setCompletePopShakeAnim 0.9s cubic-bezier(0.22, 1, 0.36, 1) 1;
   box-shadow:
     0 0 0 2.5px #ffffff,
     0 0 0 5px #facc15,
     0 10px 26px rgba(250, 204, 21, 0.65);
-  z-index: 40 !important;
 }
 
 @keyframes setCompletePopShakeAnim {
@@ -314,6 +339,91 @@
   }
 }
 
+/* Lightweight GPU-composited rolling currency reel (mounted only during 400ms transition) */
+.cashReelWindow {
+  display: inline-flex;
+  align-items: flex-start;
+  height: 1.2em;
+  line-height: 1.2em;
+  overflow: hidden;
+  vertical-align: -0.18em;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 18%,
+    #000 82%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 18%,
+    #000 82%,
+    transparent 100%
+  );
+}
+
+.cashReelTrack {
+  display: flex;
+  flex-direction: column;
+  will-change: transform, filter;
+}
+
+.cashReelCell {
+  display: block;
+  height: 1.2em;
+  line-height: 1.2em;
+  text-align: center;
+}
+
+.cashRollUp {
+  animation: cashRollUpAnim 400ms cubic-bezier(0.45, 0, 0.9, 0.55) 1 forwards;
+}
+
+.cashRollDown {
+  animation: cashRollDownAnim 400ms cubic-bezier(0.45, 0, 0.9, 0.55) 1 forwards;
+}
+
+@keyframes cashRollUpAnim {
+  0% {
+    transform: translate3d(0, 0, 0);
+    filter: blur(0px);
+  }
+
+  35% {
+    filter: blur(1.2px);
+  }
+
+  72% {
+    filter: blur(1.7px);
+  }
+
+  100% {
+    transform: translate3d(0, var(--roll-offset, 0px), 0);
+    filter: blur(0px);
+  }
+}
+
+@keyframes cashRollDownAnim {
+  0% {
+    transform: translate3d(0, var(--roll-offset, 0px), 0);
+    filter: blur(0px);
+  }
+
+  35% {
+    filter: blur(1.2px);
+  }
+
+  72% {
+    filter: blur(1.7px);
+  }
+
+  100% {
+    transform: translate3d(0, 0, 0);
+    filter: blur(0px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tileBuyStamp,
   .setCompletePopShake,
@@ -322,7 +432,13 @@
   .noticePlaqueEnter,
   .selectableTilePump,
   .upgradeBadgePump,
-  .rollBtnPulse {
+  .rollBtnPulse,
+  .cashRollUp,
+  .cashRollDown {
     animation: none;
+  }
+
+  .cashRollUp {
+    transform: translate3d(0, var(--roll-offset, 0px), 0);
   }
 }

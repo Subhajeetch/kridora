@@ -1386,12 +1386,19 @@ export function CenterBoardConsole({
   const formattedNoticeText = activeNotice
     ? formatBusinessNotice(activeNotice, state.players, userId)
     : null;
+  const noticeActor = activeNotice?.actorId
+    ? (state.players.find((p) => p.userId === activeNotice.actorId) ?? null)
+    : null;
+  const noticeAvatarUrl = isSafeAvatarUrl(noticeActor?.avatarUrl)
+    ? noticeActor.avatarUrl
+    : null;
+  const hasNoticeBadge = Boolean(noticeActor || activeNotice?.tone === "cash");
 
   return (
-    <div className="absolute inset-0 flex flex-col items-center justify-between overflow-hidden px-2 pt-2 pb-2 text-center select-none sm:px-3 sm:pt-3 sm:pb-3">
-      {/* Base Layer (z-10): Static 3-Floor Bank (no pop/scale animation) */}
+    <div className="absolute inset-0 overflow-hidden px-2 pt-2 pb-2 text-center select-none sm:px-3 sm:pt-3 sm:pb-3">
+      {/* Base Layer (z-10): Static 3-Floor Bank pinned independently so notices never shift it */}
       <div
-        className={`relative z-10 flex min-h-0 w-full flex-1 items-center justify-center ${
+        className={`absolute inset-2 z-10 flex items-center justify-center sm:inset-3 ${
           isDiceRolling
             ? "opacity-0"
             : hasCenterOverlay
@@ -1414,21 +1421,41 @@ export function CenterBoardConsole({
         </button>
       )}
 
-      {/* Compact Auto-Sizing Event Notice Plaque (z-20): max 22px, auto-fits long lines */}
+      {/* Floating Auto-Sizing Event Notice Plaque (z-20): overlays bank bottom with zero layout shift */}
       {!isDiceRolling && activeNotice && formattedNoticeText && (
         <div
           key={activeNotice.id}
-          className={`${styles.noticePlaqueEnter} relative z-20 mt-1 flex h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-2xl border-2 px-2.5 py-1 backdrop-blur-md transition-opacity sm:h-[58px] sm:gap-2 sm:px-3.5 sm:py-1.5 ${
-            hasCenterOverlay ? "opacity-0 pointer-events-none" : "opacity-100"
-          } ${NOTICE_STYLES[activeNotice.tone].card}`}
+          className={`${styles.noticePlaqueEnter} pointer-events-none absolute right-2 bottom-2 left-2 z-20 flex h-[48px] items-center justify-center gap-2 rounded-2xl border-2 py-1 backdrop-blur-md transition-opacity sm:right-3 sm:bottom-3 sm:left-3 sm:h-[60px] sm:gap-2.5 sm:py-1.5 ${
+            hasNoticeBadge ? "pr-2.5 pl-1.5 sm:pr-3.5 sm:pl-2" : "px-3 sm:px-4"
+          } ${hasCenterOverlay ? "opacity-0" : "opacity-100"} ${NOTICE_STYLES[activeNotice.tone].card}`}
         >
-          {activeNotice.tone === "cash" ? (
-            <GameCoinSvg className="h-5 w-5 sm:h-6 sm:w-6" />
-          ) : activeNotice.playerColor ? (
-            <span
-              style={{ backgroundColor: activeNotice.playerColor }}
-              className="h-2.5 w-2.5 shrink-0 rounded-full border-2 border-white shadow-xs sm:h-3 sm:w-3"
-            />
+          {noticeActor ? (
+            <div className="relative shrink-0">
+              <div
+                style={{ borderColor: noticeActor.color }}
+                className="h-8 w-8 overflow-hidden rounded-full border-2 bg-slate-800 shadow-sm ring-2 ring-white/90 sm:h-10 sm:w-10"
+              >
+                {noticeAvatarUrl ? (
+                  <img
+                    src={noticeAvatarUrl}
+                    alt={noticeActor.username}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div
+                    style={{ backgroundColor: noticeActor.color }}
+                    className="flex h-full w-full items-center justify-center text-[10px] font-black text-white sm:text-xs"
+                  >
+                    {noticeActor.username.slice(0, 2).toUpperCase()}
+                  </div>
+                )}
+              </div>
+              {activeNotice.tone === "cash" && (
+                <GameCoinSvg className="absolute -right-1 -bottom-0.5 h-3.5 w-3.5 drop-shadow sm:h-4 sm:w-4" />
+              )}
+            </div>
+          ) : activeNotice.tone === "cash" ? (
+            <GameCoinSvg className="h-6 w-6 shrink-0 sm:h-7 sm:w-7" />
           ) : null}
           <div className="h-full min-w-0 flex-1">
             <AutoFitNoticeText

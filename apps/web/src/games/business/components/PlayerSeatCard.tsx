@@ -1,12 +1,9 @@
-import {
-  formatBusinessCash,
-  formatOrdinalRank,
-  type BusinessPlayer,
-} from "@kridora/shared";
+import { formatOrdinalRank, type BusinessPlayer } from "@kridora/shared";
 import { Crown, Lock, Trophy } from "lucide-react";
 import styles from "../business.module.css";
 import { isSafeAvatarUrl } from "../utils";
 import { PlayerCashPopup, type CashPopupEvent } from "./CoinPopup";
+import { RollingCash } from "./RollingCash";
 
 interface PlayerSeatCardProps {
   player: BusinessPlayer;
@@ -18,6 +15,7 @@ interface PlayerSeatCardProps {
   cashPopups?: readonly CashPopupEvent[];
   popupDirection?: "up" | "down";
   displayCash?: number;
+  hideJailBadge?: boolean;
 }
 
 const RANK_BADGE_STYLE: Record<number, string> = {
@@ -36,6 +34,7 @@ export function PlayerSeatCard({
   cashPopups = [],
   popupDirection = "up",
   displayCash,
+  hideJailBadge = false,
 }: PlayerSeatCardProps) {
   const shownCash = displayCash ?? player.cash;
   const remainingJail = Math.max(1, player.jailTurns);
@@ -139,51 +138,58 @@ export function PlayerSeatCard({
             </span>
           )}
 
-          {player.inJail && !player.isBankrupt && !isFinished && (
-            <span
-              title={`In Jail (${remainingJail} rounds left)`}
-              className="absolute -bottom-1 -right-1 flex items-center gap-0.5 rounded-full bg-rose-500 px-1.5 py-0.5 text-[8px] font-black text-white shadow"
-            >
-              <Lock className="h-2 w-2" />
-              {remainingJail}
-            </span>
-          )}
+          {player.inJail &&
+            !hideJailBadge &&
+            !player.isBankrupt &&
+            !isFinished && (
+              <span
+                title={`In Jail (${remainingJail} rounds left)`}
+                className="absolute -bottom-1 -right-1 flex items-center gap-0.5 rounded-full bg-rose-500 px-1.5 py-0.5 text-[8px] font-black text-white shadow"
+              >
+                <Lock className="h-2 w-2" />
+                {remainingJail}
+              </span>
+            )}
         </div>
 
         {puckSide === "right" && puck}
       </div>
 
       {/* Name / Status Pill */}
-      <div className="mt-1 flex flex-col items-center text-center leading-tight">
+      <div className="mt-1 flex max-w-full flex-col items-center text-center leading-tight">
         {isFinished && player.finishRank !== null ? (
-          <span className="rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[10px] font-black text-amber-300 ring-1 ring-amber-400/40 sm:text-xs">
-            {isMe ? "You" : player.username} •{" "}
-            {formatOrdinalRank(player.finishRank)}
+          <span className="inline-flex max-w-[98px] items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-black text-amber-300 ring-1 ring-amber-400/40 min-[390px]:max-w-[120px] sm:max-w-[156px] sm:px-2.5 sm:text-xs">
+            <span className="min-w-0 truncate">
+              {isMe ? "You" : player.username}
+            </span>
+            <span className="shrink-0">
+              • {formatOrdinalRank(player.finishRank)}
+            </span>
           </span>
         ) : isTurn && !player.isBankrupt ? (
-          <span className="rounded-full bg-[#1885f2] px-2.5 py-0.5 text-[10px] font-extrabold text-white shadow-sm sm:px-3 sm:text-xs">
+          <span className="max-w-[98px] truncate rounded-full bg-[#1885f2] px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-sm min-[390px]:max-w-[120px] sm:max-w-[156px] sm:px-3 sm:text-xs">
             {isMe ? "Your Turn" : player.username}
           </span>
         ) : (
-          <div className="flex max-w-[105px] items-center gap-1 sm:max-w-[135px]">
+          <div className="flex max-w-[98px] items-center gap-1 min-[390px]:max-w-[120px] sm:max-w-[156px]">
             <span
               className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                 player.isConnected ? "bg-[#8ee04e]" : "bg-slate-400"
               }`}
             />
-            <span className="truncate text-[11px] font-bold text-white sm:text-xs">
+            <span className="min-w-0 truncate text-xs font-bold text-white sm:text-[13px]">
               {isMe ? "You" : player.username}
             </span>
           </div>
         )}
 
         {/* Cash ($NetWorth) */}
-        <div className="mt-0.5 flex items-baseline gap-1 text-[10.5px] font-extrabold sm:text-xs">
+        <div className="mt-0.5 flex items-baseline gap-1 whitespace-nowrap text-xs font-extrabold leading-tight min-[390px]:text-[13px] sm:text-[15px]">
           {player.isBankrupt ? (
             <span className="text-rose-300">Bankrupt</span>
           ) : isFinished ? (
             <span className="text-[#8ee04e]">
-              {formatBusinessCash(player.netWorth)}
+              <RollingCash value={player.netWorth} />
             </span>
           ) : (
             <>
@@ -203,10 +209,10 @@ export function PlayerSeatCard({
                     : undefined
                 }
               >
-                {formatBusinessCash(shownCash)}
+                <RollingCash value={shownCash} />
               </span>
-              <span className="text-[#8ee04e]">
-                ({formatBusinessCash(player.netWorth)})
+              <span className="text-[10.5px] text-[#8ee04e] min-[390px]:text-[11.5px] sm:text-[13px]">
+                (<RollingCash value={player.netWorth} />)
               </span>
             </>
           )}
