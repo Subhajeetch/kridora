@@ -30,10 +30,14 @@
   transform: scale(1.08) translateZ(0);
 }
 
-/* Board Sizing: Responsive square framed in dark slate */
+/* Board Sizing: Responsive square tuned to every viewport (accounts for floating header, bottom dock on mobile, side panel on tablet+, and right-docked chat rail on lg+) */
 .boardShell {
   aspect-ratio: 1 / 1;
-  width: min(calc(100vw - 24px), calc(100dvh - 260px), 480px);
+  width: min(
+    calc(100vw - 20px),
+    calc(100dvh - 268px - env(safe-area-inset-bottom, 0px)),
+    480px
+  );
   max-width: 100%;
   position: relative;
   background: #11141d;
@@ -43,15 +47,41 @@
   flex-shrink: 0;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 421px) and (max-width: 767px) {
   .boardShell {
-    width: min(calc(100dvh - 200px), calc(100vw - 370px), 540px);
+    width: min(
+      calc(100vw - 20px),
+      calc(100dvh - 280px - env(safe-area-inset-bottom, 0px)),
+      480px
+    );
   }
 }
 
+/* Tablet portrait/landscape (md: Board + SidePanel; chat opens in a right-edge drawer) */
+@media (min-width: 768px) {
+  .boardShell {
+    width: min(calc(100dvh - 104px), calc(100vw - 340px), 520px);
+  }
+}
+
+/* Small desktop / landscape laptop (lg: 3-col Board + 260px SidePanel + 264px right chat rail) */
 @media (min-width: 1024px) {
   .boardShell {
-    width: min(calc(100dvh - 210px), calc(100vw - 430px), 660px);
+    width: min(calc(100dvh - 104px), calc(100vw - 588px), 580px);
+  }
+}
+
+/* Standard laptop / desktop (xl: 3-col Board + 300px SidePanel + 300px right chat rail) */
+@media (min-width: 1280px) {
+  .boardShell {
+    width: min(calc(100dvh - 108px), calc(100vw - 688px), 660px);
+  }
+}
+
+/* Wide desktop (2xl: 3-col Board + 340px SidePanel + 340px right chat rail) */
+@media (min-width: 1536px) {
+  .boardShell {
+    width: min(calc(100dvh - 112px), calc(100vw - 796px), 720px);
   }
 }
 
