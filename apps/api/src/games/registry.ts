@@ -1,7 +1,6 @@
 import type { GameSlug } from "@kridora/shared";
 import { fateByAiGameModule } from "./fatebyai";
 import { ludoGameModule } from "./ludo";
-import { truthAndDareGameModule } from "./truth-and-dare";
 import { businessGameModule } from "./business";
 import { pocketWarGameModule } from "./pocket-war";
 import { bowlingGameModule } from "./bowling";
@@ -12,7 +11,6 @@ export const SERVER_GAME_MODULES: Record<GameSlug, ServerGameModule<any>> = {
   bowling: bowlingGameModule,
   ludo: ludoGameModule,
   fatebyai: fateByAiGameModule,
-  truthAndDare: truthAndDareGameModule,
   business: businessGameModule,
   "pocket-war": pocketWarGameModule,
 };

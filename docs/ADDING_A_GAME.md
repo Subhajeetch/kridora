@@ -204,7 +204,6 @@ export const developmentGames: readonly GameSlug[] = [
   "bowling",
   "fatebyai",
   "ludo",
-  "truthAndDare",
   "business",
   "pocket-war",
   // "your-game-slug",
@@ -424,7 +423,7 @@ stateDiagram-v2
 - Do **not** call `room:end-game` from a post-match Victory Screen: `room.gameStatus` is already `"ended"` and `room.status` is already `"lobby"`, so `onBackToRoom()` returns that player cleanly to the lobby without kicking other players off the standings screen.
 - Reserve `room:end-game` strictly for aborting a **live** match (for example, from an offline-player wait dialog).
 - On a fresh page load or reconnect after a match has already reached `gameStatus === "ended"`, `RoomPage.tsx` automatically lands players in the clean room lobby instead of reopening the finished game.
-- **Endless party games** (such as Truth and Dare) should return `false` from `isMatchEnded()` so `gameStatus` remains `"playing"` until the host explicitly ends the session.
+- **Endless party games** should return `false` from `isMatchEnded()` so `gameStatus` remains `"playing"` until the host explicitly ends the session.
 
 ---
 
