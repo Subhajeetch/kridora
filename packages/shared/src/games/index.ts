@@ -48,7 +48,6 @@ export type {
   UnmetRequirementCode,
 } from "./requirements";
 export * from "./ludo";
-export * from "./truth-and-dare";
 export * from "./business";
 export type * from "./pocket-war";
 export * from "./bowling";

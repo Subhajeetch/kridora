@@ -9,7 +9,6 @@ const gameLoaders: Record<GameSlug, GameLoader> = {
   bowling: () => import("./bowling/main"),
   fatebyai: () => import("./fatebyai/main"),
   ludo: () => import("./ludo/main"),
-  truthAndDare: () => import("./truth-and-dare/main"),
   business: () => import("./business/main"),
   "pocket-war": () => import("./pocket-war/main"),
 };
@@ -33,7 +32,6 @@ export const gameComponents: Record<
   bowling: lazyWithRetry(gameLoaders.bowling),
   fatebyai: lazyWithRetry(gameLoaders.fatebyai),
   ludo: lazyWithRetry(gameLoaders.ludo),
-  truthAndDare: lazyWithRetry(gameLoaders.truthAndDare),
   business: lazyWithRetry(gameLoaders.business),
   "pocket-war": lazyWithRetry(gameLoaders["pocket-war"]),
 };
