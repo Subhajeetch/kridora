@@ -24,6 +24,8 @@ const MIN_RETRIGGER_MS = 80;
 class BusinessAudioEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private hopCompressor: DynamicsCompressorNode | null = null;
+  private hopMasterGain: GainNode | null = null;
   private customBuffers = new Map<BusinessSoundKey, AudioBuffer>();
   private lastPlayedAt = new Map<BusinessSoundKey, number>();
   private preloadStarted = false;
@@ -213,14 +215,90 @@ class BusinessAudioEngine {
     this.tone(170, "triangle", 0.45, 0.07, 0.1, 105);
   }
 
+  private getHopDestination(ctx: AudioContext): AudioNode {
+    if (!this.hopMasterGain) {
+      try {
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.setValueAtTime(-14, ctx.currentTime);
+        comp.knee.setValueAtTime(10, ctx.currentTime);
+        comp.ratio.setValueAtTime(4.0, ctx.currentTime);
+        comp.attack.setValueAtTime(0.003, ctx.currentTime);
+        comp.release.setValueAtTime(0.12, ctx.currentTime);
+
+        const gain = ctx.createGain();
+        // Matches Ludo's default sfxVolume (0.9) * 1.15 output boost
+        gain.gain.setValueAtTime(
+          Math.max(0, Math.min(1.2, 0.9 * 1.15)),
+          ctx.currentTime,
+        );
+
+        comp.connect(gain);
+        gain.connect(ctx.destination);
+
+        this.hopCompressor = comp;
+        this.hopMasterGain = gain;
+      } catch {
+        return ctx.destination;
+      }
+    }
+    return this.hopCompressor ?? ctx.destination;
+  }
+
+  private playHopTone(
+    ctx: AudioContext,
+    destination: AudioNode,
+    freq: number,
+    type: OscillatorType,
+    duration: number,
+    peakGain: number,
+    endFreq: number | null,
+  ): void {
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(20, freq), now);
+      if (endFreq !== null) {
+        osc.frequency.exponentialRampToValueAtTime(
+          Math.max(20, endFreq),
+          now + duration,
+        );
+      }
+
+      const masterVol = 0.9;
+      const targetGain = Math.min(
+        1.0,
+        Math.max(0.001, peakGain * masterVol * 1.35),
+      );
+      const attackTime = Math.min(0.015, duration * 0.2);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(targetGain, now + attackTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+      osc.connect(gain);
+      gain.connect(destination);
+
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    } catch {
+      // Non-blocking audio
+    }
+  }
+
   public playHop(muted = false, step = 0): void {
     if (muted) return;
     const rate = 0.96 + (step % 6) * 0.045;
     if (this.playCustom("token-hop", 0.65, rate)) return;
-    const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
-    const freq = pentatonic[step % pentatonic.length] ?? 523.25;
-    this.tone(freq, "sine", 0, 0.075, 0.14, freq * 1.12);
-    this.percussiveClick(0, 1800, 5, 0.04, 0.015);
+    const ctx = this.getContext();
+    if (!ctx || ctx.state === "closed") return;
+    // Same arcade bounce hop sound Ludo uses for token movement
+    const f = 340 + (step % 12) * 26;
+    const dest = this.getHopDestination(ctx);
+    this.playHopTone(ctx, dest, f * 1.35, "sine", 0.065, 0.44, f);
+    this.playHopTone(ctx, dest, f * 0.5, "triangle", 0.05, 0.28, null);
   }
 
   /** Plays the bundled ka-ching clip for receiving money, buying, selling, or passing START. */
