@@ -23,6 +23,7 @@ interface VictoryScreenProps {
   playerAvatars: Record<string, string | null | undefined>;
   audioSettings: AudioSettings;
   onReturnToRoom: () => void;
+  container?: HTMLElement | null;
 }
 
 export function VictoryScreen({
@@ -33,6 +34,7 @@ export function VictoryScreen({
   playerAvatars,
   audioSettings,
   onReturnToRoom,
+  container,
 }: VictoryScreenProps) {
   const winnerPlayer = state.winnerId
     ? state.players.find((p) => p.userId === state.winnerId)
@@ -68,7 +70,10 @@ export function VictoryScreen({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg overflow-hidden border border-amber-400/40 bg-[#121422]/98 p-0 text-white shadow-[0_25px_80px_rgba(0,0,0,0.85)] backdrop-blur-2xl">
+      <DialogContent
+        container={container ?? undefined}
+        className="max-w-lg overflow-hidden border border-amber-400/40 bg-[#121422]/98 p-0 text-white shadow-[0_25px_80px_rgba(0,0,0,0.85)] backdrop-blur-2xl"
+      >
         <DialogCloseButton
           onClick={() => onOpenChange(false)}
           className="z-20 top-4 right-4"

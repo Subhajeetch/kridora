@@ -82,7 +82,7 @@ export function RoomToast({ players, audioSettings }: RoomToastProps) {
   }, [toasts]);
 
   return (
-    <div className="fixed top-16 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full">
+    <div className="pointer-events-none absolute top-16 right-3 left-3 z-30 flex flex-col items-end gap-2 sm:left-auto sm:right-4 sm:w-full sm:max-w-xs">
       <AnimatePresence>
         {toasts.map((toast) => (
           <motion.div

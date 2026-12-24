@@ -1,12 +1,12 @@
-import { ChevronDown, Crown, Dices, Smile } from "lucide-react";
+import { ChevronDown, Crown, Dices, MessageCircle, Smile } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   getLudoAutoMoveToken,
   LUDO_HOME_STEP,
   type LudoColor,
   type LudoGameState,
   type LudoPlayerState,
+  type RoomChatMessage,
   type RoomSnapshot,
 } from "@kridora/shared";
 import { cn } from "@/lib/utils";
@@ -31,6 +31,10 @@ interface MobileNocturneDrawerProps {
   onEmote: (emoji: string) => void;
   activeEmotes: Record<string, { emoji: string; timestamp: number }>;
   playerAvatars: Record<string, string | null>;
+  unreadChatCount: number;
+  chatOpen: boolean;
+  latestChatPopup: RoomChatMessage | null;
+  onOpenChat: () => void;
 }
 
 const StaticDieFaces = memo(function StaticDieFaces() {
@@ -121,6 +125,10 @@ export const MobileNocturneDrawer = memo(function MobileNocturneDrawer({
   onEmote,
   activeEmotes,
   playerAvatars,
+  unreadChatCount,
+  chatOpen,
+  latestChatPopup,
+  onOpenChat,
 }: MobileNocturneDrawerProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [emojiDropdownOpen, setEmojiDropdownOpen] = useState(false);
@@ -269,51 +277,107 @@ export const MobileNocturneDrawer = memo(function MobileNocturneDrawer({
     ? playerAvatars[reactionSender.userId]
     : null;
 
-  if (typeof document === "undefined") {
-    return null;
-  }
+  const chatBadge =
+    unreadChatCount > 9
+      ? "9+"
+      : unreadChatCount > 0
+        ? String(unreadChatCount)
+        : null;
+  const showChatPopup =
+    Boolean(latestChatPopup) &&
+    !chatOpen &&
+    !emojiDropdownOpen &&
+    latestChatPopup!.userId !== userId;
+  const popupSeat = latestChatPopup
+    ? state.players.find((p) => p.userId === latestChatPopup.userId)
+    : undefined;
+  const popupSeatHex = popupSeat
+    ? SEAT_DEFINITIONS[popupSeat.color].boardHex
+    : "#94a3b8";
 
-  return createPortal(
-    <div className="fixed inset-x-0 bottom-0 z-50 rounded-t-[28px] rounded-b-none border-t border-white/12 bg-[#12141f] px-3.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,0.85)] select-none md:hidden">
-      {/* 1. FLOATING MOBILE REACTION CARD (Anchored directly above drawer, strictly disappears after 2s) */}
-      {activeReaction && reactionSender && reactionSenderSeat && (
-        <div
-          key={`${activeReaction.userId}-${activeReaction.timestamp}`}
-          className="pointer-events-none absolute bottom-full mb-3 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border border-white/20 bg-[#161828] px-3.5 py-1.5 text-white shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-200"
-        >
-          <div
-            className="size-7 shrink-0 overflow-hidden rounded-full border-2 bg-slate-800 shadow"
-            style={{ borderColor: reactionSenderSeat.boardHex }}
-          >
-            {reactionSenderAvatar ? (
-              <img
-                src={reactionSenderAvatar}
-                alt=""
-                className="size-full object-cover"
-              />
-            ) : (
-              <div
-                className="grid size-full place-items-center text-[10px] font-black text-white"
-                style={{ backgroundColor: reactionSenderSeat.boardHex }}
+  // Scoped strictly inside Ludo's root container (no portal to document.body) so returning to room hides it completely.
+  return (
+    <div className="absolute inset-x-0 bottom-0 z-40 rounded-t-[26px] rounded-b-none border-t border-white/12 bg-[#12141f]/96 px-3 pt-1.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,0.85)] backdrop-blur-md select-none min-[375px]:px-3.5 md:hidden">
+      {/* 1. FLOATING REACTIONS & CHAT PREVIEW (Stacked cleanly above drawer so they never overlap) */}
+      {(activeReaction || showChatPopup) && (
+        <div className="pointer-events-none absolute right-3 bottom-full left-3 z-50 mb-2.5 flex flex-col items-center gap-2">
+          {showChatPopup && latestChatPopup && (
+            <button
+              key={`chat-${latestChatPopup.id}`}
+              type="button"
+              onClick={onOpenChat}
+              className="pointer-events-auto flex max-w-[min(100%,300px)] cursor-pointer items-center gap-2 rounded-2xl border border-white/18 bg-[#141728]/95 px-3 py-1.5 text-left text-white shadow-2xl backdrop-blur-md transition active:scale-95 animate-in fade-in slide-in-from-bottom-2 duration-200 touch-manipulation"
+            >
+              <span
+                className="size-6 shrink-0 overflow-hidden rounded-full border bg-slate-800"
+                style={{ borderColor: popupSeatHex }}
               >
-                {reactionSender.name.charAt(0).toUpperCase()}
+                {latestChatPopup.image ? (
+                  <img
+                    src={latestChatPopup.image}
+                    alt=""
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <span
+                    className="grid size-full place-items-center text-[9px] font-black text-white"
+                    style={{ backgroundColor: popupSeatHex }}
+                  >
+                    {latestChatPopup.name.charAt(0).toUpperCase()}
+                  </span>
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[10px] font-extrabold text-amber-300">
+                  {latestChatPopup.name}
+                </span>
+                <span className="block truncate text-xs font-medium text-slate-100">
+                  {latestChatPopup.text}
+                </span>
+              </span>
+            </button>
+          )}
+
+          {activeReaction && reactionSender && reactionSenderSeat && (
+            <div
+              key={`${activeReaction.userId}-${activeReaction.timestamp}`}
+              className="flex items-center gap-2.5 rounded-2xl border border-white/20 bg-[#161828] px-3.5 py-1.5 text-white shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-200"
+            >
+              <div
+                className="size-7 shrink-0 overflow-hidden rounded-full border-2 bg-slate-800 shadow"
+                style={{ borderColor: reactionSenderSeat.boardHex }}
+              >
+                {reactionSenderAvatar ? (
+                  <img
+                    src={reactionSenderAvatar}
+                    alt=""
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <div
+                    className="grid size-full place-items-center text-[10px] font-black text-white"
+                    style={{ backgroundColor: reactionSenderSeat.boardHex }}
+                  >
+                    {reactionSender.name.charAt(0).toUpperCase()}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          <span className="max-w-[100px] truncate text-xs font-black text-white">
-            {reactionSender.name}
-          </span>
-          <span className="animate-bounce text-2xl">
-            {activeReaction.emoji}
-          </span>
+              <span className="max-w-[100px] truncate text-xs font-black text-white">
+                {reactionSender.name}
+              </span>
+              <span className="animate-bounce text-2xl">
+                {activeReaction.emoji}
+              </span>
+            </div>
+          )}
         </div>
       )}
 
       {/* Drawer drag handle */}
-      <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-white/20" />
+      <div className="mx-auto mb-1.5 h-1 w-10 rounded-full bg-white/20" />
 
       {/* Turn & 3D Dice Card */}
-      <div className="flex items-center gap-3 rounded-2xl border border-white/8 bg-[#181a26] p-2.5 shadow-md">
+      <div className="flex items-center gap-3 rounded-2xl border border-white/8 bg-[#181a26] p-2 shadow-md">
         <button
           type="button"
           onClick={canRoll ? onRoll : undefined}
@@ -364,14 +428,14 @@ export const MobileNocturneDrawer = memo(function MobileNocturneDrawer({
         </div>
       </div>
 
-      {/* Action Row: Roll Button + Reaction Emoji Menu */}
+      {/* Action Row: Roll Button + Room Chat + Reaction Emoji Menu */}
       <div className="relative mt-2 flex items-center gap-2">
         <button
           type="button"
           onClick={canRoll ? onRoll : canPass ? onPass : undefined}
           disabled={!canRoll && !canPass}
           className={cn(
-            "relative flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl text-sm font-black uppercase tracking-wider transition-transform duration-150 select-none touch-manipulation",
+            "relative flex h-11 min-[375px]:h-12 flex-1 min-w-0 items-center justify-center gap-1.5 min-[375px]:gap-2 rounded-2xl px-2 text-xs min-[375px]:text-sm font-black uppercase tracking-wider transition-transform duration-150 select-none touch-manipulation",
             canRoll
               ? "cursor-pointer bg-gradient-to-r from-[#ff4d64] to-[#ff6b81] text-white shadow-[0_4px_0_#c9253d,0_8px_18px_rgba(255,77,100,0.3)] active:translate-y-1 active:shadow-none"
               : canPass
@@ -379,8 +443,8 @@ export const MobileNocturneDrawer = memo(function MobileNocturneDrawer({
                 : "cursor-not-allowed border border-white/5 bg-slate-800/70 text-slate-500",
           )}
         >
-          <Dices className="size-5" />
-          <span>
+          <Dices className="size-4.5 min-[375px]:size-5 shrink-0" />
+          <span className="truncate">
             {winnerPlayer
               ? "Match Finished"
               : isRolling
@@ -401,6 +465,33 @@ export const MobileNocturneDrawer = memo(function MobileNocturneDrawer({
           </span>
         </button>
 
+        {/* Room Chat button placed directly beside the Emoji button */}
+        <button
+          type="button"
+          onClick={() => {
+            setEmojiDropdownOpen(false);
+            onOpenChat();
+          }}
+          aria-label={
+            unreadChatCount > 0
+              ? `Open room chat (${unreadChatCount} unread)`
+              : "Open room chat"
+          }
+          className={cn(
+            "relative flex size-11 min-[375px]:size-12 shrink-0 cursor-pointer items-center justify-center rounded-2xl border shadow-md transition-all active:scale-95 touch-manipulation",
+            chatOpen || unreadChatCount > 0
+              ? "border-amber-400/50 bg-[#282d40] text-amber-300"
+              : "border-white/10 bg-[#1e2230] text-slate-200 hover:bg-[#282d40] hover:text-white",
+          )}
+        >
+          <MessageCircle className="size-5" />
+          {chatBadge && (
+            <span className="absolute -top-1 -right-1 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-gradient-to-b from-[#ff4d64] to-[#e11d48] px-1 text-[10px] leading-none font-black tabular-nums text-white shadow ring-2 ring-[#12141f]">
+              {chatBadge}
+            </span>
+          )}
+        </button>
+
         <div className="relative">
           <button
             ref={emojiButtonRef}
@@ -410,7 +501,7 @@ export const MobileNocturneDrawer = memo(function MobileNocturneDrawer({
               emojiDropdownOpen ? "Close emoji menu" : "Reaction emojis"
             }
             className={cn(
-              "flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-2xl border border-white/10 shadow-md transition-transform active:scale-95 touch-manipulation",
+              "flex size-11 min-[375px]:size-12 shrink-0 cursor-pointer items-center justify-center rounded-2xl border border-white/10 shadow-md transition-transform active:scale-95 touch-manipulation",
               emojiDropdownOpen
                 ? "border-amber-400/50 bg-[#282d40] text-slate-200"
                 : "bg-[#1e2230] text-amber-400 hover:bg-[#282d40]",
@@ -630,7 +721,6 @@ export const MobileNocturneDrawer = memo(function MobileNocturneDrawer({
           </div>
         </div>
       </div>
-    </div>,
-    document.body,
+    </div>
   );
 });

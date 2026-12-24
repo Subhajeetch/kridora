@@ -6,16 +6,19 @@
 }
 
 .boardFrame {
+  --board-pad: 3.5px;
+  --board-gap: 2.5px;
+  position: relative;
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
   grid-template-rows: repeat(8, minmax(0, 1fr));
-  gap: 2.5px;
+  gap: var(--board-gap);
   aspect-ratio: 1 / 1;
   width: min(calc(100vw - 8px), calc(100dvh - 230px), 480px);
   max-width: 100%;
   max-height: 100%;
   background-color: #ffffff;
-  padding: 3.5px;
+  padding: var(--board-pad);
   border-radius: 18px;
   box-shadow:
     0 20px 50px rgba(0, 0, 0, 0.35),
@@ -30,9 +33,9 @@
 
 @media (min-width: 640px) {
   .boardFrame {
+    --board-pad: 6px;
+    --board-gap: 3.5px;
     width: min(calc(100vw - 32px), calc(100dvh - 255px), 570px);
-    gap: 3.5px;
-    padding: 6px;
     border-radius: 22px;
   }
 
@@ -43,9 +46,9 @@
 
 @media (min-width: 1024px) {
   .boardFrame {
+    --board-pad: 7px;
+    --board-gap: 4px;
     width: min(calc(100vw - 48px), calc(100dvh - 250px), 635px);
-    gap: 4px;
-    padding: 7px;
     border-radius: 24px;
   }
 
@@ -67,8 +70,15 @@
   z-index: 20;
 }
 
+.tokenLayer {
+  position: absolute;
+  inset: var(--board-pad);
+  pointer-events: none;
+  z-index: 42;
+  overflow: visible;
+}
+
 .tokenPuck {
-  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -77,30 +87,32 @@
   padding: 2px;
   box-shadow:
     0 2.5px 0 rgba(100, 116, 139, 0.85),
-    0 4px 8px rgba(15, 23, 42, 0.35);
-  transition: transform 0.14s ease-out;
+    inset 0 1px 1px rgba(255, 255, 255, 0.45);
 }
 
-.hoppingToken {
-  animation: tokenBounce 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-  z-index: 40 !important;
+.tokenGroundShadow {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(15, 23, 42, 0.72) 0%,
+    rgba(15, 23, 42, 0.25) 55%,
+    rgba(15, 23, 42, 0) 76%
+  );
 }
 
-@keyframes tokenBounce {
-  0% {
-    transform: translateY(0) scale(1, 1);
+@media (min-width: 640px) {
+  .tokenGroundShadow {
+    width: 22px;
+    height: 22px;
   }
+}
 
-  38% {
-    transform: translateY(-20px) scale(0.92, 1.18);
-  }
-
-  78% {
-    transform: translateY(1.5px) scale(1.14, 0.88);
-  }
-
-  100% {
-    transform: translateY(0) scale(1, 1);
+@media (min-width: 768px) {
+  .tokenGroundShadow {
+    width: 26px;
+    height: 26px;
   }
 }
 
@@ -308,7 +320,6 @@
   .coinFlipSpin,
   .cashGainPulse,
   .noticePlaqueEnter,
-  .hoppingToken,
   .selectableTilePump,
   .upgradeBadgePump,
   .rollBtnPulse {

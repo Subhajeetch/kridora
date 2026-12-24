@@ -21,7 +21,6 @@ import {
   ArrowLeft,
   ArrowUp,
   Crown,
-  LogOut,
   MoreVertical,
   Trophy,
   Volume2,
@@ -35,6 +34,10 @@ import type { GameComponentProps } from "../types";
 import { businessAudio } from "./audio";
 import styles from "./business.module.css";
 import { SpecialTileArtwork } from "./components/BoardArtwork";
+import {
+  BoardTokenLayer,
+  type TokenHopState,
+} from "./components/BoardTokenLayer";
 import { BusinessChatBar } from "./components/BusinessChatBar";
 import {
   CenterBoardConsole,
@@ -49,6 +52,7 @@ import {
   type CashPopupEvent,
   type TileBuyEffect,
 } from "./components/CoinPopup";
+import { JailTrapPopup, type JailTrapEffect } from "./components/JailTrapPopup";
 import { PlayerSeatCard } from "./components/PlayerSeatCard";
 import { TilePriceTag } from "./components/TilePriceTag";
 import { isSafeAvatarUrl } from "./utils";
@@ -111,10 +115,7 @@ export default function BusinessGame({ userId }: GameComponentProps) {
   const [visualPositions, setVisualPositions] = useState<
     Record<string, number>
   >({});
-  const [hoppingState, setHoppingState] = useState<{
-    playerId: string;
-    stepSeq: number;
-  } | null>(null);
+  const [hoppingState, setHoppingState] = useState<TokenHopState | null>(null);
   const [diceTrigger, setDiceTrigger] = useState<CenterDiceRollTrigger | null>(
     null,
   );
@@ -130,6 +131,9 @@ export default function BusinessGame({ userId }: GameComponentProps) {
   >({});
   const [tileBuyEffects, setTileBuyEffects] = useState<
     Record<number, TileBuyEffect>
+  >({});
+  const [jailEffects, setJailEffects] = useState<
+    Record<number, JailTrapEffect>
   >({});
   const [setCompleteEffects, setSetCompleteEffects] = useState<
     Record<number, number>
@@ -250,6 +254,12 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         ...(options?.level !== undefined ? { level: options.level } : {}),
         ...(options?.variant !== undefined ? { variant: options.variant } : {}),
       };
+      setJailEffects((prev) => {
+        if (!(tileIndex in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[tileIndex];
+        return copy;
+      });
       setTileBuyEffects((prev) => ({ ...prev, [tileIndex]: effect }));
       scheduleEffectTimeout(() => {
         setTileBuyEffects((prev) => {
@@ -259,6 +269,36 @@ export default function BusinessGame({ userId }: GameComponentProps) {
           return copy;
         });
       }, 1550);
+    },
+    [nextEffectId, scheduleEffectTimeout],
+  );
+
+  const pushJailEffect = useCallback(
+    (player: BusinessPlayer, tileIndex = 14) => {
+      const id = nextEffectId("jail");
+      const effect: JailTrapEffect = {
+        id,
+        tileIndex,
+        playerName: player.username,
+        playerColor: player.color,
+        avatarUrl: player.avatarUrl,
+        jailTurns: Math.max(1, player.jailTurns),
+      };
+      setTileBuyEffects((prev) => {
+        if (!(tileIndex in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[tileIndex];
+        return copy;
+      });
+      setJailEffects((prev) => ({ ...prev, [tileIndex]: effect }));
+      scheduleEffectTimeout(() => {
+        setJailEffects((prev) => {
+          if (prev[tileIndex]?.id !== id) return prev;
+          const copy = { ...prev };
+          delete copy[tileIndex];
+          return copy;
+        });
+      }, 2650);
     },
     [nextEffectId, scheduleEffectTimeout],
   );
@@ -400,6 +440,7 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         setCashPopupsByPlayer({});
         setCashDisplayOverrides({});
         setTileBuyEffects({});
+        setJailEffects({});
         setSetCompleteEffects({});
         return;
       }
@@ -675,6 +716,7 @@ export default function BusinessGame({ userId }: GameComponentProps) {
                   businessAudio.playCashGain(isMutedRef.current);
                 }
               } else if (nextJailedPlayer.inJail) {
+                pushJailEffect(nextJailedPlayer, 14);
                 businessAudio.playJail(isMutedRef.current);
               }
             }
@@ -779,8 +821,11 @@ export default function BusinessGame({ userId }: GameComponentProps) {
           businessAudio.playCashGain(isMutedRef.current);
         } else if (roll.sentToJail || landedTile?.type === "jail") {
           // Wait for the player's Stay (3r) vs Pay Bail decision when jail_choice opens;
-          // play jail door immediately only if they lacked cash and were jailed automatically.
+          // play jail door animation + sound immediately only if they lacked cash and were jailed automatically.
           if (next.turnSubPhase !== "jail_choice") {
+            if (roller && isPlayerActive(roller)) {
+              pushJailEffect(roller, roll.toTile);
+            }
             businessAudio.playJail(isMutedRef.current);
           }
         } else if (landedTile?.type === "chance") {
@@ -802,22 +847,39 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         }
       };
 
-      // Begin hopping right as die finishes its readable hold; clear roll pill so START notice has space
+      const HOP_MS = 265;
+      const JAIL_LEAP_MS = 620;
+
+      // Begin smooth parabolic hopping right as die finishes its readable hold; clear roll pill so START notice has space
       scheduleTimeout(() => {
         setDiceTrigger((curr) => (curr?.rollId === roll.rollId ? null : curr));
 
         if (roll.fromTile === roll.toTile) {
-          scheduleTimeout(finishTurnAnimation, 280);
+          scheduleTimeout(finishTurnAnimation, 260);
           return;
         }
 
+        // High sweeping parabolic arc straight across the board on 3×6 Jail penalty
         if (roll.sentToJail) {
           setVisualPositions((prevPos) => ({
             ...prevPos,
             [roll.rollerId]: roll.toTile,
           }));
-          setHoppingState({ playerId: roll.rollerId, stepSeq: 1 });
-          scheduleTimeout(finishTurnAnimation, 320);
+          setHoppingState({
+            playerId: roll.rollerId,
+            stepSeq: 1,
+            fromTile: roll.fromTile,
+            toTile: roll.toTile,
+            durationMs: JAIL_LEAP_MS,
+            isJailLeap: true,
+          });
+          scheduleTimeout(
+            () => {
+              businessAudio.playHop(isMutedRef.current, 0);
+            },
+            Math.round(JAIL_LEAP_MS * 0.82),
+          );
+          scheduleTimeout(finishTurnAnimation, JAIL_LEAP_MS + 140);
           return;
         }
 
@@ -831,53 +893,71 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         const runStep = (idx: number) => {
           const tileIdx = path[idx];
           if (tileIdx === undefined) {
-            scheduleTimeout(finishTurnAnimation, 210);
+            scheduleTimeout(finishTurnAnimation, 180);
             return;
           }
+          const stepFromTile = idx === 0 ? roll.fromTile : path[idx - 1]!;
 
           setVisualPositions((prevPos) => ({
             ...prevPos,
             [roll.rollerId]: tileIdx,
           }));
-          setHoppingState({ playerId: roll.rollerId, stepSeq: idx + 1 });
+          setHoppingState({
+            playerId: roll.rollerId,
+            stepSeq: idx + 1,
+            fromTile: stepFromTile,
+            toTile: tileIdx,
+            durationMs: HOP_MS,
+            isJailLeap: false,
+          });
 
           const isLastStep = idx === path.length - 1;
 
           // Passing or landing on START: stop there, coin popup + "$200" + ka-ching sound, then continue!
           if (tileIdx === 0) {
-            businessAudio.playStartSalary(isMutedRef.current);
-            pushCashPopup(roll.rollerId, BUSINESS_START_SALARY);
-            if (prevRollerCash !== null) {
-              setCashDisplayOverrides((prevHolds) => ({
-                ...prevHolds,
-                [roll.rollerId]: prevRollerCash + BUSINESS_START_SALARY,
-              }));
-            }
-            setActiveNotice({
-              id: `start_${roll.rollId}`,
-              text: `${roller?.username ?? "Player"} got $${BUSINESS_START_SALARY}`,
-              template: `{actor} got $${BUSINESS_START_SALARY}`,
-              actorId: roll.rollerId,
-              tone: "cash",
-              playerColor: roller?.color,
-              timestamp: Date.now(),
-            });
+            scheduleTimeout(
+              () => {
+                businessAudio.playStartSalary(isMutedRef.current);
+                pushCashPopup(roll.rollerId, BUSINESS_START_SALARY);
+                if (prevRollerCash !== null) {
+                  setCashDisplayOverrides((prevHolds) => ({
+                    ...prevHolds,
+                    [roll.rollerId]: prevRollerCash + BUSINESS_START_SALARY,
+                  }));
+                }
+                setActiveNotice({
+                  id: `start_${roll.rollId}`,
+                  text: `${roller?.username ?? "Player"} got $${BUSINESS_START_SALARY}`,
+                  template: `{actor} got $${BUSINESS_START_SALARY}`,
+                  actorId: roll.rollerId,
+                  tone: "cash",
+                  playerColor: roller?.color,
+                  timestamp: Date.now(),
+                });
+              },
+              Math.round(HOP_MS * 0.8),
+            );
 
             if (isLastStep) {
-              scheduleTimeout(finishTurnAnimation, 600);
+              scheduleTimeout(finishTurnAnimation, HOP_MS + 620);
             } else {
               // Pause smoothly on START so players enjoy the $200 popup before remaining hops
-              scheduleTimeout(() => runStep(idx + 1), 980);
+              scheduleTimeout(() => runStep(idx + 1), HOP_MS + 880);
             }
             return;
           }
 
-          businessAudio.playHop(isMutedRef.current, idx);
+          scheduleTimeout(
+            () => {
+              businessAudio.playHop(isMutedRef.current, idx);
+            },
+            Math.round(HOP_MS * 0.82),
+          );
 
           if (isLastStep) {
-            scheduleTimeout(finishTurnAnimation, 210);
+            scheduleTimeout(finishTurnAnimation, HOP_MS + 140);
           } else {
-            scheduleTimeout(() => runStep(idx + 1), 200);
+            scheduleTimeout(() => runStep(idx + 1), HOP_MS + 15);
           }
         };
 
@@ -891,6 +971,7 @@ export default function BusinessGame({ userId }: GameComponentProps) {
       clearTurnAnimationTimers,
       playNoticeSequence,
       pushCashPopup,
+      pushJailEffect,
       pushTileBuyEffect,
       scheduleTimeout,
       triggerSetComplete,
@@ -1329,18 +1410,6 @@ export default function BusinessGame({ userId }: GameComponentProps) {
                 )}
                 <span>{isMuted ? "Unmute SFX" : "Mute SFX"}</span>
               </button>
-              <button
-                type="button"
-                disabled={isLeaving}
-                onClick={() => {
-                  setMenuOpen(false);
-                  onLeaveRoom();
-                }}
-                className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-rose-300 transition hover:bg-rose-500/15"
-              >
-                <LogOut className="h-4 w-4" />
-                <span>{isLeaving ? "Leaving…" : "Leave Room"}</span>
-              </button>
             </div>
           )}
         </div>
@@ -1392,17 +1461,6 @@ export default function BusinessGame({ userId }: GameComponentProps) {
               ? state.players.find((p) => p.userId === prop.ownerId)
               : null;
 
-            // Keep animating roller visible during their final hop even if they just finished/bankrupted
-            const occupants = state.players.filter((p) => {
-              const visibleOnBoard =
-                isPlayerActive(p) ||
-                (isAnimatingTurn && state.lastRoll?.rollerId === p.userId);
-              return (
-                visibleOnBoard &&
-                (visualPositions[p.userId] ?? p.position) === tile.index
-              );
-            });
-
             const isBought = Boolean(owner);
             const displayPrice = isBought
               ? computeBusinessTileRent(state.properties, tile.index)
@@ -1415,6 +1473,7 @@ export default function BusinessGame({ userId }: GameComponentProps) {
               effectiveAuctionPickMode !== null && !isOwnedByMe;
             const isUpgradeable = upgradeableTileSet.has(tile.index);
             const tileBuyEffect = tileBuyEffects[tile.index] ?? null;
+            const jailEffect = jailEffects[tile.index] ?? null;
             const setCompleteSeq = setCompleteEffects[tile.index] ?? null;
             const isInfraTile =
               tile.type === "transit" || tile.type === "utility";
@@ -1458,7 +1517,7 @@ export default function BusinessGame({ userId }: GameComponentProps) {
                 }}
                 onClick={handleTileClick}
                 className={`relative flex flex-col overflow-visible rounded-[7px] transition duration-200 ${
-                  tileBuyEffect
+                  tileBuyEffect || jailEffect
                     ? "z-50"
                     : setCompleteSeq !== null
                       ? "z-40"
@@ -1544,6 +1603,11 @@ export default function BusinessGame({ userId }: GameComponentProps) {
                   <TileBuyPopup key={tileBuyEffect.id} effect={tileBuyEffect} />
                 )}
 
+                {/* Jailed Player PFP + Sliding Iron Jail Door Animation */}
+                {jailEffect && (
+                  <JailTrapPopup key={jailEffect.id} effect={jailEffect} />
+                )}
+
                 {/* Pumping/Shaking Circular UP-Arrow Badge (Top-Right, ONLY on Owner's Turn!) */}
                 {isUpgradeable && (
                   <span
@@ -1553,36 +1617,19 @@ export default function BusinessGame({ userId }: GameComponentProps) {
                     <ArrowUp className="h-2.5 w-2.5 stroke-[3] sm:h-3 sm:w-3" />
                   </span>
                 )}
-
-                {/* Player Tokens */}
-                {occupants.length > 0 && (
-                  <div className="pointer-events-none absolute inset-0 z-10 flex flex-wrap items-center justify-center gap-0.5 p-0.5">
-                    {occupants.map((occ) => {
-                      const isHoppingNow =
-                        hoppingState?.playerId === occ.userId;
-                      return (
-                        <div
-                          key={
-                            isHoppingNow
-                              ? `${occ.userId}_${hoppingState.stepSeq}`
-                              : occ.userId
-                          }
-                          className={`${styles.tokenPuck} h-4 w-4 sm:h-5 sm:w-5 md:h-6 md:w-6 ${
-                            isHoppingNow ? styles.hoppingToken : ""
-                          }`}
-                        >
-                          <div
-                            style={{ backgroundColor: occ.color }}
-                            className="h-full w-full rounded-full"
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
             );
           })}
+
+          {/* Persistent Framer Motion Token Layer (smooth parabolic hops & slot gliding) */}
+          <BoardTokenLayer
+            players={state.players}
+            visualPositions={visualPositions}
+            hoppingState={hoppingState}
+            animatingRollerId={
+              isAnimatingTurn ? (state.lastRoll?.rollerId ?? null) : null
+            }
+          />
 
           {/* CENTER WELL */}
           <div className={styles.centerWell}>

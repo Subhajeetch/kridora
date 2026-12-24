@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   Crown,
   Gamepad2,
-  LogOut,
   Trophy,
   Volume2,
   VolumeX,
@@ -18,7 +17,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { useNavigate } from "react-router";
 import {
   getLudoAutoMoveToken,
   LUDO_HOME_STEP,
@@ -33,15 +31,22 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useInGameRoom, useGameAudio } from "@/games/hooks";
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerTitle,
+} from "@/components/ui/drawer";
+import { useGameAudio, useInGameRoom, useRoomChat } from "@/games/hooks";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useAudioSettings } from "@/lib/audio-settings";
 import { describeError, request, socket } from "@/lib/socket";
 import { cn } from "@/lib/utils";
 import { useRealtime } from "@/providers/realtime-context";
 import type { GameComponentProps } from "../types";
 import { ludoAudio } from "./audio";
-import { LeaveConfirmDialog } from "./components/LeaveConfirmDialog";
 import { LudoBoard } from "./components/LudoBoard";
+import { LudoChatPanel } from "./components/LudoChatPanel";
 import { MobileNocturneDrawer } from "./components/MobileNocturneDrawer";
 import { NocturneSidePanel } from "./components/NocturneSidePanel";
 import { OfflineWaitScreen } from "./components/OfflineWaitScreen";
@@ -59,12 +64,18 @@ const HOP_STEP_MS = 130;
 const EMOTE_DURATION_MS = 2000;
 
 export default function LudoGame({ room, userId }: GameComponentProps) {
-  const navigate = useNavigate();
   const audio = useAudioSettings();
   const { setActiveRoom } = useRealtime();
   const { onBackToRoom, playerCount, maxPlayers, roomCode, game } =
     useInGameRoom();
   const { isMuted, toggleMute } = useGameAudio();
+
+  const isDesktopChatDocked = useMediaQuery("(min-width: 1024px)");
+  const isTabletViewport = useMediaQuery("(min-width: 768px)");
+
+  const [gameRootEl, setGameRootEl] = useState<HTMLDivElement | null>(null);
+  const [isGameVisible, setIsGameVisible] = useState(true);
+  const [chatSheetOpen, setChatSheetOpen] = useState(false);
 
   const [state, setState] = useState<LudoGameState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,8 +84,6 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
   const [isBoardAnimating, setIsBoardAnimating] = useState(false);
 
   // Modals
-  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
-  const [isLeaving, setIsLeaving] = useState(false);
   const [rankingModalOpen, setRankingModalOpen] = useState(false);
   const [dismissedWinnerKey, setDismissedWinnerKey] = useState<string | null>(
     null,
@@ -144,6 +153,49 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+
+  // Track whether RoomPage is currently showing Ludo (vs hiding it mid-game when viewing lobby)
+  useEffect(() => {
+    if (!gameRootEl || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect) return;
+      const visible = rect.width > 0 && rect.height > 0;
+      setIsGameVisible(visible);
+      if (!visible || rect.width >= 1024) {
+        setChatSheetOpen(false);
+      }
+    });
+    observer.observe(gameRootEl);
+    return () => observer.disconnect();
+  }, [gameRootEl]);
+
+  const handleIncomingChat = useCallback(
+    (msg: { userId: string }) => {
+      if (msg.userId === userId) return;
+      if (isGameVisible && (isDesktopChatDocked || chatSheetOpen)) return;
+      ludoAudio.hoverTick(audioRef.current);
+    },
+    [userId, isGameVisible, isDesktopChatDocked, chatSheetOpen],
+  );
+
+  // Unified ephemeral room chat shared with RoomPage lobby
+  const roomChat = useRoomChat({
+    roomCode,
+    popupDurationMs: isDesktopChatDocked ? 0 : 2800,
+    isVisible: isGameVisible && (isDesktopChatDocked || chatSheetOpen),
+    onMessage: handleIncomingChat,
+  });
+
+  const handleOpenChat = useCallback(() => {
+    setChatSheetOpen(true);
+  }, []);
+
+  const handleBackToRoom = useCallback(() => {
+    setChatSheetOpen(false);
+    setRankingModalOpen(false);
+    onBackToRoom();
+  }, [onBackToRoom]);
 
   const autoMoveTimerRef = useRef<number | null>(null);
   const autoPassTimerRef = useRef<number | null>(null);
@@ -418,6 +470,14 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
     return map;
   }, [room.players]);
 
+  const playerColors = useMemo(() => {
+    const map: Record<string, LudoColor> = {};
+    state?.players.forEach((p) => {
+      map[p.userId] = p.color;
+    });
+    return map;
+  }, [state?.players]);
+
   const offlinePlayers = useMemo(() => {
     if (!state) return [];
     return room.players.filter(
@@ -549,6 +609,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
     if (!canActNow) return;
 
     function onKeyDown(e: KeyboardEvent) {
+      if (!gameRootEl || gameRootEl.getClientRects().length === 0) return;
       if (e.code !== "Space" || e.repeat) return;
       const target = e.target as HTMLElement | null;
       if (
@@ -570,7 +631,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [canRoll, canPass, handleRoll, handlePass]);
+  }, [canRoll, canPass, gameRootEl, handleRoll, handlePass]);
 
   // Smart Auto-Move:
   // 1) Only 1 movable piece, OR
@@ -678,19 +739,6 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
     };
   }, [passKey, state, userId, handlePass]);
 
-  const handleConfirmLeave = useCallback(async () => {
-    setIsLeaving(true);
-    try {
-      await request("room:leave", {});
-      setActiveRoom(null);
-      void navigate(`/${room.gameSlug}`);
-    } catch (err) {
-      showTransientError(describeError(err));
-      setIsLeaving(false);
-      setLeaveConfirmOpen(false);
-    }
-  }, [navigate, room.gameSlug, setActiveRoom, showTransientError]);
-
   const handleSendEmote = useCallback(
     (emoji: string) => {
       ludoAudio.emotePop(audioRef.current);
@@ -795,9 +843,10 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
 
   return (
     <div
+      ref={setGameRootEl}
       className={cn(
         styles.nocturneBg,
-        "relative flex h-full w-full min-w-full flex-1 flex-col items-center justify-start min-h-0 overflow-hidden pt-16 sm:pt-20 pb-2 select-none",
+        "relative flex h-full w-full min-w-full flex-1 flex-row overflow-hidden select-none",
       )}
     >
       {/* Full-bleed 16:9 Ludo Game Background */}
@@ -810,128 +859,149 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
         className={styles.gameBackground}
       />
 
-      {/* Floating In-Game HUD Bar (Floating capsule - does not take space on the game canvas) */}
-      <header
-        role="region"
-        aria-label="In-Game Controls"
-        className="absolute top-2.5 sm:top-3.5 left-1/2 -translate-x-1/2 z-30 flex w-[calc(100%-1.25rem)] max-w-2xl items-center justify-between gap-2 rounded-2xl border border-white/12 bg-[#141624]/85 px-3 py-1.5 sm:px-4 sm:py-2 backdrop-blur-md shadow-[0_8px_32px_rgba(0,0,0,0.65)] select-none pointer-events-auto"
-      >
-        {/* Left: Back to Room Roster */}
-        <button
-          type="button"
-          onClick={onBackToRoom}
-          aria-label="View room players and settings"
-          className="flex items-center gap-1.5 sm:gap-2 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 sm:px-3 sm:py-1.5 text-xs font-bold text-slate-300 shadow-sm transition-all hover:border-white/20 hover:bg-white/10 hover:text-white active:scale-95 touch-manipulation cursor-pointer"
+      {/* REGION 1: PLAY ARENA (HUD + Board + Side Panel + Mobile Dock) */}
+      <div className="relative z-10 flex h-full min-h-0 min-w-0 flex-1 flex-col items-center justify-center pt-[60px] pb-[calc(200px+env(safe-area-inset-bottom,0px))] min-[421px]:pb-[calc(212px+env(safe-area-inset-bottom,0px))] md:pt-[68px] md:pb-4 lg:pb-5">
+        {/* Floating In-Game HUD Bar (centered cleanly over the play arena) */}
+        <header
+          role="region"
+          aria-label="In-Game Controls"
+          className="pointer-events-auto absolute top-2.5 left-1/2 z-30 flex w-[calc(100%-1.25rem)] max-w-2xl -translate-x-1/2 items-center justify-between gap-2 rounded-2xl border border-white/12 bg-[#141624]/85 px-2.5 py-1.5 shadow-[0_8px_32px_rgba(0,0,0,0.65)] backdrop-blur-md select-none sm:top-3.5 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:px-4 sm:py-2"
         >
-          <ArrowLeft className="size-3.5 text-amber-400 shrink-0" />
-          <span className="hidden sm:inline">Room</span>
-          <span className="rounded-md bg-amber-400/15 border border-amber-400/30 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
-            {playerCount}/{maxPlayers}
-          </span>
-        </button>
-
-        {/* Center: Game Name & Room Code */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          <div className="hidden sm:flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-slate-200">
-            <Gamepad2 className="size-3.5 text-amber-400 shrink-0" />
-            <span>{game.name}</span>
-          </div>
+          {/* Left: Return to Room */}
           <button
             type="button"
-            onClick={handleCopyRoomCode}
-            title="Click to copy Room Code"
-            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-black/40 px-2.5 py-1 text-xs font-bold font-mono tracking-widest text-amber-400 shadow-inner transition-colors hover:border-amber-400/30 active:scale-95 cursor-pointer touch-manipulation"
+            onClick={handleBackToRoom}
+            aria-label="Return to room"
+            title="Return to room"
+            className="flex w-fit cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-bold text-slate-200 shadow-sm transition-all hover:border-white/20 hover:bg-white/10 hover:text-white active:scale-95 touch-manipulation sm:gap-2 sm:px-3 sm:py-1.5 sm:justify-self-start"
           >
-            <span className="hidden xs:inline text-[10px] uppercase font-sans text-slate-400 font-semibold tracking-normal">
-              Code:
+            <ArrowLeft className="size-3.5 shrink-0 text-amber-400" />
+            <span className="sm:hidden">Room</span>
+            <span className="hidden sm:inline">Return to Room</span>
+            <span className="rounded-md border border-amber-400/30 bg-amber-400/15 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-amber-300">
+              {playerCount}/{maxPlayers}
             </span>
-            <span>{copiedCode ? "COPIED!" : roomCode}</span>
-          </button>
-        </div>
-
-        {/* Right: Audio Mute & Leave Game */}
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={toggleMute}
-            aria-label={isMuted ? "Unmute game audio" : "Mute game audio"}
-            title={isMuted ? "Unmute game audio" : "Mute game audio"}
-            className="flex size-7 sm:size-8 cursor-pointer items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 shadow-sm transition-all hover:border-white/20 hover:bg-white/10 hover:text-amber-400 active:scale-95 touch-manipulation"
-          >
-            {isMuted ? (
-              <VolumeX className="size-3.5" />
-            ) : (
-              <Volume2 className="size-3.5" />
-            )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setLeaveConfirmOpen(true)}
-            aria-label="Leave match"
-            title="Leave match"
-            className="flex size-7 sm:size-8 cursor-pointer items-center justify-center rounded-xl border border-rose-500/30 bg-rose-950/40 text-rose-300 shadow-sm transition-all hover:border-rose-500/50 hover:bg-rose-900/60 hover:text-rose-200 active:scale-95 touch-manipulation"
-          >
-            <LogOut className="size-3.5" />
-          </button>
-        </div>
-      </header>
-
-      {/* Realtime Toasts for Room Joins / Leaves */}
-      <RoomToast players={room.players} audioSettings={audio} />
-
-      {/* Non-blocking In-Game Action Error Banner */}
-      {error && (
-        <div
-          role="alert"
-          className="relative z-30 mx-auto mb-2.5 flex w-full max-w-md items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-950/90 px-3 py-2 text-xs text-rose-200 shadow-lg"
-        >
-          <span className="flex items-center gap-1.5 truncate">
-            <AlertCircle className="size-3.5 shrink-0 text-rose-400" />
-            <span className="truncate">{error}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            aria-label="Dismiss error"
-            className="cursor-pointer rounded p-0.5 text-rose-300 hover:bg-white/10"
-          >
-            <X className="size-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Finished Match Banner if player closed Victory Dialog to inspect the board */}
-      {winnerPlayer && dismissedWinnerKey === winnerKey && (
-        <div className="relative z-20 mx-auto mb-3 flex w-full max-w-lg items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/15 px-3.5 py-2 text-xs text-amber-100">
-          <div className="flex items-center gap-2 truncate font-bold">
-            <Trophy className="size-4 shrink-0 text-amber-400" />
-            <span className="truncate">{winnerPlayer.name} won the match!</span>
+          {/* Center: Game Name & Room Code */}
+          <div className="flex items-center gap-1.5 sm:gap-2 sm:justify-self-center">
+            <div className="hidden items-center gap-1.5 text-xs font-black uppercase tracking-wider text-slate-200 sm:flex">
+              <Gamepad2 className="size-3.5 shrink-0 text-amber-400" />
+              <span>{game.name}</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyRoomCode}
+              title="Click to copy Room Code"
+              className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-black/40 px-2.5 py-1 font-mono text-xs font-bold tracking-widest text-amber-400 shadow-inner transition-colors hover:border-amber-400/30 active:scale-95 touch-manipulation"
+            >
+              <span className="hidden font-sans text-[10px] font-semibold tracking-normal text-slate-400 uppercase sm:inline">
+                Code:
+              </span>
+              <span>{copiedCode ? "COPIED!" : roomCode}</span>
+            </button>
           </div>
-          <Button
-            size="xs"
-            onClick={() => setDismissedWinnerKey(null)}
-            className="rounded-lg bg-amber-400 font-bold text-slate-950 hover:bg-amber-300"
-          >
-            Results
-          </Button>
-        </div>
-      )}
 
-      {/* MAIN LAYOUT: 15x15 LUDO BOARD + NOCTURNE SIDE PANEL */}
-      <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-start gap-3 md:flex-row md:items-start md:justify-center md:gap-6 lg:gap-8 min-h-0 px-2 mt-[40px] md:mt-[80px]">
-        <div className="flex shrink-0 items-center justify-center">
-          <LudoBoard
+          {/* Right: Audio Mute Toggle */}
+          <div className="flex items-center gap-1.5 sm:justify-self-end">
+            <button
+              type="button"
+              onClick={toggleMute}
+              aria-label={isMuted ? "Unmute game audio" : "Mute game audio"}
+              title={isMuted ? "Unmute game audio" : "Mute game audio"}
+              className="flex size-7 cursor-pointer items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 shadow-sm transition-all hover:border-white/20 hover:bg-white/10 hover:text-amber-400 active:scale-95 touch-manipulation sm:size-8"
+            >
+              {isMuted ? (
+                <VolumeX className="size-3.5" />
+              ) : (
+                <Volume2 className="size-3.5" />
+              )}
+            </button>
+          </div>
+        </header>
+
+        {/* Realtime Toasts for Room Joins / Leaves (anchored inside play arena) */}
+        <RoomToast players={room.players} audioSettings={audio} />
+
+        {/* Non-blocking In-Game Action Error Banner */}
+        {error && (
+          <div
+            role="alert"
+            className="relative z-30 mx-auto mb-2 flex w-[calc(100%-1.25rem)] max-w-md shrink-0 items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-950/90 px-3 py-2 text-xs text-rose-200 shadow-lg"
+          >
+            <span className="flex items-center gap-1.5 truncate">
+              <AlertCircle className="size-3.5 shrink-0 text-rose-400" />
+              <span className="truncate">{error}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              aria-label="Dismiss error"
+              className="cursor-pointer rounded p-0.5 text-rose-300 hover:bg-white/10"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Finished Match Banner if player closed Victory Dialog to inspect the board */}
+        {winnerPlayer && dismissedWinnerKey === winnerKey && (
+          <div className="relative z-20 mx-auto mb-2 flex w-[calc(100%-1.25rem)] max-w-lg shrink-0 items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/15 px-3.5 py-2 text-xs text-amber-100">
+            <div className="flex items-center gap-2 truncate font-bold">
+              <Trophy className="size-4 shrink-0 text-amber-400" />
+              <span className="truncate">
+                {winnerPlayer.name} won the match!
+              </span>
+            </div>
+            <Button
+              size="xs"
+              onClick={() => setDismissedWinnerKey(null)}
+              className="rounded-lg bg-amber-400 font-bold text-slate-950 hover:bg-amber-300"
+            >
+              Results
+            </Button>
+          </div>
+        )}
+
+        {/* MAIN LAYOUT: 15x15 LUDO BOARD + NOCTURNE SIDE PANEL */}
+        <div className="relative z-10 flex min-h-0 w-full flex-1 flex-row items-center justify-center gap-3 px-2 md:gap-5 md:px-4 xl:gap-6 xl:px-6 2xl:gap-8 2xl:px-8">
+          <div className="flex shrink-0 items-center justify-center">
+            <LudoBoard
+              state={state}
+              userId={userId}
+              onMoveToken={handleMoveToken}
+              audioSettings={audio}
+              occupiedColors={occupiedColors}
+              playerAvatars={playerAvatars}
+            />
+          </div>
+
+          <NocturneSidePanel
             state={state}
+            room={room}
             userId={userId}
-            onMoveToken={handleMoveToken}
-            audioSettings={audio}
-            occupiedColors={occupiedColors}
+            activePlayer={activePlayer}
+            isMyTurn={Boolean(isMyTurn)}
+            canRoll={canRoll}
+            canPass={canPass}
+            rollingColor={rollingColor}
+            diceValue={
+              activePlayer
+                ? getPlayerDiceValue(activePlayer.color)
+                : (state.dice ?? 1)
+            }
+            onRoll={handleRoll}
+            onPass={handlePass}
+            onEmote={handleSendEmote}
+            activeEmotes={activeEmotes}
             playerAvatars={playerAvatars}
+            onOpenChat={!isDesktopChatDocked ? handleOpenChat : undefined}
+            unreadChatCount={roomChat.unreadCount}
           />
         </div>
 
-        <NocturneSidePanel
+        {/* MOBILE: Nocturne Bottom Dock (< md) — strictly scoped inside Ludo */}
+        <MobileNocturneDrawer
           state={state}
           room={room}
           userId={userId}
@@ -950,46 +1020,116 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
           onEmote={handleSendEmote}
           activeEmotes={activeEmotes}
           playerAvatars={playerAvatars}
+          unreadChatCount={roomChat.unreadCount}
+          chatOpen={chatSheetOpen}
+          latestChatPopup={roomChat.latestPopup}
+          onOpenChat={handleOpenChat}
         />
+
+        {/* OFFLINE WAIT SCREEN (kept over play arena so desktop chat stays usable while waiting) */}
+        {isPaused && !state.winnerId && (
+          <OfflineWaitScreen
+            offlinePlayers={offlinePlayers}
+            totalMatchPlayers={state.players.length}
+            isRoomOwner={isRoomOwner}
+            onKickPlayer={handleKickOffline}
+            onEndGame={handleEndGame}
+            onTimeout={(targetId) => {
+              if (isRoomOwner) {
+                void handleKickOffline(targetId);
+              }
+            }}
+            playerAvatars={playerAvatars}
+          />
+        )}
+
+        {/* Pill to reopen Debug Panel when minimized/closed during active debug mode */}
+        {debugEnabled && !debugBoxVisible && (
+          <button
+            type="button"
+            onClick={() => setDebugBoxVisible(true)}
+            title="Open Debug Console"
+            className="absolute right-3 bottom-[calc(208px+env(safe-area-inset-bottom,0px))] z-30 flex cursor-pointer items-center gap-2 rounded-full border border-sky-400/40 bg-[#0d1322]/90 px-3 py-1.5 text-xs font-bold text-sky-300 shadow-xl backdrop-blur-md transition-all hover:bg-sky-500/20 active:scale-95 select-none min-[421px]:bottom-[calc(220px+env(safe-area-inset-bottom,0px))] md:right-4 md:bottom-4"
+          >
+            <span className="size-2 animate-ping rounded-full bg-emerald-400" />
+            <span>DEBUG</span>
+          </button>
+        )}
+
+        {/* Pill to reopen Victory Screen when dismissed during match completion */}
+        {Boolean(
+          winnerPlayer && winnerKey && dismissedWinnerKey === winnerKey,
+        ) && (
+          <button
+            type="button"
+            onClick={() => setDismissedWinnerKey(null)}
+            title="View Match Results"
+            className="absolute bottom-[calc(208px+env(safe-area-inset-bottom,0px))] left-3 z-30 flex cursor-pointer items-center gap-2 rounded-full border border-amber-400/50 bg-[#121422]/95 px-3.5 py-2 text-xs font-bold text-amber-300 shadow-2xl backdrop-blur-md transition-all hover:bg-amber-400/20 active:scale-95 select-none min-[421px]:bottom-[calc(220px+env(safe-area-inset-bottom,0px))] md:bottom-4 md:left-4"
+          >
+            <Trophy className="size-4 text-amber-400" />
+            <span>View Results</span>
+          </button>
+        )}
       </div>
 
-      {/* MOBILE: Nocturne Bottom Drawer (< md) */}
-      <MobileNocturneDrawer
-        state={state}
-        room={room}
-        userId={userId}
-        activePlayer={activePlayer}
-        isMyTurn={Boolean(isMyTurn)}
-        canRoll={canRoll}
-        canPass={canPass}
-        rollingColor={rollingColor}
-        diceValue={
-          activePlayer
-            ? getPlayerDiceValue(activePlayer.color)
-            : (state.dice ?? 1)
-        }
-        onRoll={handleRoll}
-        onPass={handlePass}
-        onEmote={handleSendEmote}
-        activeEmotes={activeEmotes}
-        playerAvatars={playerAvatars}
-      />
+      {/* REGION 2: DOCKED RIGHT-SIDE ROOM CHAT RAIL ON DESKTOP (lg+, 1024px+) */}
+      {isDesktopChatDocked && (
+        <aside
+          aria-label="Room Chat"
+          className="relative z-20 flex h-full min-h-0 w-[264px] shrink-0 flex-col border-l border-white/10 bg-[#0f111c]/90 backdrop-blur-xl xl:w-[300px] 2xl:w-[340px]"
+        >
+          <LudoChatPanel
+            messages={roomChat.messages}
+            currentUserId={userId}
+            sending={roomChat.sending}
+            loading={roomChat.loading}
+            error={roomChat.error}
+            playerColors={playerColors}
+            playerCount={playerCount}
+            onClearError={roomChat.clearError}
+            onSendMessage={roomChat.sendMessage}
+            className="bg-transparent"
+          />
+        </aside>
+      )}
 
-      {/* OFFLINE WAIT SCREEN */}
-      {isPaused && !state.winnerId && (
-        <OfflineWaitScreen
-          offlinePlayers={offlinePlayers}
-          totalMatchPlayers={state.players.length}
-          isRoomOwner={isRoomOwner}
-          onKickPlayer={handleKickOffline}
-          onEndGame={handleEndGame}
-          onTimeout={(targetId) => {
-            if (isRoomOwner) {
-              void handleKickOffline(targetId);
-            }
-          }}
-          playerAvatars={playerAvatars}
-        />
+      {/* MOBILE / TABLET ROOM CHAT SHEET (< lg) — portaled strictly inside gameRootEl */}
+      {!isDesktopChatDocked && (
+        <Drawer
+          open={chatSheetOpen}
+          onOpenChange={setChatSheetOpen}
+          showSwipeHandle={false}
+          swipeDirection={isTabletViewport ? "right" : "down"}
+        >
+          <DrawerContent
+            container={gameRootEl ?? undefined}
+            backdropClassName="bg-black/55 backdrop-blur-[3px]"
+            className={cn(
+              "border-white/12 bg-[#0f111c] p-0 text-slate-100 [--drawer-bleed-background:#0f111c]",
+              isTabletViewport
+                ? "shadow-[-16px_0_48px_rgba(0,0,0,0.75)] sm:[--drawer-content-width:22rem]"
+                : "h-[74dvh] max-h-[580px] shadow-[0_-16px_48px_rgba(0,0,0,0.75)]",
+            )}
+          >
+            <DrawerTitle className="sr-only">Room Chat</DrawerTitle>
+            <DrawerDescription className="sr-only">
+              Send ephemeral messages to players in this room.
+            </DrawerDescription>
+            <LudoChatPanel
+              messages={roomChat.messages}
+              currentUserId={userId}
+              sending={roomChat.sending}
+              loading={roomChat.loading}
+              error={roomChat.error}
+              playerColors={playerColors}
+              playerCount={playerCount}
+              showHandle={!isTabletViewport}
+              onClearError={roomChat.clearError}
+              onSendMessage={roomChat.sendMessage}
+              onClose={() => setChatSheetOpen(false)}
+            />
+          </DrawerContent>
+        </Drawer>
       )}
 
       {/* VICTORY / MATCH COMPLETE SCREEN */}
@@ -1003,21 +1143,17 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
           userId={userId}
           playerAvatars={playerAvatars}
           audioSettings={audio}
-          onReturnToRoom={onBackToRoom}
+          onReturnToRoom={handleBackToRoom}
+          container={gameRootEl}
         />
       )}
 
-      {/* LEAVE CONFIRMATION DIALOG */}
-      <LeaveConfirmDialog
-        open={leaveConfirmOpen}
-        onOpenChange={setLeaveConfirmOpen}
-        onConfirm={handleConfirmLeave}
-        isLeaving={isLeaving}
-      />
-
       {/* MATCH STANDINGS MODAL */}
       <Dialog open={rankingModalOpen} onOpenChange={setRankingModalOpen}>
-        <DialogContent className="max-w-md border-amber-500/30 bg-slate-900 text-slate-100">
+        <DialogContent
+          container={gameRootEl ?? undefined}
+          className="max-w-md border-amber-500/30 bg-slate-900 text-slate-100"
+        >
           <div className="flex items-center gap-2.5">
             <Trophy className="size-6 text-amber-400" />
             <div>
@@ -1136,34 +1272,6 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
             onApplyStateOverride={applyCommittedState}
           />
         </Suspense>
-      )}
-
-      {/* Floating pill to reopen Debug Panel when minimized/closed during active debug mode */}
-      {debugEnabled && !debugBoxVisible && (
-        <button
-          type="button"
-          onClick={() => setDebugBoxVisible(true)}
-          title="Open Debug Console"
-          className="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-full border border-sky-400/40 bg-[#0d1322]/90 px-3 py-1.5 text-xs font-bold text-sky-300 shadow-xl backdrop-blur-md hover:bg-sky-500/20 active:scale-95 transition-all cursor-pointer select-none"
-        >
-          <span className="size-2 rounded-full bg-emerald-400 animate-ping" />
-          <span>DEBUG</span>
-        </button>
-      )}
-
-      {/* Floating pill to reopen Victory Screen when dismissed during match completion */}
-      {Boolean(
-        winnerPlayer && winnerKey && dismissedWinnerKey === winnerKey,
-      ) && (
-        <button
-          type="button"
-          onClick={() => setDismissedWinnerKey(null)}
-          title="View Match Results"
-          className="fixed bottom-4 left-4 z-40 flex items-center gap-2 rounded-full border border-amber-400/50 bg-[#121422]/95 px-3.5 py-2 text-xs font-bold text-amber-300 shadow-2xl backdrop-blur-md hover:bg-amber-400/20 active:scale-95 transition-all cursor-pointer select-none"
-        >
-          <Trophy className="size-4 text-amber-400" />
-          <span>View Results</span>
-        </button>
       )}
     </div>
   );
