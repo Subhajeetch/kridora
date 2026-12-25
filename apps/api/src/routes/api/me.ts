@@ -1,9 +1,13 @@
 import {
+  and,
+  desc,
   ensureProfile,
   eq,
   getOrCreateNumericId,
   getUserFriendIds,
   getUserStatus,
+  gt,
+  ne,
   schema,
   upsertUserStatus,
 } from "@kridora/db";
@@ -14,6 +18,7 @@ import {
   sanitizeBannerColor,
   updateMyStatusSchema,
   updateProfileAppearanceSchema,
+  type ActiveSessionsResponse,
   type MyStatusDTO,
   type PresenceUpdateEventPayload,
   type UpdateProfileAppearanceResponse,
@@ -410,4 +415,126 @@ meRoutes.patch("/me/status", requireAuth, async (c) => {
 
   applyPrivateNoStoreHeaders(c);
   return c.json({ status: selfPayload });
+});
+
+const sessionManageRateLimiter = createEndpointRateLimiter({
+  windowMs: 60_000,
+  userMax: 30,
+  ipMax: 90,
+  message:
+    "Too many session management requests. Please wait a moment and try again.",
+});
+
+/**
+ * GET /api/me/sessions
+ * Lists active devices for the signed-in user without exposing raw session tokens
+ * or breaking after Better Auth's 24-hour `freshAge` window.
+ */
+meRoutes.get("/me/sessions", requireAuth, async (c) => {
+  const user = c.get("user")!;
+  const currentSession = c.get("session");
+  sessionManageRateLimiter.enforce(c, user.id);
+
+  const db = c.get("getDb")();
+  const rows = await db
+    .select({
+      id: schema.session.id,
+      createdAt: schema.session.createdAt,
+      expiresAt: schema.session.expiresAt,
+      ipAddress: schema.session.ipAddress,
+      userAgent: schema.session.userAgent,
+    })
+    .from(schema.session)
+    .where(
+      and(
+        eq(schema.session.userId, user.id),
+        gt(schema.session.expiresAt, new Date()),
+      ),
+    )
+    .orderBy(desc(schema.session.createdAt));
+
+  applyPrivateNoStoreHeaders(c);
+  const payload: ActiveSessionsResponse = {
+    sessions: rows.map((row) => ({
+      id: row.id,
+      isCurrent: Boolean(currentSession && row.id === currentSession.id),
+      createdAt: (row.createdAt instanceof Date
+        ? row.createdAt
+        : new Date(row.createdAt)
+      ).toISOString(),
+      expiresAt: (row.expiresAt instanceof Date
+        ? row.expiresAt
+        : new Date(row.expiresAt)
+      ).toISOString(),
+      ipAddress: row.ipAddress ?? null,
+      userAgent: row.userAgent ?? null,
+    })),
+  };
+  return c.json(payload);
+});
+
+/** DELETE /api/me/sessions/:id — Revokes a single non-current session owned by the user. */
+meRoutes.delete("/me/sessions/:id", requireAuth, async (c) => {
+  const user = c.get("user")!;
+  const currentSession = c.get("session");
+  sessionManageRateLimiter.enforce(c, user.id);
+
+  const targetId = c.req.param("id")?.trim() ?? "";
+  if (!targetId || targetId.length > 128) {
+    throw new ApiError("VALIDATION_ERROR", "Invalid session identifier.");
+  }
+  if (currentSession && targetId === currentSession.id) {
+    throw new ApiError(
+      "VALIDATION_ERROR",
+      "Use Sign out to end your current session.",
+    );
+  }
+
+  const db = c.get("getDb")();
+  const [deleted] = await db
+    .delete(schema.session)
+    .where(
+      and(eq(schema.session.id, targetId), eq(schema.session.userId, user.id)),
+    )
+    .returning({ token: schema.session.token });
+
+  if (!deleted) {
+    throw new ApiError("NOT_FOUND", "That device session was not found.");
+  }
+
+  invalidateSessionCache(deleted.token);
+  applyPrivateNoStoreHeaders(c);
+  return c.json({ ok: true });
+});
+
+/** POST /api/me/sessions/revoke-others — Signs out every other device for this user. */
+meRoutes.post("/me/sessions/revoke-others", requireAuth, async (c) => {
+  const user = c.get("user")!;
+  const currentSession = c.get("session");
+  sessionManageRateLimiter.enforce(c, user.id);
+
+  if (!currentSession) {
+    throw new ApiError(
+      "UNAUTHENTICATED",
+      "Please sign in again to manage active devices.",
+    );
+  }
+
+  const db = c.get("getDb")();
+  const deletedRows = await db
+    .delete(schema.session)
+    .where(
+      and(
+        eq(schema.session.userId, user.id),
+        ne(schema.session.id, currentSession.id),
+      ),
+    )
+    .returning({ token: schema.session.token });
+
+  for (const row of deletedRows) {
+    invalidateSessionCache(row.token);
+  }
+
+  applyPrivateNoStoreHeaders(c);
+  return c.json({ ok: true, revokedCount: deletedRows.length });
 });

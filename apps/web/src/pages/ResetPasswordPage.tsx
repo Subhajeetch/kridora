@@ -1,10 +1,18 @@
 import { passwordSchema } from "@kridora/shared";
-import { AlertCircle, CheckCircle2, KeyRound, Loader2 } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+} from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
+import { formatAuthError, formatCaughtAuthError } from "@/lib/auth-errors";
 
 export default function ResetPasswordPage() {
   const [params] = useSearchParams();
@@ -13,6 +21,7 @@ export default function ResetPasswordPage() {
 
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -26,15 +35,27 @@ export default function ResetPasswordPage() {
 
     setBusy(true);
     setError(undefined);
-    const res = await authClient.resetPassword({
-      newPassword: password,
-      token,
-    });
-    setBusy(false);
-    if (res.error) {
-      setError(res.error.message || "This link is invalid or has expired.");
-    } else {
-      setDone(true);
+    try {
+      const res = await authClient.resetPassword({
+        newPassword: password,
+        token,
+      });
+      if (res.error) {
+        setError(
+          formatAuthError(res.error, "This link is invalid or has expired."),
+        );
+      } else {
+        setDone(true);
+      }
+    } catch (err) {
+      setError(
+        formatCaughtAuthError(
+          err,
+          "Could not update your password. Please try again.",
+        ),
+      );
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -111,23 +132,41 @@ export default function ResetPasswordPage() {
               noValidate
             >
               <Field label="New password">
-                <Input
-                  type="password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (error) setError(undefined);
-                  }}
-                  placeholder="At least 8 characters"
-                  autoComplete="new-password"
-                  autoFocus
-                  disabled={busy}
-                />
+                <div className="relative">
+                  <Input
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (error) setError(undefined);
+                    }}
+                    placeholder="At least 8 characters"
+                    autoComplete="new-password"
+                    autoFocus
+                    disabled={busy}
+                    className="pr-11"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    disabled={busy}
+                    aria-label={
+                      showPassword ? "Hide password" : "Show password"
+                    }
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-[#f4eae1] hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="size-4" />
+                    ) : (
+                      <Eye className="size-4" />
+                    )}
+                  </button>
+                </div>
               </Field>
 
               <Field label="Confirm password">
                 <Input
-                  type="password"
+                  type={showPassword ? "text" : "password"}
                   value={confirm}
                   onChange={(e) => {
                     setConfirm(e.target.value);

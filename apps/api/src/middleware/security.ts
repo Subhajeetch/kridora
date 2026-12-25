@@ -3,6 +3,7 @@ import {
   createAuth,
   getAllowedOrigins,
   isLocalNetworkOrigin,
+  isProductionEnv,
 } from "../lib/auth";
 import { createScopedDbAccessor, type WaitUntilContext } from "../lib/db";
 import { ApiError } from "../lib/errors";
@@ -30,8 +31,13 @@ export function extractSessionToken(headers: Headers): string | null {
     /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=([^;]+)/,
   );
   if (match && match[1]) {
-    const raw = decodeURIComponent(match[1]);
-    return raw.split(".")[0] ?? raw;
+    try {
+      const raw = decodeURIComponent(match[1]).trim();
+      const token = raw.split(".")[0] ?? raw;
+      return token.length > 0 && token.length <= 256 ? token : null;
+    } catch {
+      return null;
+    }
   }
   return null;
 }
@@ -170,17 +176,17 @@ export const originGuardMiddleware: MiddlewareHandler<AppContext> = async (
     if (origin) {
       const allowed = getAllowedOrigins(c.env);
       const normalizedOrigin = origin.replace(/\/+$/, "");
+      const isProd = isProductionEnv(c.env);
       const isAllowed =
         allowed.includes(normalizedOrigin) ||
-        (c.env.NODE_ENV !== "production" &&
-          isLocalNetworkOrigin(normalizedOrigin));
+        (!isProd && isLocalNetworkOrigin(normalizedOrigin));
       if (!isAllowed) {
         throw new ApiError(
           "FORBIDDEN",
           "Cross-origin request rejected by security policy.",
         );
       }
-    } else if (isUpgrade && c.env.NODE_ENV === "production") {
+    } else if (isUpgrade && isProductionEnv(c.env)) {
       throw new ApiError(
         "FORBIDDEN",
         "WebSocket upgrade requires a valid Origin header.",

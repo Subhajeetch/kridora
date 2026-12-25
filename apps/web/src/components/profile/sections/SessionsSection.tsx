@@ -1,4 +1,8 @@
 import {
+  activeSessionsResponseSchema,
+  type ActiveSessionDTO,
+} from "@kridora/shared";
+import {
   AlertCircle,
   Check,
   Laptop,
@@ -10,32 +14,34 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { authClient } from "@/lib/auth-client";
+import { API_URL } from "@/lib/api-url";
+import { formatAuthError } from "@/lib/auth-errors";
 import { cn } from "@/lib/utils";
-import {
-  describeUserAgent,
-  extractAuthErrorMessage,
-  formatSessionTimestamp,
-} from "../profile-helpers";
+import { describeUserAgent, formatSessionTimestamp } from "../profile-helpers";
 import type { ProfileSectionContext } from "../profile-types";
 
-interface SessionItem {
-  id: string;
-  token: string;
-  createdAt: Date | string;
-  expiresAt: Date | string;
-  ipAddress?: string | null | undefined;
-  userAgent?: string | null | undefined;
+interface ApiErrorShape {
+  error?: { code?: string; message?: string };
+  code?: string;
+  message?: string;
 }
 
-export function SessionsSection({
-  identity,
-  currentSessionId,
-  currentSessionToken,
-}: ProfileSectionContext) {
-  const [sessions, setSessions] = useState<SessionItem[] | null>(null);
+async function readApiError(res: Response, fallback: string): Promise<string> {
+  const body = (await res.json().catch(() => null)) as ApiErrorShape | null;
+  return formatAuthError(
+    {
+      code: body?.error?.code ?? body?.code,
+      message: body?.error?.message ?? body?.message,
+      status: res.status,
+    },
+    fallback,
+  );
+}
+
+export function SessionsSection({ identity }: ProfileSectionContext) {
+  const [sessions, setSessions] = useState<ActiveSessionDTO[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [busyToken, setBusyToken] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [revokingOthers, setRevokingOthers] = useState(false);
   const [feedback, setFeedback] = useState<{
     kind: "success" | "error";
@@ -43,13 +49,22 @@ export function SessionsSection({
   } | null>(null);
 
   const fetchSessions = useCallback(async () => {
-    const res = await authClient.listSessions();
-    if (res.error) {
+    const res = await fetch(`${API_URL}/api/me/sessions`, {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) {
       throw new Error(
-        extractAuthErrorMessage(res.error, "Could not load active sessions."),
+        await readApiError(res, "Could not load active sessions."),
       );
     }
-    return (res.data ?? []) as SessionItem[];
+    const raw = await res.json();
+    const parsed = activeSessionsResponseSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new Error("Could not load active sessions.");
+    }
+    return parsed.data.sessions;
   }, []);
 
   useEffect(() => {
@@ -95,16 +110,21 @@ export function SessionsSection({
     }
   }
 
-  async function handleRevokeSession(token: string) {
-    if (busyToken || revokingOthers) return;
-    setBusyToken(token);
+  async function handleRevokeSession(sessionId: string) {
+    if (busyId || revokingOthers) return;
+    setBusyId(sessionId);
     setFeedback(null);
     try {
-      const res = await authClient.revokeSession({ token });
-      if (res.error) {
-        throw new Error(
-          extractAuthErrorMessage(res.error, "Could not revoke session."),
-        );
+      const res = await fetch(
+        `${API_URL}/api/me/sessions/${encodeURIComponent(sessionId)}`,
+        {
+          method: "DELETE",
+          credentials: "include",
+          headers: { Accept: "application/json" },
+        },
+      );
+      if (!res.ok) {
+        throw new Error(await readApiError(res, "Could not revoke session."));
       }
       const list = await fetchSessions();
       setSessions(list);
@@ -115,22 +135,23 @@ export function SessionsSection({
         text: err instanceof Error ? err.message : "Could not revoke session.",
       });
     } finally {
-      setBusyToken(null);
+      setBusyId(null);
     }
   }
 
   async function handleRevokeOthers() {
-    if (busyToken || revokingOthers) return;
+    if (busyId || revokingOthers) return;
     setRevokingOthers(true);
     setFeedback(null);
     try {
-      const res = await authClient.revokeOtherSessions();
-      if (res.error) {
+      const res = await fetch(`${API_URL}/api/me/sessions/revoke-others`, {
+        method: "POST",
+        credentials: "include",
+        headers: { Accept: "application/json" },
+      });
+      if (!res.ok) {
         throw new Error(
-          extractAuthErrorMessage(
-            res.error,
-            "Could not sign out other devices.",
-          ),
+          await readApiError(res, "Could not sign out other devices."),
         );
       }
       const list = await fetchSessions();
@@ -153,7 +174,7 @@ export function SessionsSection({
   }
 
   const otherSessionsCount = (sessions ?? []).filter(
-    (s) => s.id !== currentSessionId && s.token !== currentSessionToken,
+    (s) => !s.isCurrent,
   ).length;
 
   return (
@@ -190,7 +211,7 @@ export function SessionsSection({
               type="button"
               variant="destructive"
               size="xs"
-              disabled={revokingOthers || busyToken !== null}
+              disabled={revokingOthers || busyId !== null}
               onClick={() => void handleRevokeOthers()}
             >
               {revokingOthers ? (
@@ -239,10 +260,7 @@ export function SessionsSection({
       ) : (
         <ul className="divide-y divide-[#7c4e2e]/10">
           {sessions.map((item) => {
-            const isCurrent =
-              (Boolean(currentSessionId) && item.id === currentSessionId) ||
-              (Boolean(currentSessionToken) &&
-                item.token === currentSessionToken);
+            const isCurrent = item.isCurrent;
             const parsed = describeUserAgent(item.userAgent);
             const DeviceIcon =
               parsed.deviceType === "mobile"
@@ -250,7 +268,7 @@ export function SessionsSection({
                 : parsed.deviceType === "tablet"
                   ? Tablet
                   : Laptop;
-            const isBusy = busyToken === item.token;
+            const isBusy = busyId === item.id;
 
             return (
               <li
@@ -292,8 +310,8 @@ export function SessionsSection({
                     type="button"
                     variant="outline"
                     size="xs"
-                    disabled={busyToken !== null || revokingOthers}
-                    onClick={() => void handleRevokeSession(item.token)}
+                    disabled={busyId !== null || revokingOthers}
+                    onClick={() => void handleRevokeSession(item.id)}
                     className="shrink-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
                   >
                     {isBusy ? (

@@ -1,5 +1,6 @@
 export * from "./constants";
 export * from "./errors";
+export * from "./auth";
 export * from "./validation";
 export * from "./room";
 export * from "./social";

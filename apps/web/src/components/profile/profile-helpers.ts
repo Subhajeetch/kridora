@@ -1,3 +1,5 @@
+import { formatAuthError } from "@/lib/auth-errors";
+
 export interface ParsedUserAgent {
   browser: string;
   os: string;
@@ -74,23 +76,14 @@ export function formatSessionTimestamp(
 
 export function extractAuthErrorMessage(
   error:
-    | { message?: string | undefined; code?: string | undefined }
+    | {
+        message?: string | undefined;
+        code?: string | undefined;
+        status?: number | undefined;
+      }
     | null
     | undefined,
   fallback: string,
 ): string {
-  if (!error) return fallback;
-  switch (error.code) {
-    case "INVALID_PASSWORD":
-      return "Your current password is incorrect. Please try again.";
-    case "PASSWORD_TOO_SHORT":
-      return "New password must be at least 8 characters long.";
-    case "PASSWORD_TOO_LONG":
-      return "New password is too long.";
-    case "SESSION_EXPIRED":
-    case "UNAUTHENTICATED":
-      return "Your session expired. Please sign in again.";
-    default:
-      return error.message || fallback;
-  }
+  return formatAuthError(error, fallback);
 }

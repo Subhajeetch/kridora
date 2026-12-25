@@ -254,20 +254,82 @@ export async function grantXp(
   return { awarded: true, newXp: updated ? updated.xp : 0 };
 }
 
+export interface MergeGuestProfileResult {
+  merged: boolean;
+  inheritedAvatarUrl: string | null;
+  inheritedBannerUrl: string | null;
+  /** Old guest user image URL that was NOT inherited (safe to clean up if stored in R2). */
+  discardedAvatarUrl: string | null;
+  /** Old guest banner image URL that was NOT inherited (safe to clean up if stored in R2). */
+  discardedBannerUrl: string | null;
+}
+
 /**
- * Merges a guest user's profile, numericId, ring transactions, match history,
- * social graph (friends, requests, blocks, status), and DM chats into a newly
- * created permanent user account without violating canonical pair constraints.
+ * Merges a temporary anonymous guest user's profile, numericId, avatar (when target
+ * lacks one), ring transactions, match history, social graph (friends, requests,
+ * blocks, status), and DM chats into a newly created permanent user account without
+ * violating canonical pair or uniqueness constraints.
  * Atomically removes the temporary guest user row and its sessions.
  */
 export async function mergeGuestProfileIntoUser(
   db: Database,
   guestUserId: string,
   newUserId: string,
-): Promise<void> {
-  if (!guestUserId || !newUserId || guestUserId === newUserId) return;
+): Promise<MergeGuestProfileResult> {
+  const emptyResult: MergeGuestProfileResult = {
+    merged: false,
+    inheritedAvatarUrl: null,
+    inheritedBannerUrl: null,
+    discardedAvatarUrl: null,
+    discardedBannerUrl: null,
+  };
 
-  // 1. Fetch guest profile
+  if (!guestUserId || !newUserId || guestUserId === newUserId) {
+    return emptyResult;
+  }
+
+  // Defense in depth: verify source is strictly anonymous and destination is strictly permanent.
+  const [guestUserRow, newUserRow] = await Promise.all([
+    db
+      .select({
+        id: user.id,
+        image: user.image,
+        isAnonymous: user.isAnonymous,
+      })
+      .from(user)
+      .where(eq(user.id, guestUserId))
+      .limit(1)
+      .then((rows) => rows[0] ?? null),
+    db
+      .select({
+        id: user.id,
+        image: user.image,
+        isAnonymous: user.isAnonymous,
+      })
+      .from(user)
+      .where(eq(user.id, newUserId))
+      .limit(1)
+      .then((rows) => rows[0] ?? null),
+  ]);
+
+  if (
+    !guestUserRow ||
+    !guestUserRow.isAnonymous ||
+    !newUserRow ||
+    newUserRow.isAnonymous
+  ) {
+    return emptyResult;
+  }
+
+  const inheritedAvatarUrl =
+    !newUserRow.image && guestUserRow.image ? guestUserRow.image : null;
+  const discardedAvatarUrl =
+    newUserRow.image && guestUserRow.image ? guestUserRow.image : null;
+
+  let inheritedBannerUrl: string | null = null;
+  let discardedBannerUrl: string | null = null;
+
+  // 1. Fetch & merge guest profile (preserving guest numericId, rings, XP, stats & banner)
   const [guestProfile] = await db
     .select()
     .from(playerProfiles)
@@ -277,24 +339,31 @@ export async function mergeGuestProfileIntoUser(
   if (guestProfile) {
     const guestNumericId = guestProfile.numericId;
 
-    // Free the numericId from guestProfile first to prevent unique constraint conflict
-    if (guestNumericId) {
-      await db
-        .update(playerProfiles)
-        .set({ numericId: null })
-        .where(eq(playerProfiles.userId, guestUserId));
-    }
-
-    // Check if new user profile already exists
+    // Check if new user profile already exists (usually created by signup hook)
     const [newProfile] = await db
       .select()
       .from(playerProfiles)
       .where(eq(playerProfiles.userId, newUserId))
       .limit(1);
 
+    const freeGuestNumericId = guestNumericId
+      ? db
+          .update(playerProfiles)
+          .set({ numericId: null })
+          .where(eq(playerProfiles.userId, guestUserId))
+      : null;
+
     if (newProfile) {
-      // Update new user's profile: inherit guest numericId, add rings balance & stats
-      await db
+      inheritedBannerUrl =
+        !newProfile.bannerImage && guestProfile.bannerImage
+          ? guestProfile.bannerImage
+          : null;
+      discardedBannerUrl =
+        newProfile.bannerImage && guestProfile.bannerImage
+          ? guestProfile.bannerImage
+          : null;
+
+      const updateTarget = db
         .update(playerProfiles)
         .set({
           numericId: guestNumericId ?? newProfile.numericId,
@@ -312,9 +381,16 @@ export async function mergeGuestProfileIntoUser(
           },
         })
         .where(eq(playerProfiles.userId, newUserId));
+
+      if (freeGuestNumericId) {
+        await db.batch([freeGuestNumericId, updateTarget]);
+      } else {
+        await updateTarget;
+      }
     } else {
-      // Insert new profile with merged values
-      await db.insert(playerProfiles).values({
+      inheritedBannerUrl = guestProfile.bannerImage ?? null;
+
+      const insertTarget = db.insert(playerProfiles).values({
         userId: newUserId,
         numericId: guestNumericId,
         bannerImage: guestProfile.bannerImage,
@@ -327,7 +403,21 @@ export async function mergeGuestProfileIntoUser(
         gamesWon: guestProfile.gamesWon,
         settings: guestProfile.settings,
       });
+
+      if (freeGuestNumericId) {
+        await db.batch([freeGuestNumericId, insertTarget]);
+      } else {
+        await insertTarget;
+      }
     }
+  }
+
+  // Inherit guest avatar when the new account has no avatar yet (e.g. email/password signup)
+  if (inheritedAvatarUrl) {
+    await db
+      .update(user)
+      .set({ image: inheritedAvatarUrl, updatedAt: new Date() })
+      .where(eq(user.id, newUserId));
   }
 
   // 2. Migrate guest status if new user doesn't have one yet
@@ -349,46 +439,60 @@ export async function mergeGuestProfileIntoUser(
       .onConflictDoNothing();
   }
 
-  // 3. Re-canonicalize blocks, friendships, and friend requests safely
-  const [guestBlocks, guestFriends, guestRequests, guestConvs] =
-    await Promise.all([
-      db
-        .select()
-        .from(userBlocks)
-        .where(
-          or(
-            eq(userBlocks.blockerId, guestUserId),
-            eq(userBlocks.blockedId, guestUserId),
-          ),
+  // 3. Gather guest social graph, DM conversations, and match participations
+  const [
+    guestBlocks,
+    guestFriends,
+    guestRequests,
+    guestConvs,
+    guestMatches,
+    targetMatches,
+  ] = await Promise.all([
+    db
+      .select()
+      .from(userBlocks)
+      .where(
+        or(
+          eq(userBlocks.blockerId, guestUserId),
+          eq(userBlocks.blockedId, guestUserId),
         ),
-      db
-        .select()
-        .from(friendships)
-        .where(
-          or(
-            eq(friendships.userLowId, guestUserId),
-            eq(friendships.userHighId, guestUserId),
-          ),
+      ),
+    db
+      .select()
+      .from(friendships)
+      .where(
+        or(
+          eq(friendships.userLowId, guestUserId),
+          eq(friendships.userHighId, guestUserId),
         ),
-      db
-        .select()
-        .from(friendRequests)
-        .where(
-          or(
-            eq(friendRequests.senderId, guestUserId),
-            eq(friendRequests.receiverId, guestUserId),
-          ),
+      ),
+    db
+      .select()
+      .from(friendRequests)
+      .where(
+        or(
+          eq(friendRequests.senderId, guestUserId),
+          eq(friendRequests.receiverId, guestUserId),
         ),
-      db
-        .select()
-        .from(conversations)
-        .where(
-          or(
-            eq(conversations.dmUserLowId, guestUserId),
-            eq(conversations.dmUserHighId, guestUserId),
-          ),
+      ),
+    db
+      .select()
+      .from(conversations)
+      .where(
+        or(
+          eq(conversations.dmUserLowId, guestUserId),
+          eq(conversations.dmUserHighId, guestUserId),
         ),
-    ]);
+      ),
+    db
+      .select({ id: matchPlayers.id, matchId: matchPlayers.matchId })
+      .from(matchPlayers)
+      .where(eq(matchPlayers.userId, guestUserId)),
+    db
+      .select({ matchId: matchPlayers.matchId })
+      .from(matchPlayers)
+      .where(eq(matchPlayers.userId, newUserId)),
+  ]);
 
   const blockedPeers = new Set<string>();
   for (const row of guestBlocks) {
@@ -423,47 +527,36 @@ export async function mergeGuestProfileIntoUser(
       .onConflictDoNothing();
   }
 
-  // Delete old guest friend requests before re-inserting re-canonicalized ones
-  if (guestRequests.length > 0) {
-    await db
-      .delete(friendRequests)
+  // Insert re-canonicalized friend requests with fresh UUIDs; old guest rows are
+  // removed atomically inside the final batch so a transient failure never drops rows.
+  for (const row of guestRequests) {
+    const nextSender = row.senderId === guestUserId ? newUserId : row.senderId;
+    const nextReceiver =
+      row.receiverId === guestUserId ? newUserId : row.receiverId;
+    if (nextSender === nextReceiver) continue;
+    const otherId = nextSender === newUserId ? nextReceiver : nextSender;
+    if (blockedPeers.has(otherId)) continue;
+
+    const [low, high] = canonicalPair(nextSender, nextReceiver);
+    const [alreadyFriend] = await db
+      .select({ userLowId: friendships.userLowId })
+      .from(friendships)
       .where(
-        or(
-          eq(friendRequests.senderId, guestUserId),
-          eq(friendRequests.receiverId, guestUserId),
-        ),
-      );
+        and(eq(friendships.userLowId, low), eq(friendships.userHighId, high)),
+      )
+      .limit(1);
+    if (alreadyFriend) continue;
 
-    for (const row of guestRequests) {
-      const nextSender =
-        row.senderId === guestUserId ? newUserId : row.senderId;
-      const nextReceiver =
-        row.receiverId === guestUserId ? newUserId : row.receiverId;
-      if (nextSender === nextReceiver) continue;
-      const otherId = nextSender === newUserId ? nextReceiver : nextSender;
-      if (blockedPeers.has(otherId)) continue;
-
-      const [low, high] = canonicalPair(nextSender, nextReceiver);
-      const [alreadyFriend] = await db
-        .select({ userLowId: friendships.userLowId })
-        .from(friendships)
-        .where(
-          and(eq(friendships.userLowId, low), eq(friendships.userHighId, high)),
-        )
-        .limit(1);
-      if (alreadyFriend) continue;
-
-      await db
-        .insert(friendRequests)
-        .values({
-          id: row.id,
-          pairKey: `${low}:${high}`,
-          senderId: nextSender,
-          receiverId: nextReceiver,
-          createdAt: row.createdAt,
-        })
-        .onConflictDoNothing();
-    }
+    await db
+      .insert(friendRequests)
+      .values({
+        id: crypto.randomUUID(),
+        pairKey: `${low}:${high}`,
+        senderId: nextSender,
+        receiverId: nextReceiver,
+        createdAt: row.createdAt,
+      })
+      .onConflictDoNothing();
   }
 
   // 4. Re-canonicalize guest DM conversations & merge messages safely
@@ -566,6 +659,18 @@ export async function mergeGuestProfileIntoUser(
       .onConflictDoNothing();
   }
 
+  // Disassociate any match_players rows where both users appeared in the same match
+  // so UNIQUE(match_id, user_id) never aborts the atomic transfer batch.
+  const targetMatchIds = new Set(targetMatches.map((m) => m.matchId));
+  const duplicateMatchPlayerUpdates = guestMatches
+    .filter((row) => targetMatchIds.has(row.matchId))
+    .map((row) =>
+      db
+        .update(matchPlayers)
+        .set({ userId: null })
+        .where(eq(matchPlayers.id, row.id)),
+    );
+
   // 5. Transfer ring transactions, match history & notifications, and clean up guest user atomically
   await db.batch([
     db.delete(messageReactions).where(eq(messageReactions.userId, guestUserId)),
@@ -578,6 +683,14 @@ export async function mergeGuestProfileIntoUser(
         or(
           eq(conversations.dmUserLowId, guestUserId),
           eq(conversations.dmUserHighId, guestUserId),
+        ),
+      ),
+    db
+      .delete(friendRequests)
+      .where(
+        or(
+          eq(friendRequests.senderId, guestUserId),
+          eq(friendRequests.receiverId, guestUserId),
         ),
       ),
     db
@@ -601,6 +714,7 @@ export async function mergeGuestProfileIntoUser(
       .update(ringTransactions)
       .set({ userId: newUserId })
       .where(eq(ringTransactions.userId, guestUserId)),
+    ...duplicateMatchPlayerUpdates,
     db
       .update(matchPlayers)
       .set({ userId: newUserId })
@@ -616,20 +730,42 @@ export async function mergeGuestProfileIntoUser(
     db.delete(playerProfiles).where(eq(playerProfiles.userId, guestUserId)),
     db.delete(account).where(eq(account.userId, guestUserId)),
     db.delete(session).where(eq(session.userId, guestUserId)),
-    db.delete(user).where(eq(user.id, guestUserId)),
+    db
+      .delete(user)
+      .where(and(eq(user.id, guestUserId), eq(user.isAnonymous, true))),
   ]);
+
+  return {
+    merged: true,
+    inheritedAvatarUrl,
+    inheritedBannerUrl,
+    discardedAvatarUrl,
+    discardedBannerUrl,
+  };
 }
 
 /**
  * Safely discards an anonymous guest account when a user logs into an existing account or signs out.
+ * Refuses to delete any non-anonymous account.
  * Completely clears profile, social graph, DM chats, ring transactions, match associations,
  * account credentials, sessions, and the user row.
  */
 export async function discardGuestAccount(
   db: Database,
   guestUserId: string,
-): Promise<void> {
-  if (!guestUserId) return;
+): Promise<boolean> {
+  if (!guestUserId) return false;
+
+  // Defense in depth: never delete a permanent account even if caller mis-classifies it.
+  const [target] = await db
+    .select({ id: user.id, isAnonymous: user.isAnonymous })
+    .from(user)
+    .where(eq(user.id, guestUserId))
+    .limit(1);
+
+  if (!target || !target.isAnonymous) {
+    return false;
+  }
 
   await db.batch([
     // Delete guest chat reactions & conversations (cascades conversation_members & messages)
@@ -688,6 +824,10 @@ export async function discardGuestAccount(
     // Delete guest user sessions
     db.delete(session).where(eq(session.userId, guestUserId)),
     // Delete guest user
-    db.delete(user).where(eq(user.id, guestUserId)),
+    db
+      .delete(user)
+      .where(and(eq(user.id, guestUserId), eq(user.isAnonymous, true))),
   ]);
+
+  return true;
 }

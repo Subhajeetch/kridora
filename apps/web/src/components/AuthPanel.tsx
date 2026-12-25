@@ -3,13 +3,37 @@ import {
   emailSchema,
   passwordSchema,
 } from "@kridora/shared";
-import { AlertCircle, Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  Eye,
+  EyeOff,
+  Loader2,
+  MailCheck,
+} from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
+import { resetChatsStore } from "@/hooks/useChats";
+import { resetNotificationsStore } from "@/hooks/useNotifications";
+import { invalidateProfileCache } from "@/hooks/useProfile";
 import { usePublicConfig } from "@/hooks/usePublicConfig";
-import { authClient, startGuestSession } from "@/lib/auth-client";
+import { invalidatePublicProfileCache } from "@/hooks/usePublicProfile";
+import { resetSocialStore } from "@/hooks/useSocial";
+import {
+  authClient,
+  notifySessionChanged,
+  signInWithEmail,
+  startGuestSession,
+} from "@/lib/auth-client";
+import {
+  buildAuthErrorCallbackUrl,
+  buildCleanAuthCallbackUrl,
+  formatAuthError,
+  formatCaughtAuthError,
+} from "@/lib/auth-errors";
+import { openGuestAccountConflict } from "@/lib/guest-conflict-store";
 import { cn } from "@/lib/utils";
 
 export type AuthMode =
@@ -53,62 +77,12 @@ const TITLES: Record<AuthMode, string> = {
   "reset-sent": "Check your email",
 };
 
-function messageFor(error: {
-  code?: string | undefined;
-  message?: string | undefined;
-  status?: number | undefined;
-}): string {
-  switch (error.code) {
-    case "EMAIL_NOT_VERIFIED":
-      return "Please verify your email first. We just sent you a new verification link.";
-    case "INVALID_EMAIL_OR_PASSWORD":
-      return "Incorrect email or password. Please try again.";
-    case "USER_ALREADY_EXISTS":
-    case "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL":
-      return "An account with this email already exists. Try logging in instead.";
-    case "PASSWORD_TOO_SHORT":
-      return "Password must be at least 8 characters long.";
-    case "PASSWORD_TOO_LONG":
-      return "Password must be at most 128 characters long.";
-    case "INVALID_EMAIL":
-      return "Please enter a valid email address.";
-    case "TOO_MANY_REQUESTS":
-      return "Too many attempts. Please wait a moment and try again.";
-    case "PROVIDER_NOT_FOUND":
-      return "Google sign-in is not available right now. Please use email or guest mode.";
-    case "SOCIAL_ACCOUNT_ALREADY_LINKED":
-      return "This social account is already linked to another player.";
-    case "FAILED_TO_CREATE_USER":
-    case "FAILED_TO_CREATE_SESSION":
-      return "Could not complete sign-in right now. Please try again.";
-    case "INVALID_TOKEN":
-    case "SESSION_EXPIRED":
-      return "Your sign-in session expired. Please try again.";
-    default:
-      if (error.status === 429) {
-        return "Too many attempts. Please wait a moment and try again.";
-      }
-      return error.message || "Something went wrong. Please try again.";
-  }
-}
-
-function formatCaughtError(err: unknown, fallback: string): string {
-  if (!(err instanceof Error)) return fallback;
-  const msg = err.message.trim();
-  if (
-    /failed to fetch|networkerror|load failed|network request failed/i.test(msg)
-  ) {
-    return "Could not reach the server. Check your connection and try again.";
-  }
-  return msg || fallback;
-}
-
-function buildCleanCallbackUrl(): string {
-  const url = new URL(window.location.href);
-  url.searchParams.delete("authError");
-  url.searchParams.delete("error");
-  url.searchParams.delete("error_description");
-  return url.toString();
+function clearUserStores() {
+  invalidateProfileCache();
+  invalidatePublicProfileCache();
+  resetSocialStore(null);
+  resetChatsStore(null);
+  resetNotificationsStore(null);
 }
 
 interface AuthPanelProps {
@@ -146,35 +120,51 @@ export function AuthPanel({
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
+  const [existingEmailConflict, setExistingEmailConflict] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<
     Partial<Record<"name" | "email" | "password", string>>
   >({});
 
   const [prevResetToken, setPrevResetToken] = useState(resetToken);
   const [prevInitialMode, setPrevInitialMode] = useState(initialMode);
+  const [prevSessionUserId, setPrevSessionUserId] = useState(
+    rawSession?.user?.id ?? null,
+  );
+  const currentSessionUserId = rawSession?.user?.id ?? null;
 
-  if (resetToken !== prevResetToken || initialMode !== prevInitialMode) {
+  if (
+    resetToken !== prevResetToken ||
+    initialMode !== prevInitialMode ||
+    currentSessionUserId !== prevSessionUserId
+  ) {
+    const sessionChanged = currentSessionUserId !== prevSessionUserId;
     setPrevResetToken(resetToken);
     setPrevInitialMode(initialMode);
+    setPrevSessionUserId(currentSessionUserId);
     const shouldReset =
       variant === "page" ||
       Boolean(resetToken) ||
-      initialMode !== prevInitialMode;
+      initialMode !== prevInitialMode ||
+      sessionChanged;
     if (shouldReset) {
       setMode(initialMode === "guest" && isGuest ? "signup" : initialMode);
-      if (rawSession?.user?.name && !name) {
-        setName(rawSession.user.name);
+      if (sessionChanged || !rawSession?.user?.name) {
+        setName(rawSession?.user?.name ?? "");
       }
+      setPassword("");
       setShowPassword(false);
       setError(undefined);
+      setExistingEmailConflict(false);
       setFieldErrors({});
     }
   }
 
   function go(next: AuthMode) {
     setMode(next);
+    setPassword("");
     setShowPassword(false);
     setError(undefined);
+    setExistingEmailConflict(false);
     setFieldErrors({});
     onModeChange?.(next);
   }
@@ -182,11 +172,12 @@ export function AuthPanel({
   async function run(task: () => Promise<void>) {
     setBusy(true);
     setError(undefined);
+    setExistingEmailConflict(false);
     try {
       await task();
     } catch (err) {
       setError(
-        formatCaughtError(err, "Something went wrong. Please try again."),
+        formatCaughtAuthError(err, "Something went wrong. Please try again."),
       );
     } finally {
       setBusy(false);
@@ -229,11 +220,24 @@ export function AuthPanel({
     } else if (mode === "login") {
       if (!validate({ email, password })) return;
       void run(async () => {
-        const res = await authClient.signIn.email({
-          email: emailSchema.parse(email),
+        const result = await signInWithEmail(
+          emailSchema.parse(email),
           password,
-        });
-        if (res.error) throw new Error(messageFor(res.error));
+        );
+        if (result.kind === "guest_conflict") {
+          openGuestAccountConflict(result.conflict, {
+            onConfirmed: () => {
+              onClose?.();
+              onSuccess?.();
+            },
+            onUseDifferentEmail: () => {
+              setEmail("");
+              go("signup");
+            },
+          });
+          return;
+        }
+        clearUserStores();
         onClose?.();
         onSuccess?.();
       });
@@ -246,8 +250,21 @@ export function AuthPanel({
           password,
           callbackURL: `${window.location.origin}/`,
         });
-        if (res.error) throw new Error(messageFor(res.error));
+        if (res.error) {
+          const code = res.error.code;
+          if (
+            isGuest &&
+            (code === "USER_ALREADY_EXISTS" ||
+              code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL")
+          ) {
+            setExistingEmailConflict(true);
+            return;
+          }
+          throw new Error(formatAuthError(res.error));
+        }
         if (res.data && "token" in res.data && res.data.token) {
+          clearUserStores();
+          notifySessionChanged();
           onClose?.();
           onSuccess?.();
           return;
@@ -264,7 +281,7 @@ export function AuthPanel({
         if (res.error) {
           const status = (res.error as { status?: number }).status;
           if (status === 429 || (status !== undefined && status >= 500)) {
-            throw new Error(messageFor(res.error));
+            throw new Error(formatAuthError(res.error));
           }
         }
         // Always show the same result for missing emails so accounts cannot be probed.
@@ -277,17 +294,18 @@ export function AuthPanel({
     if (busy || googleBusy) return;
     setGoogleBusy(true);
     setError(undefined);
+    setExistingEmailConflict(false);
     try {
       const errorPath = variant === "page" ? "/profile" : "/";
       const res = await authClient.signIn.social({
         provider: "google",
-        callbackURL: buildCleanCallbackUrl(),
-        errorCallbackURL: `${window.location.origin}${errorPath}?authError=google`,
+        callbackURL: buildCleanAuthCallbackUrl(),
+        errorCallbackURL: buildAuthErrorCallbackUrl(errorPath),
       });
-      if (res.error) throw new Error(messageFor(res.error));
+      if (res.error) throw new Error(formatAuthError(res.error));
     } catch (err) {
       setError(
-        formatCaughtError(err, "Google sign-in failed. Please try again."),
+        formatCaughtAuthError(err, "Google sign-in failed. Please try again."),
       );
       setGoogleBusy(false);
     }
@@ -504,6 +522,7 @@ export function AuthPanel({
                     setEmail(e.target.value);
                     if (fieldErrors.email)
                       setFieldErrors((p) => ({ ...p, email: undefined }));
+                    if (existingEmailConflict) setExistingEmailConflict(false);
                   }}
                   placeholder="you@example.com"
                   autoComplete="email"
@@ -559,6 +578,36 @@ export function AuthPanel({
                   </button>
                 </div>
               </Field>
+            )}
+
+            {existingEmailConflict && (
+              <div
+                role="alert"
+                className="space-y-2.5 rounded-2xl border border-amber-300/70 bg-amber-50/90 px-3.5 py-3 text-xs text-amber-950"
+              >
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" />
+                  <div className="min-w-0 leading-relaxed">
+                    <p className="font-semibold">
+                      An account already exists with this email
+                    </p>
+                    <p className="mt-0.5 text-amber-900/90">
+                      To keep your guest progress, sign up with a new email. Or
+                      log in to that account (your guest progress won&apos;t be
+                      kept).
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  className="border-amber-300 bg-white text-amber-950 hover:bg-amber-100/70"
+                  onClick={() => go("login")}
+                >
+                  Log in with this email
+                </Button>
+              </div>
             )}
 
             {error && (

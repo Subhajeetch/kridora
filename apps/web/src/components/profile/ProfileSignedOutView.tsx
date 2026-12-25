@@ -15,6 +15,7 @@ import type { ProfileSectionId } from "@/components/profile/profile-sections";
 import { AudioSettingsSection } from "@/components/profile/sections/AudioSettingsSection";
 import { Button } from "@/components/ui/button";
 import { useAudioSettings } from "@/lib/audio-settings";
+import { formatOAuthCallbackError } from "@/lib/auth-errors";
 import { cn } from "@/lib/utils";
 
 interface ProfileSignedOutViewProps {
@@ -55,18 +56,7 @@ function readAuthErrorFromParams(params: URLSearchParams): string | null {
   const authError = params.get("authError");
   const oauthErr = params.get("error");
   if (!authError && !oauthErr) return null;
-
-  const code = (oauthErr || authError || "").toLowerCase();
-  if (code === "access_denied") {
-    return "Google sign-in was cancelled. You can try again or continue with email.";
-  }
-  if (code === "account_not_linked" || code === "unable_to_link_account") {
-    return "Could not link that Google account. Try signing in with your email and password.";
-  }
-  if (code === "state_mismatch") {
-    return "Your sign-in session expired. Please try continuing with Google again.";
-  }
-  return "Google sign-in could not be completed. Please try again or continue with email.";
+  return formatOAuthCallbackError(oauthErr || authError);
 }
 
 function readInitialModeFromParams(params: URLSearchParams): AuthMode {
