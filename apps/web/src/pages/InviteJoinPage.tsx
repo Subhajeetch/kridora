@@ -20,7 +20,14 @@ import { GameThumbnail } from "@/components/games/GameThumbnail";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { RetroProgressBar } from "@/components/ui/retro-progress-bar";
+import { usePublicConfig } from "@/hooks/usePublicConfig";
 import { authClient, startGuestSession } from "@/lib/auth-client";
+import {
+  buildAuthErrorCallbackUrl,
+  buildCleanAuthCallbackUrl,
+  formatAuthError,
+  formatCaughtAuthError,
+} from "@/lib/auth-errors";
 import { fetchInvitePreview } from "@/lib/room-preview";
 import {
   describeError,
@@ -41,6 +48,7 @@ export default function InviteJoinPage() {
   const { token, slug } = useParams();
   const navigate = useNavigate();
   const { data: session } = authClient.useSession();
+  const { googleEnabled } = usePublicConfig();
   const { setActiveRoom } = useRealtime();
 
   const [preview, setPreview] = useState<RoomPreview | null>(null);
@@ -193,21 +201,27 @@ export default function InviteJoinPage() {
   }
 
   async function handleGoogleLogin() {
+    if (busy) return;
     setBusy(true);
     setJoinError(undefined);
     try {
       const res = await authClient.signIn.social({
         provider: "google",
-        callbackURL: window.location.href,
-        errorCallbackURL: `${window.location.origin}/?authError=google`,
+        callbackURL: buildCleanAuthCallbackUrl(),
+        errorCallbackURL: buildAuthErrorCallbackUrl("/"),
       });
       if (res.error) {
         setJoinError(
-          res.error.message || "Google sign-in failed. Please try again.",
+          formatAuthError(
+            res.error,
+            "Google sign-in failed. Please try again.",
+          ),
         );
       }
     } catch (err) {
-      setJoinError(describeError(err));
+      setJoinError(
+        formatCaughtAuthError(err, "Google sign-in failed. Please try again."),
+      );
     } finally {
       setBusy(false);
     }
@@ -581,15 +595,17 @@ export default function InviteJoinPage() {
               </div>
 
               <div className="grid gap-2.5">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleGoogleLogin()}
-                  className="flex h-10.5 w-full items-center justify-center gap-2.5 rounded-full border border-[#7c4e2e]/14 bg-white px-4 text-sm font-semibold text-foreground shadow-[0_2px_6px_-2px_rgba(96,52,24,0.08)] transition-all duration-150 hover:border-[#c9b3a0] hover:bg-[#fcf7f2] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
-                >
-                  <GoogleIcon className="size-4.5 shrink-0" />
-                  <span>Continue with Google</span>
-                </button>
+                {googleEnabled && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleGoogleLogin()}
+                    className="flex h-10.5 w-full items-center justify-center gap-2.5 rounded-full border border-[#7c4e2e]/14 bg-white px-4 text-sm font-semibold text-foreground shadow-[0_2px_6px_-2px_rgba(96,52,24,0.08)] transition-all duration-150 hover:border-[#c9b3a0] hover:bg-[#fcf7f2] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
+                  >
+                    <GoogleIcon className="size-4.5 shrink-0" />
+                    <span>Continue with Google</span>
+                  </button>
+                )}
 
                 <p className="text-center text-xs text-muted-foreground">
                   Already have an account?{" "}

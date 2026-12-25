@@ -14,6 +14,15 @@ export const DISPLAY_NAME_MAX_LENGTH = 20;
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;
 
+/** Sliding session lifetime for registered (Google/email) accounts: 30 days. */
+export const REGISTERED_SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
+/** Sliding session lifetime for temporary guest accounts: 5 days. */
+export const GUEST_SESSION_TTL_SECONDS = 60 * 60 * 24 * 5;
+/** How often an active session's expiry window slides forward: once per 24 hours. */
+export const SESSION_REFRESH_AGE_SECONDS = 60 * 60 * 24;
+/** Max session age considered "fresh" for destructive auth actions (not Manage Sessions). */
+export const SENSITIVE_SESSION_FRESH_AGE_SECONDS = 60 * 60 * 24;
+
 export const NOTIFICATIONS_PAGE_SIZE = 24;
 export const NOTIFICATION_MAX_ACTION_BUTTONS = 2;
 

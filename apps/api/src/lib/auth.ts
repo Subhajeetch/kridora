@@ -5,16 +5,40 @@ import {
   mergeGuestProfileIntoUser,
   schema,
   type Database,
+  type MergeGuestProfileResult,
 } from "@kridora/db";
-import { displayNameSchema, normalizeDisplayName } from "@kridora/shared";
+import {
+  displayNameSchema,
+  GUEST_SESSION_TTL_SECONDS,
+  normalizeDisplayName,
+  REGISTERED_SESSION_TTL_SECONDS,
+  SENSITIVE_SESSION_FRESH_AGE_SECONDS,
+  SESSION_REFRESH_AGE_SECONDS,
+} from "@kridora/shared";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { getOAuthState } from "better-auth/api";
 import { anonymous } from "better-auth/plugins";
 import type { Env } from "../types";
 import {
   isTrustedGoogleAvatarUrl,
   syncGoogleAvatarToR2,
 } from "./google-avatar";
+import { createGuestConflict } from "./guest-conflict";
+
+/**
+ * Reliably detects production even when `NODE_ENV` is omitted in Cloudflare Worker vars.
+ * Prevents the RFC 6265bis bug where `__Secure-better-auth.*` cookies are emitted
+ * without the `Secure` attribute on HTTPS URLs, which silently causes OAuth `state_mismatch`.
+ */
+export function isProductionEnv(env: Env): boolean {
+  if (env.NODE_ENV === "production") return true;
+  if (env.NODE_ENV === "development") return false;
+  return Boolean(
+    env.BETTER_AUTH_URL?.trim().toLowerCase().startsWith("https://") ||
+    env.WEB_URL?.trim().toLowerCase().startsWith("https://"),
+  );
+}
 
 export function isLocalNetworkOrigin(origin: string): boolean {
   try {
@@ -34,13 +58,14 @@ export function isLocalNetworkOrigin(origin: string): boolean {
 }
 
 export function getAllowedOrigins(env: Env): string[] {
+  const isProd = isProductionEnv(env);
   const raw = [env.WEB_URL, env.CORS_ORIGIN, env.BETTER_AUTH_URL]
     .filter((v): v is string => Boolean(v))
     .flatMap((item) => item.split(","))
     .map((s) => s.trim().replace(/\/+$/, ""))
     .filter(Boolean);
 
-  if (env.NODE_ENV !== "production") {
+  if (!isProd) {
     raw.push(
       "http://localhost:5173",
       "http://localhost:2020",
@@ -51,11 +76,97 @@ export function getAllowedOrigins(env: Env): string[] {
   return Array.from(new Set(raw));
 }
 
-export function createAuth(db: Database, env: Env) {
-  const isProd = env.NODE_ENV === "production";
+export function getPrimaryWebOrigin(env: Env): string {
+  const firstWeb = env.WEB_URL?.split(",")
+    .map((s) => s.trim().replace(/\/+$/, ""))
+    .find(Boolean);
+  if (firstWeb) return firstWeb;
+
+  const firstCors = env.CORS_ORIGIN?.split(",")
+    .map((s) => s.trim().replace(/\/+$/, ""))
+    .find(Boolean);
+  if (firstCors) return firstCors;
+
+  return (
+    env.BETTER_AUTH_URL?.trim().replace(/\/+$/, "") || "http://localhost:5173"
+  );
+}
+
+function sanitizeRedirectCallbackUrl(
+  rawUrl: string | undefined,
+  env: Env,
+): string {
+  const fallback = `${getPrimaryWebOrigin(env)}/profile`;
+  if (!rawUrl) return fallback;
+
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return `${getPrimaryWebOrigin(env)}${trimmed}`;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const origin = parsed.origin.replace(/\/+$/, "");
+    const allowed = getAllowedOrigins(env);
+    const isProd = isProductionEnv(env);
+    if (allowed.includes(origin) || (!isProd && isLocalNetworkOrigin(origin))) {
+      return parsed.toString();
+    }
+  } catch {
+    // Fall through to fallback
+  }
+  return fallback;
+}
+
+export interface MergedGuestOutcome {
+  guestUserId: string;
+  newUserId: string;
+  guestSessionToken: string | null;
+  mergeResult: MergeGuestProfileResult;
+}
+
+export interface PendingGuestConflictOutcome {
+  rawToken: string;
+  redirectUrl: string;
+  expiresAt: Date;
+}
+
+export interface GuestMergeErrorOutcome {
+  guestUserId: string;
+  newUserId: string;
+  newSessionToken: string;
+  redirectUrl: string;
+}
+
+export interface AuthRequestOutcome {
+  mergedGuestResults: MergedGuestOutcome[];
+  pendingConflict: PendingGuestConflictOutcome | null;
+  mergeError: GuestMergeErrorOutcome | null;
+}
+
+export function createAuthRequestOutcome(): AuthRequestOutcome {
+  return {
+    mergedGuestResults: [],
+    pendingConflict: null,
+    mergeError: null,
+  };
+}
+
+export function createAuth(
+  db: Database,
+  env: Env,
+  outcome?: AuthRequestOutcome,
+) {
+  const isProd = isProductionEnv(env);
   const trustedOrigins = getAllowedOrigins(env);
-  const googleClientId = env.GOOGLE_CLIENT_ID;
-  const googleClientSecret = env.GOOGLE_CLIENT_SECRET;
+  const primaryWebOrigin = getPrimaryWebOrigin(env);
+  const googleClientId = env.GOOGLE_CLIENT_ID?.trim();
+  const googleClientSecret = env.GOOGLE_CLIENT_SECRET?.trim();
+
+  // Tracks users strictly created during THIS request so guest auto-merge ONLY
+  // runs for brand-new accounts (never silently clobbering an existing player's account).
+  const newlyCreatedUserIds = new Set<string>();
 
   return betterAuth({
     database: drizzleAdapter(db, {
@@ -78,6 +189,30 @@ export function createAuth(db: Database, env: Env) {
           "http://172.*:*",
           "http://*.local:*",
         ],
+    onAPIError: {
+      // Never dump users on Better Auth's raw /api/auth/error HTML page on state_mismatch etc.
+      errorURL: `${primaryWebOrigin}/profile`,
+    },
+    rateLimit: {
+      enabled: true,
+      window: 60,
+      max: isProd ? 100 : 300,
+    },
+    session: {
+      expiresIn: REGISTERED_SESSION_TTL_SECONDS,
+      updateAge: SESSION_REFRESH_AGE_SECONDS,
+      freshAge: SENSITIVE_SESSION_FRESH_AGE_SECONDS,
+    },
+    account: {
+      // Self-contained encrypted state cookie (10m TTL, zero D1 write/TTL skew during OAuth).
+      storeStateStrategy: "cookie",
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ["google"],
+        // Keep local email verification guard on to prevent pre-account takeover attacks.
+        requireLocalEmailVerified: true,
+      },
+    },
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
@@ -102,6 +237,9 @@ export function createAuth(db: Database, env: Env) {
     plugins: [
       anonymous({
         emailDomainName: "guest.kridora.local",
+        // We own guest deletion atomically inside mergeGuestProfileIntoUser / discardGuestAccount
+        // so ring_transactions (onDelete: restrict) and R2 assets are handled safely without double-deletes.
+        disableDeleteAnonymousUser: true,
         generateName: (ctx) => {
           const body = ctx?.body as { name?: string } | undefined;
           const cleanName = body?.name
@@ -111,11 +249,85 @@ export function createAuth(db: Database, env: Env) {
           return parsed.success ? parsed.data : "Player";
         },
         onLinkAccount: async ({ anonymousUser, newUser }) => {
-          await mergeGuestProfileIntoUser(
-            db,
-            anonymousUser.user.id,
-            newUser.user.id,
+          const guestUserId = anonymousUser.user.id;
+          const targetUserId = newUser.user.id;
+          if (!guestUserId || !targetUserId || guestUserId === targetUserId) {
+            return;
+          }
+
+          const oauthState = await getOAuthState().catch(() => null);
+          const safeCallbackUrl = sanitizeRedirectCallbackUrl(
+            oauthState?.callbackURL,
+            env,
           );
+
+          // Case 1: Target account already existed (e.g. Google OAuth or sign-in to existing account).
+          // NEVER silently merge or overwrite an existing player's ID/stats.
+          // Revoke the premature session immediately and ask the player to confirm via Dialog/Drawer.
+          if (!newlyCreatedUserIds.has(targetUserId)) {
+            await db
+              .delete(schema.session)
+              .where(eq(schema.session.token, newUser.session.token))
+              .catch((err) => {
+                console.error(
+                  "[auth] Failed to revoke premature conflict session:",
+                  err,
+                );
+              });
+
+            const conflict = await createGuestConflict(db, {
+              guestUserId,
+              targetUserId,
+              provider: oauthState ? "google" : "credential",
+            });
+
+            if (outcome) {
+              outcome.pendingConflict = {
+                rawToken: conflict.rawToken,
+                redirectUrl: safeCallbackUrl,
+                expiresAt: conflict.expiresAt,
+              };
+            }
+            return;
+          }
+
+          // Case 2: Brand-new permanent account (email signup or first-time Google OAuth).
+          // Automatically merge all guest progress, numericId, social graph, chats & ledger!
+          try {
+            const mergeResult = await mergeGuestProfileIntoUser(
+              db,
+              guestUserId,
+              targetUserId,
+            );
+            if (!mergeResult.merged) {
+              throw new Error(
+                "Guest account could not be merged into the new account.",
+              );
+            }
+            if (outcome) {
+              outcome.mergedGuestResults.push({
+                guestUserId,
+                newUserId: targetUserId,
+                guestSessionToken: anonymousUser.session?.token ?? null,
+                mergeResult,
+              });
+            }
+          } catch (err) {
+            console.error("[auth] Failed to merge guest account:", err);
+            await db
+              .delete(schema.session)
+              .where(eq(schema.session.token, newUser.session.token))
+              .catch(() => undefined);
+
+            if (outcome) {
+              outcome.mergeError = {
+                guestUserId,
+                newUserId: targetUserId,
+                newSessionToken: newUser.session.token,
+                redirectUrl: safeCallbackUrl,
+              };
+            }
+          }
         },
       }),
     ],
@@ -134,12 +346,12 @@ export function createAuth(db: Database, env: Env) {
             };
           },
           after: async (user) => {
+            if (!user.isAnonymous) {
+              newlyCreatedUserIds.add(user.id);
+            }
             try {
               await ensureProfile(db, user.id);
               if (!user.isAnonymous) {
-                if (isTrustedGoogleAvatarUrl(user.image)) {
-                  await syncGoogleAvatarToR2(db, env, user.id, user.image);
-                }
                 await createNotification(db, {
                   userId: user.id,
                   category: "account",
@@ -177,38 +389,36 @@ export function createAuth(db: Database, env: Env) {
           },
         },
       },
-      account: {
+      session: {
         create: {
-          after: async (account) => {
-            if (account.providerId !== "google") return;
+          before: async (session) => {
             try {
               const [row] = await db
-                .select({
-                  image: schema.user.image,
-                  isAnonymous: schema.user.isAnonymous,
-                })
+                .select({ isAnonymous: schema.user.isAnonymous })
                 .from(schema.user)
-                .where(eq(schema.user.id, account.userId))
+                .where(eq(schema.user.id, session.userId))
                 .limit(1);
-              if (
-                row &&
-                !row.isAnonymous &&
-                isTrustedGoogleAvatarUrl(row.image)
-              ) {
-                await syncGoogleAvatarToR2(db, env, account.userId, row.image);
+              if (row?.isAnonymous) {
+                return {
+                  data: {
+                    ...session,
+                    expiresAt: new Date(
+                      Date.now() + GUEST_SESSION_TTL_SECONDS * 1000,
+                    ),
+                  },
+                };
               }
             } catch (err) {
               console.error(
-                "[auth] Failed to sync Google avatar on account link:",
+                "[auth] Failed to apply guest session TTL on create:",
                 err,
               );
             }
+            return { data: session };
           },
-        },
-      },
-      session: {
-        create: {
           after: async (session) => {
+            // Skip Google avatar sync if this session is being aborted for a guest conflict
+            if (outcome?.pendingConflict) return;
             try {
               const [row] = await db
                 .select({
@@ -233,9 +443,33 @@ export function createAuth(db: Database, env: Env) {
             }
           },
         },
+        update: {
+          before: async (session, ctx) => {
+            // Defense in depth: never let any rolling refresh extend a guest session past 5 days.
+            const activeUser = ctx?.context?.session?.user as
+              { isAnonymous?: boolean } | undefined;
+            if (activeUser?.isAnonymous && session.expiresAt) {
+              const guestCapMs = Date.now() + GUEST_SESSION_TTL_SECONDS * 1000;
+              const requestedMs = new Date(session.expiresAt).getTime();
+              if (Number.isFinite(requestedMs) && requestedMs > guestCapMs) {
+                return {
+                  data: {
+                    ...session,
+                    expiresAt: new Date(guestCapMs),
+                  },
+                };
+              }
+            }
+            return { data: session };
+          },
+        },
       },
     },
     advanced: {
+      useSecureCookies: isProd,
+      ipAddress: {
+        ipAddressHeaders: ["cf-connecting-ip"],
+      },
       defaultCookieAttributes: {
         sameSite: isProd ? "none" : "lax",
         secure: isProd,

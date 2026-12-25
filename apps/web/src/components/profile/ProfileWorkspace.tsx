@@ -24,6 +24,7 @@ import type {
 import { Button } from "@/components/ui/button";
 import { resetChatsStore } from "@/hooks/useChats";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { resetNotificationsStore } from "@/hooks/useNotifications";
 import { invalidateProfileCache, useProfile } from "@/hooks/useProfile";
 import { invalidatePublicProfileCache } from "@/hooks/usePublicProfile";
 import { resetSocialStore, useSocial } from "@/hooks/useSocial";
@@ -312,6 +313,7 @@ export function ProfileWorkspace({
       invalidatePublicProfileCache();
       resetSocialStore(null);
       resetChatsStore(null);
+      resetNotificationsStore(null);
       await refetchSession?.().catch(() => {});
       if (!isDialog) {
         void navigate("/profile", { replace: true });

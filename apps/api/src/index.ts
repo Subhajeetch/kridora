@@ -1,7 +1,11 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
-import { getAllowedOrigins, isLocalNetworkOrigin } from "./lib/auth";
+import {
+  getAllowedOrigins,
+  isLocalNetworkOrigin,
+  isProductionEnv,
+} from "./lib/auth";
 import { handleHttpError } from "./lib/errors";
 import {
   contextMiddleware,
@@ -32,7 +36,7 @@ app.use("*", async (c, next) => {
       const clean = origin.replace(/\/+$/, "");
       if (
         allowedOrigins.includes(clean) ||
-        (c.env.NODE_ENV !== "production" && isLocalNetworkOrigin(clean))
+        (!isProductionEnv(c.env) && isLocalNetworkOrigin(clean))
       ) {
         return origin;
       }

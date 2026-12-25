@@ -1,5 +1,13 @@
 import { formatUnreadBadgeCount } from "@kridora/shared";
-import { ArrowRight, Bell, Gamepad2, Search, WifiOff, X } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  Bell,
+  Gamepad2,
+  Search,
+  WifiOff,
+  X,
+} from "lucide-react";
 import {
   Suspense,
   useCallback,
@@ -12,6 +20,7 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { AuthDialog } from "@/components/AuthDialog";
 import { Background } from "@/components/Background";
 import { DesktopNavRail } from "@/components/DesktopNavRail";
+import { GuestAccountConflictDialog } from "@/components/GuestAccountConflictDialog";
 import { JoinRoomDialog } from "@/components/JoinRoomDialog";
 import { LiquidGlassDock } from "@/components/LiquidGlassDock";
 import { Logo } from "@/components/Logo";
@@ -29,8 +38,17 @@ import { useNotificationRealtimeSync } from "@/hooks/useNotifications";
 import { useProfile } from "@/hooks/useProfile";
 import { useSocialRealtimeSync } from "@/hooks/useSocial";
 import { authClient } from "@/lib/auth-client";
+import {
+  AUTH_REDIRECT_QUERY_PARAMS,
+  formatCaughtAuthError,
+  formatOAuthCallbackError,
+} from "@/lib/auth-errors";
 import { playNotificationSound } from "@/lib/audio-settings";
 import { lazyWithRetry } from "@/lib/chunk-reload";
+import {
+  fetchPendingGuestConflict,
+  openGuestAccountConflict,
+} from "@/lib/guest-conflict-store";
 import { flashPageScrollbar } from "@/lib/overlay-scrollbars";
 import { getPlayerInitial } from "@/lib/profile-utils";
 import {
@@ -90,6 +108,9 @@ export function AppShell() {
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"guest" | "login" | "signup">(
     "guest",
+  );
+  const [authRedirectError, setAuthRedirectError] = useState<string | null>(
+    null,
   );
   const [joinOpen, setJoinOpen] = useState(false);
   const [searchDialogMounted, setSearchDialogMounted] = useState(false);
@@ -323,6 +344,91 @@ export function AppShell() {
     }, 7000);
     return () => clearTimeout(timer);
   }, [latestMessageToast, dismissMessageToast]);
+
+  // Handle one-time OAuth redirect results (`?authConflict=1` and `?authError=...`/`?error=...`)
+  // across ALL routes so errors or guest account conflicts are never silently dropped.
+  useEffect(() => {
+    if (location.pathname === "/reset-password") return;
+    const params = new URLSearchParams(location.search);
+    const hasConflict = params.has("authConflict");
+    const hasError = params.has("authError") || params.has("error");
+    if (!hasConflict && !hasError) return;
+
+    // Leave inline error handling to ProfileSignedOutView when signed out on /profile
+    const isProfileSignedOut =
+      (location.pathname === "/profile" ||
+        location.pathname.startsWith("/profile/")) &&
+      !session?.user &&
+      !isPending;
+
+    if (!hasConflict && isProfileSignedOut) {
+      return;
+    }
+
+    const oauthCode = params.get("error") || params.get("authError");
+    const nextParams = new URLSearchParams(params);
+    for (const key of AUTH_REDIRECT_QUERY_PARAMS) {
+      nextParams.delete(key);
+    }
+    const nextSearch = nextParams.toString();
+
+    // Start the conflict fetch BEFORE stripping `?authConflict=1` and do NOT cancel
+    // it when `navigate()` updates `location.search` (or under React StrictMode).
+    if (hasConflict) {
+      void fetchPendingGuestConflict()
+        .then((conflict) => {
+          if (!conflict) {
+            setAuthRedirectError(
+              "Your sign-in confirmation expired. Please try continuing with Google again.",
+            );
+            return;
+          }
+          openGuestAccountConflict(conflict, {
+            onUseDifferentEmail: () => {
+              setAuthMode("signup");
+              setAuthOpen(true);
+            },
+          });
+        })
+        .catch((err) => {
+          setAuthRedirectError(
+            formatCaughtAuthError(
+              err,
+              "Could not load account confirmation details. Please try again.",
+            ),
+          );
+        });
+    } else if (hasError) {
+      queueMicrotask(() => {
+        setAuthRedirectError(formatOAuthCallbackError(oauthCode));
+      });
+    }
+
+    void navigate(
+      {
+        pathname: location.pathname,
+        search: nextSearch ? `?${nextSearch}` : "",
+        hash: location.hash,
+      },
+      { replace: true },
+    );
+  }, [
+    location.pathname,
+    location.search,
+    location.hash,
+    navigate,
+    session?.user,
+    isPending,
+  ]);
+
+  // Auto-dismiss auth redirect errors after 10s
+  useEffect(() => {
+    if (!authRedirectError) return;
+    const timer = setTimeout(() => {
+      setAuthRedirectError(null);
+    }, 10_000);
+    return () => clearTimeout(timer);
+  }, [authRedirectError]);
 
   const unreadBadge = formatUnreadBadgeCount(unreadCount);
   const isNotifsRoute = location.pathname === "/notifs";
@@ -878,11 +984,37 @@ export function AppShell() {
           );
         })()}
 
+      {authRedirectError && (
+        <div
+          role="alert"
+          className={cn(
+            "cozy-card fixed right-4 left-4 z-50 flex items-start justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-rose-800 animate-in slide-in-from-bottom-5 duration-200 sm:right-6 sm:left-auto sm:max-w-md",
+            baseToastBottomClass,
+          )}
+        >
+          <div className="flex min-w-0 items-start gap-2.5">
+            <AlertCircle className="mt-0.5 size-4 shrink-0 text-rose-600" />
+            <span className="text-xs leading-relaxed font-medium">
+              {authRedirectError}
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss auth error"
+            onClick={() => setAuthRedirectError(null)}
+            className="-mt-0.5 -mr-1 shrink-0 cursor-pointer rounded-full p-1 text-rose-500 transition-colors hover:bg-rose-100 hover:text-rose-800"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+      )}
+
       <AuthDialog
         open={authOpen}
         onOpenChange={setAuthOpen}
         initialMode={authMode}
       />
+      <GuestAccountConflictDialog />
       <JoinRoomDialog open={joinOpen} onOpenChange={setJoinOpen} />
       <QuickStatusModal
         open={quickStatusOpen}

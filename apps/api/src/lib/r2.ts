@@ -4,6 +4,7 @@ import {
   type ImageUploadKind,
 } from "@kridora/shared";
 import type { Env } from "../types";
+import { isProductionEnv } from "./auth";
 import { ApiError } from "./errors";
 
 const ALLOWED_ASSET_FOLDERS = ["avatars", "banners", "uploads"] as const;
@@ -212,7 +213,7 @@ export function getAssetsPublicBaseUrl(env: Env, requestUrl?: string): string {
   if (configured) {
     // In local development, prefer same-origin `/assets` when ASSETS_PUBLIC_URL is localhost
     // so both localhost:5173 and LAN mobile devices (192.168.x.x:5173) load via Vite proxy.
-    if (env.NODE_ENV !== "production") {
+    if (!isProductionEnv(env)) {
       try {
         const parsed = new URL(configured);
         if (
@@ -228,7 +229,7 @@ export function getAssetsPublicBaseUrl(env: Env, requestUrl?: string): string {
     return stripTrailingSlashes(configured);
   }
 
-  if (env.NODE_ENV !== "production") {
+  if (!isProductionEnv(env)) {
     return "/assets";
   }
 
@@ -330,7 +331,7 @@ export function extractAssetKeyFromUrl(
 
   // Local dev fallback: match http://localhost:<port>/assets/<key> or http://127.0.0.1:<port>/assets/<key>
   if (
-    env.NODE_ENV !== "production" &&
+    !isProductionEnv(env) &&
     (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") &&
     parsed.pathname.startsWith("/assets/")
   ) {
@@ -564,4 +565,52 @@ export async function deleteUserAssetsFromR2(
   }
 
   return deletedCount;
+}
+
+/**
+ * Copies a single R2 object owned by `sourceUserId` into `targetUserId`'s namespace
+ * so ownership invariants stay intact after a guest-to-permanent account merge.
+ * Returns the new URL on success, or `null` if the URL isn't a guest-owned R2 asset.
+ */
+export async function copyUserAssetForMerge(
+  env: Env,
+  params: {
+    sourceUserId: string;
+    targetUserId: string;
+    kind: "avatar" | "banner";
+    rawUrl: string | null | undefined;
+    requestUrl?: string;
+  },
+): Promise<{ url: string; key: string } | null> {
+  const bucket = env.ASSETS_BUCKET;
+  if (!bucket || !params.rawUrl) return null;
+
+  const sourceKey = extractAssetKeyFromUrl(
+    params.rawUrl,
+    env,
+    params.requestUrl,
+  );
+  if (!sourceKey || !isAssetOwnedByUser(sourceKey, params.sourceUserId)) {
+    return null;
+  }
+
+  const obj = await bucket.get(sourceKey);
+  if (!obj) return null;
+
+  const bytes = await obj.arrayBuffer();
+  const extMatch = /\.([a-z0-9]{2,5})$/i.exec(sourceKey);
+  const extension = extMatch?.[1]?.toLowerCase() ?? "webp";
+  const contentType = (obj.httpMetadata?.contentType ??
+    "image/webp") as AllowedImageMimeType;
+
+  const uploaded = await uploadImageToR2(env, {
+    userId: params.targetUserId,
+    kind: params.kind,
+    bytes,
+    contentType,
+    extension,
+    ...(params.requestUrl ? { requestUrl: params.requestUrl } : {}),
+  });
+
+  return { url: uploaded.url, key: uploaded.key };
 }
