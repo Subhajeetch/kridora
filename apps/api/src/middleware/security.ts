@@ -6,7 +6,9 @@ import {
   isProductionEnv,
 } from "../lib/auth";
 import { createScopedDbAccessor, type WaitUntilContext } from "../lib/db";
+import { assertRegisteredAccount } from "../lib/account";
 import { ApiError } from "../lib/errors";
+import { sanitizeProfileAvatar } from "../lib/rate-limit";
 import type { AppContext, AuthSession, AuthSessionUser } from "../types";
 
 function getWaitUntilCtx(c: {
@@ -20,36 +22,41 @@ function getWaitUntilCtx(c: {
   }
 }
 
+function readSessionCookie(cookie: string | undefined | null) {
+  const matches = cookie?.match(
+    /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=[^;]+/g,
+  );
+  if (matches?.length !== 1 || !matches[0]) return null;
+
+  const credential = matches[0].replace(/^;\s*/, "");
+  try {
+    const raw = decodeURIComponent(
+      credential.slice(credential.indexOf("=") + 1),
+    ).trim();
+    const token = raw.split(".")[0];
+    return token && token.length <= 256 ? { token, credential } : null;
+  } catch {
+    return null;
+  }
+}
+
 export function extractSessionToken(headers: Headers): string | null {
   const authHeader = headers.get("Authorization");
   if (authHeader?.startsWith("Bearer ")) {
     return authHeader.slice(7).trim();
   }
-  const cookie = headers.get("Cookie");
-  if (!cookie) return null;
-  const match = cookie.match(
-    /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=([^;]+)/,
-  );
-  if (match && match[1]) {
-    try {
-      const raw = decodeURIComponent(match[1]).trim();
-      const token = raw.split(".")[0] ?? raw;
-      return token.length > 0 && token.length <= 256 ? token : null;
-    } catch {
-      return null;
-    }
-  }
-  return null;
+  return readSessionCookie(headers.get("Cookie"))?.token ?? null;
 }
 
 interface CachedSession {
   user: AuthSessionUser;
   session: AuthSession;
+  credential: string;
   expiresAt: number;
 }
 
 const sessionCache = new Map<string, CachedSession>();
-const SESSION_CACHE_TTL_MS = 45_000; // 45 seconds cache to eliminate repetitive Postgres hits
+const SESSION_CACHE_TTL_MS = 45_000; // Avoid repeated D1 lookups for the same signed cookie.
 const MAX_CACHE_ENTRIES = 500;
 
 export function invalidateSessionCache(token?: string): void {
@@ -69,20 +76,25 @@ export async function resolveSessionFromRequest(
     return { user: existingUser, session: existingSession };
   }
 
-  const token = extractSessionToken(c.req.raw.headers);
-  if (token) {
+  const cookieHeader = c.req.header("Cookie");
+  const authHeader = c.req.header("Authorization");
+  if (!cookieHeader && !authHeader) return null;
+
+  // Only reuse a cache entry for the exact cookie that Better Auth verified.
+  // Mixed credentials and duplicate session cookies always go through Better Auth.
+  const cookie = authHeader ? null : readSessionCookie(cookieHeader);
+  if (cookie) {
+    const { token, credential } = cookie;
     const cached = sessionCache.get(token);
-    if (cached && cached.expiresAt > Date.now()) {
+    if (
+      cached &&
+      cached.credential === credential &&
+      cached.expiresAt > Date.now()
+    ) {
       c.set("user", cached.user);
       c.set("session", cached.session);
       return { user: cached.user, session: cached.session };
     }
-  }
-
-  const cookieHeader = c.req.header("Cookie");
-  const authHeader = c.req.header("Authorization");
-  if (!cookieHeader && !authHeader) {
-    return null;
   }
 
   try {
@@ -91,15 +103,14 @@ export async function resolveSessionFromRequest(
       headers: c.req.raw.headers,
     });
     if (result?.user && result?.session) {
+      const isAnonymous = result.user.isAnonymous !== false;
       const user: AuthSessionUser = {
         id: result.user.id,
         name: result.user.name,
         email: result.user.email,
         emailVerified: Boolean(result.user.emailVerified),
-        image: result.user.image ?? null,
-        isAnonymous: Boolean(
-          (result.user as { isAnonymous?: boolean }).isAnonymous,
-        ),
+        image: sanitizeProfileAvatar(result.user.image, isAnonymous),
+        isAnonymous,
         role: (result.user as { role?: string }).role ?? "user",
         ...(result.user.createdAt ? { createdAt: result.user.createdAt } : {}),
       };
@@ -113,8 +124,7 @@ export async function resolveSessionFromRequest(
       c.set("user", user);
       c.set("session", session);
 
-      const cacheKey = token || session.token;
-      if (cacheKey) {
+      if (cookie && cookie.token === session.token) {
         if (sessionCache.size >= MAX_CACHE_ENTRIES) {
           const now = Date.now();
           for (const [k, v] of sessionCache.entries()) {
@@ -124,7 +134,8 @@ export async function resolveSessionFromRequest(
             sessionCache.clear();
           }
         }
-        sessionCache.set(cacheKey, {
+        sessionCache.set(cookie.token, {
+          credential: cookie.credential,
           user,
           session,
           expiresAt: Math.min(
@@ -211,5 +222,13 @@ export const requireAuth: MiddlewareHandler<AppContext> = async (c, next) => {
       "Please sign in or start a guest session to continue.",
     );
   }
+  await next();
+};
+
+export const requireAccount: MiddlewareHandler<AppContext> = async (
+  c,
+  next,
+) => {
+  assertRegisteredAccount(c.get("user"));
   await next();
 };

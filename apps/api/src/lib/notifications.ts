@@ -14,7 +14,7 @@ import {
   type NotificationDTO,
 } from "@kridora/shared";
 import type { WaitUntilContext } from "./db";
-import { sanitizePublicImageUrl } from "./rate-limit";
+import { sanitizeProfileAvatar, sanitizePublicImageUrl } from "./rate-limit";
 import {
   pushMultiUserEventsInHub,
   pushUserEventInHub,
@@ -30,7 +30,7 @@ export function toNotificationDTO(
     ? {
         numericId: row.actor.numericId,
         name: row.actor.name,
-        image: sanitizePublicImageUrl(row.actor.image),
+        image: sanitizeProfileAvatar(row.actor.image, row.actor.isAnonymous),
         isAnonymous: row.actor.isAnonymous,
         isVerified: row.actor.isVerified,
       }
@@ -185,7 +185,7 @@ export async function broadcastNotificationActorUpdate(
       return;
     }
 
-    const cleanImage = sanitizePublicImageUrl(target.image);
+    const cleanImage = sanitizeProfileAvatar(target.image, target.isAnonymous);
     const deliveries: HubEventDelivery[] = target.recipientUserIds.map(
       (recipientId) => ({
         userId: recipientId,

@@ -5,7 +5,6 @@ import {
   Bell,
   Gamepad2,
   Search,
-  WifiOff,
   X,
 } from "lucide-react";
 import {
@@ -237,6 +236,7 @@ export function AppShell() {
   const isMobileActiveChat =
     !inGameMode &&
     !isTabletOrDesktop &&
+    session?.user.isAnonymous === false &&
     location.pathname.startsWith("/chats/") &&
     location.pathname.length > "/chats/".length;
 
@@ -686,15 +686,13 @@ export function AppShell() {
           </header>
         )}
 
-        {session && connection === "disconnected" && !hidePlatformChrome && (
-          <div
-            role="status"
-            className="mx-auto mb-2 inline-flex w-fit items-center gap-2 rounded-full border border-amber-300/70 bg-amber-50 px-4 py-1.5 text-xs font-semibold text-amber-800 shadow-xs md:mt-4"
-          >
-            <WifiOff className="size-3.5 shrink-0" />
-            <span>Connection lost. Reconnecting...</span>
-          </div>
-        )}
+        <span role="status" className="sr-only">
+          {connection === "connected"
+            ? "Connected"
+            : connection !== "idle"
+              ? "Connecting"
+              : ""}
+        </span>
 
         <main
           className={cn(
@@ -735,8 +733,8 @@ export function AppShell() {
           activeRoom={activeRoom}
           showRoomTooltip={showRoomTooltip}
           isSignedIn={Boolean(session?.user)}
-          userName={session?.user?.name}
-          userImage={session?.user?.image}
+          userName={me?.user.name ?? session?.user?.name}
+          userImage={me ? me.user.image : session?.user?.image}
           hasChatsBadge={unreadChatCount > 0 || incomingRequestCount > 0}
           onOpenJoin={() => setJoinOpen(true)}
           onOpenQuickStatus={() => setQuickStatusOpen(true)}
@@ -1019,6 +1017,11 @@ export function AppShell() {
       <QuickStatusModal
         open={quickStatusOpen}
         onOpenChange={setQuickStatusOpen}
+        onCreateAccount={() => {
+          setQuickStatusOpen(false);
+          setAuthMode("signup");
+          setAuthOpen(true);
+        }}
       />
       {searchDialogMounted && (
         <Suspense fallback={null}>

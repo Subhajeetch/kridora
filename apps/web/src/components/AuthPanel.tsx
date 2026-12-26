@@ -9,7 +9,9 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  LogIn,
   MailCheck,
+  UserPlus,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -315,8 +317,13 @@ export function AuthPanel({
   const isMailNotice = mode === "check-email" || mode === "reset-sent";
   const allowAutoFocus = variant === "dialog";
 
-  const dialogTitle =
-    mode === "signup" && isGuest ? "Create account & keep stats" : TITLES[mode];
+  const guestAuth = isGuest && (mode === "login" || mode === "signup");
+  const GuestIcon = mode === "login" ? LogIn : UserPlus;
+  const dialogTitle = guestAuth
+    ? mode === "login"
+      ? "Log in to Kridora"
+      : "Keep your progress"
+    : TITLES[mode];
 
   const description = (() => {
     if (mode === "guest") {
@@ -324,11 +331,13 @@ export function AuthPanel({
     }
     if (mode === "signup") {
       return isGuest
-        ? "Create an account with email or Google to permanently keep your stats, victories, and rings."
+        ? "Use a new email to keep your player ID, XP and game history."
         : "Sign up with email or Google to track your stats, earn rings, and play with friends.";
     }
     if (mode === "login") {
-      return "Sign in with your email or Google to access your stats, rings, and game history.";
+      if (isGuest)
+        return "You’ll confirm the switch before leaving your guest profile.";
+      return "Log in to access your stats, Rings and game history.";
     }
     if (mode === "forgot") {
       return "Enter your email and we will send you a password reset link.";
@@ -387,7 +396,12 @@ export function AuthPanel({
       )}
 
       {variant === "dialog" ? (
-        <DialogTitle className="pr-8 font-display text-2xl font-bold tracking-tight text-foreground">
+        <DialogTitle className="flex items-center gap-3 pr-8 font-display text-2xl font-bold tracking-tight text-foreground">
+          {guestAuth && (
+            <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-accent text-primary">
+              <GuestIcon className="size-5" aria-hidden="true" />
+            </span>
+          )}
           {dialogTitle}
         </DialogTitle>
       ) : (
@@ -398,7 +412,7 @@ export function AuthPanel({
 
       {description &&
         (variant === "dialog" ? (
-          <DialogDescription className="text-sm text-muted-foreground">
+          <DialogDescription className="mt-3 text-sm text-[#6b5b50]">
             {description}
           </DialogDescription>
         ) : (
@@ -592,9 +606,8 @@ export function AuthPanel({
                       An account already exists with this email
                     </p>
                     <p className="mt-0.5 text-amber-900/90">
-                      To keep your guest progress, sign up with a new email. Or
-                      log in to that account (your guest progress won&apos;t be
-                      kept).
+                      Use a different email to keep your guest progress. Logging
+                      in to this account will discard it.
                     </p>
                   </div>
                 </div>
@@ -636,11 +649,7 @@ export function AuthPanel({
               ) : mode === "login" ? (
                 "Log in"
               ) : mode === "signup" ? (
-                isGuest ? (
-                  "Create account & keep stats"
-                ) : (
-                  "Create account"
-                )
+                "Create account"
               ) : (
                 "Send reset link"
               )}
@@ -690,7 +699,7 @@ export function AuthPanel({
               </button>
             </p>
             <p>
-              New here?{" "}
+              {isGuest ? "Want to keep your progress?" : "New here?"}{" "}
               <button
                 type="button"
                 disabled={busy || googleBusy}

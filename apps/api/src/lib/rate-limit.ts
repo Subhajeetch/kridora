@@ -1,3 +1,4 @@
+import { isDefaultAvatarUrl } from "@kridora/shared";
 import type { Context } from "hono";
 import type { AppContext } from "../types";
 import type { WaitUntilContext } from "./db";
@@ -47,6 +48,15 @@ export function applyPrivateNoStoreHeaders(c: Context<AppContext>): void {
   c.header("Cache-Control", "private, no-store, max-age=0");
   c.header("Pragma", "no-cache");
   c.header("X-Robots-Tag", "noindex, nofollow");
+}
+
+/** Older guest accounts may still have a stored upload. Never publish it as a guest avatar. */
+export function sanitizeProfileAvatar(
+  raw: string | null | undefined,
+  isAnonymous: boolean,
+): string | null {
+  const url = sanitizePublicImageUrl(raw ?? null);
+  return isAnonymous && url && !isDefaultAvatarUrl(url) ? null : url;
 }
 
 export function sanitizePublicImageUrl(raw: string | null): string | null {

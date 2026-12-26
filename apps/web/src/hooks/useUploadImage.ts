@@ -1,4 +1,7 @@
-import type { ImageUploadKind, UploadedImageResponse } from "@kridora/shared";
+import {
+  type ImageUploadKind,
+  type UploadedImageResponse,
+} from "@kridora/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invalidateProfileCache, loadProfile } from "@/hooks/useProfile";
 import { invalidatePublicProfileCache } from "@/hooks/usePublicProfile";
@@ -47,6 +50,7 @@ export interface UseUploadImageReturn {
 export function useUploadImage(): UseUploadImageReturn {
   const { data: sessionData, refetch: refetchSession } =
     authClient.useSession();
+  const isAnonymous = sessionData?.user?.isAnonymous;
   const userId =
     sessionData &&
     typeof sessionData === "object" &&
@@ -107,6 +111,9 @@ export function useUploadImage(): UseUploadImageReturn {
       setError(null);
 
       try {
+        if (isAnonymous !== false) {
+          throw new Error("Choose a gallery avatar or a banner color instead.");
+        }
         validateRawImageFile(file);
 
         let uploadFile = file;
@@ -203,7 +210,7 @@ export function useUploadImage(): UseUploadImageReturn {
         }
       }
     },
-    [refetchSession, userId],
+    [refetchSession, userId, isAnonymous],
   );
 
   return {

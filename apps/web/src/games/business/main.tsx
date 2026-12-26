@@ -1533,14 +1533,16 @@ export default function BusinessGame({ userId }: GameComponentProps) {
           )}
         </div>
 
-        <BusinessChatBar
-          messages={roomChat.messages}
-          activePopup={roomChat.latestPopup}
-          currentUserId={userId}
-          playerColors={playerColors}
-          error={roomChat.error}
-          onSendMessage={(text) => void roomChat.sendMessage(text)}
-        />
+        {roomChat.canChat && (
+          <BusinessChatBar
+            messages={roomChat.messages}
+            activePopup={roomChat.latestPopup}
+            currentUserId={userId}
+            playerColors={playerColors}
+            error={roomChat.error}
+            onSendMessage={(text) => void roomChat.sendMessage(text)}
+          />
+        )}
       </div>
     );
   }
@@ -1965,14 +1967,16 @@ export default function BusinessGame({ userId }: GameComponentProps) {
       </main>
 
       {/* Ephemeral Chat Bar */}
-      <BusinessChatBar
-        messages={roomChat.messages}
-        activePopup={roomChat.latestPopup}
-        currentUserId={userId}
-        playerColors={playerColors}
-        error={roomChat.error}
-        onSendMessage={(text) => void roomChat.sendMessage(text)}
-      />
+      {roomChat.canChat && (
+        <BusinessChatBar
+          messages={roomChat.messages}
+          activePopup={roomChat.latestPopup}
+          currentUserId={userId}
+          playerColors={playerColors}
+          error={roomChat.error}
+          onSendMessage={(text) => void roomChat.sendMessage(text)}
+        />
+      )}
 
       {/* GAME OVER PODIUM MODAL (z-[60]) — waits until token lands + celebration beat finishes */}
       {state.phase === "game_over" && showGameOverModal && (

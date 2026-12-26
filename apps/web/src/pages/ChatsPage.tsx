@@ -16,6 +16,7 @@ import { ChatDetailsModal } from "@/components/chats/ChatDetailsModal";
 import { ChatProfilePanel } from "@/components/chats/ChatPeerProfile";
 import { ChatThread } from "@/components/chats/ChatThread";
 import { StatusStrip } from "@/components/chats/StatusStrip";
+import { SocialAccountPrompt } from "@/components/social/SocialAccountPrompt";
 import { PresenceAvatar } from "@/components/social/PresenceAvatar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -74,12 +75,12 @@ export default function ChatsPage() {
   const [openingFriendId, setOpeningFriendId] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<"login" | "guest">("login");
+  const [authMode, setAuthMode] = useState<"login" | "signup">("signup");
 
-  const userId = session?.user.id ?? null;
+  const userId = session?.user.isAnonymous === false ? session.user.id : null;
 
   // Determine the active conversation ID cleanly without synchronous setState in effects
-  const provisionalChatId = routeChatId ?? null;
+  const provisionalChatId = userId ? (routeChatId ?? null) : null;
   const chats = useChats(provisionalChatId);
 
   const effectiveConversationId = useMemo(() => {
@@ -204,60 +205,19 @@ export default function ChatsPage() {
     );
   }
 
-  if (!session?.user) {
+  if (!session?.user || !userId) {
     return (
-      <section className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center py-10 text-center">
-        <div className="cozy-card flex w-full flex-col items-center rounded-[32px] p-8 sm:p-10">
-          <div className="grid size-16 place-items-center rounded-full bg-[#fde5cf] text-primary">
-            <MessageCircle className="size-8" />
-          </div>
-
-          <h1 className="mt-4 font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            Chats
-          </h1>
-
-          <p className="mt-2 max-w-xs text-sm leading-relaxed text-muted-foreground">
-            Sign in or start a guest session to add friends, share 24-hour
-            status notes, and chat in real time.
-          </p>
-
-          <div className="mt-6 flex w-full flex-col gap-2.5">
-            <Button
-              type="button"
-              size="lg"
-              className="w-full"
-              onClick={() => {
-                setAuthMode("login");
-                setAuthOpen(true);
-              }}
-            >
-              <span>Log in or sign up</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              className="w-full"
-              onClick={() => {
-                setAuthMode("guest");
-                setAuthOpen(true);
-              }}
-            >
-              <span>Continue as guest</span>
-            </Button>
-          </div>
-
-          <div className="mt-5 flex items-center gap-3 text-xs font-semibold text-muted-foreground">
-            <Link to="/games" className="hover:text-primary">
-              Browse games
-            </Link>
-            <span>·</span>
-            <Link to="/" className="hover:text-primary">
-              Go home
-            </Link>
-          </div>
+      <section className="flex h-full min-h-0 w-full flex-col overflow-y-auto bg-[radial-gradient(ellipse_at_center,#fffaf4,transparent_75%)] px-3">
+        <div className="my-auto">
+          <SocialAccountPrompt
+            feature="chats"
+            isGuest={Boolean(session?.user.isAnonymous)}
+            onAuth={(mode) => {
+              setAuthMode(mode);
+              setAuthOpen(true);
+            }}
+          />
         </div>
-
         <AuthDialog
           open={authOpen}
           onOpenChange={setAuthOpen}

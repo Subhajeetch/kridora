@@ -308,10 +308,14 @@ export default function UserProfilePage() {
 
   const isBlockedEitherWay =
     profile.relationship === "blocked" || profile.relationship === "restricted";
-  const effectivePresence = isBlockedEitherWay
+  const showPresence =
+    session?.user.isAnonymous === false &&
+    !profile.isAnonymous &&
+    !isBlockedEitherWay;
+  const effectivePresence = !showPresence
     ? "offline"
     : (livePresenceOverride?.presence ?? profile.presence);
-  const activeCustomStatus = isBlockedEitherWay
+  const activeCustomStatus = !showPresence
     ? null
     : getActiveCustomStatus(
         livePresenceOverride
@@ -447,7 +451,7 @@ export default function UserProfilePage() {
                   )}
                 </div>
 
-                {!isBlockedEitherWay && (
+                {showPresence && (
                   <span
                     title={presenceLabel}
                     aria-label={presenceLabel}
@@ -466,6 +470,11 @@ export default function UserProfilePage() {
                     {profile.name}
                   </h1>
 
+                  {profile.isAnonymous && (
+                    <span className="shrink-0 rounded-full bg-[#f4eae1] px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                      Guest
+                    </span>
+                  )}
                   {profile.isSelf && (
                     <span className="shrink-0 rounded-full bg-[#fde5cf] px-2.5 py-0.5 text-[11px] font-semibold text-[#a84214]">
                       You
@@ -615,6 +624,7 @@ export default function UserProfilePage() {
               </Link>
             ) : (
               <RelationshipActions
+                targetIsGuest={profile.isAnonymous}
                 targetNumericId={profile.numericId}
                 targetName={profile.name}
                 relationship={profile.relationship}

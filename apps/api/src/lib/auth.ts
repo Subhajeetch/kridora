@@ -17,7 +17,7 @@ import {
 } from "@kridora/shared";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { getOAuthState } from "better-auth/api";
+import { APIError, getOAuthState } from "better-auth/api";
 import { anonymous } from "better-auth/plugins";
 import type { Env } from "../types";
 import {
@@ -341,6 +341,7 @@ export function createAuth(
             return {
               data: {
                 ...user,
+                ...(user.isAnonymous ? { image: null } : {}),
                 name: parsed.success ? parsed.data : "Player",
               },
             };
@@ -385,6 +386,23 @@ export function createAuth(
               }
             } catch (err) {
               console.error("[auth] Failed to ensure profile on signup:", err);
+            }
+          },
+        },
+        update: {
+          before: async (patch, ctx) => {
+            // Better Auth also accepts image URLs directly. Guest avatar changes
+            // must go through the gallery allowlist and cleanup in /me/profile.
+            if (
+              patch.image !== undefined &&
+              ctx?.path === "/update-user" &&
+              ctx.context.session?.user.isAnonymous !== false
+            ) {
+              throw new APIError("FORBIDDEN", {
+                code: "ACCOUNT_REQUIRED",
+                message:
+                  "Choose a gallery avatar or create an account to upload a custom image.",
+              });
             }
           },
         },

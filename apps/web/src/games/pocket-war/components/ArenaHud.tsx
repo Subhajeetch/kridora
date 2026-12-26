@@ -69,7 +69,7 @@ export interface ArenaHudProps {
   onToggleDebugCollisions: () => void;
   onToggleDebugSpawns: () => void;
   onSpectateStep: (delta: -1 | 1) => void;
-  onOpenChat: () => void;
+  onOpenChat: (() => void) | undefined;
   onBackToRoom?: () => void;
   onLeaveMatch?: () => void;
 }
@@ -155,25 +155,27 @@ export function ArenaHud({
             )}
           </button>
 
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onOpenChat();
-            }}
-            className={`relative flex h-9 w-9 items-center justify-center rounded-full transition active:scale-90 sm:h-10 sm:w-10 ${styles.hudCircleBtn}`}
-            aria-label="Open Chat"
-            title="Chat (T)"
-          >
-            <MessageSquare className="h-4 w-4 text-sky-200" />
-            {!isMobile && (
-              <span
-                className={`absolute -bottom-1.5 -right-1 ${styles.keycap}`}
-              >
-                T
-              </span>
-            )}
-          </button>
+          {onOpenChat && (
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onOpenChat();
+              }}
+              className={`relative flex h-9 w-9 items-center justify-center rounded-full transition active:scale-90 sm:h-10 sm:w-10 ${styles.hudCircleBtn}`}
+              aria-label="Open Chat"
+              title="Chat (T)"
+            >
+              <MessageSquare className="h-4 w-4 text-sky-200" />
+              {!isMobile && (
+                <span
+                  className={`absolute -bottom-1.5 -right-1 ${styles.keycap}`}
+                >
+                  T
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         {/* TOP-CENTER: Health/Jetpack/Pause + Weapon/Ammo/Grenade Angled Panels */}
@@ -497,7 +499,7 @@ export function ArenaHud({
                 type="button"
                 onPointerDown={(e) => {
                   e.stopPropagation();
-                  onOpenChat();
+                  onOpenChat?.();
                 }}
                 className={`pointer-events-auto flex w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-left text-[10px] font-bold shadow-lg backdrop-blur-md transition hover:brightness-110 active:scale-[0.98] sm:text-xs ${styles.killFeedEntry} ${
                   isMe

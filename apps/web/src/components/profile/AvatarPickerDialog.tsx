@@ -75,7 +75,7 @@ export interface AvatarPickerDialogProps {
   busy?: boolean;
   error?: string | null;
   onSelectPreset: (avatarUrl: string) => Promise<boolean>;
-  onUploadCustom: (croppedFile: File) => Promise<boolean>;
+  onUploadCustom: ((croppedFile: File) => Promise<boolean>) | null;
   onRemoveAvatar: () => Promise<boolean>;
 }
 
@@ -93,7 +93,7 @@ interface AvatarPickerBodyProps {
   useMobileDrawer: boolean;
   onClose: () => void;
   onSelectPreset: (avatarUrl: string) => Promise<boolean>;
-  onUploadCustom: (croppedFile: File) => Promise<boolean>;
+  onUploadCustom: ((croppedFile: File) => Promise<boolean>) | null;
   onRemoveAvatar: () => Promise<boolean>;
 }
 
@@ -109,9 +109,13 @@ function AvatarPickerBody({
   onRemoveAvatar,
 }: AvatarPickerBodyProps) {
   const prefersReducedMotion = useReducedMotion();
-  const [activeTab, setActiveTab] = useState<AvatarTabId>(() =>
+  const [tab, setActiveTab] = useState<AvatarTabId>(() =>
     getInitialTab(currentAvatarUrl),
   );
+  const activeTab = !onUploadCustom && tab === "custom" ? "male" : tab;
+  const tabs = onUploadCustom
+    ? AVATAR_TABS
+    : AVATAR_TABS.filter((tab) => tab.id !== "custom");
   const [direction, setDirection] = useState(1);
   const [selectedUrl, setSelectedUrl] = useState<string | null>(
     currentAvatarUrl,
@@ -140,7 +144,7 @@ function AvatarPickerBody({
   }
 
   function handlePickedFile(file: File | undefined) {
-    if (!file || busy) return;
+    if (!onUploadCustom || !file || busy) return;
     const err = validateCustomAvatarFile(file);
     if (err) {
       setFileError(err);
@@ -183,6 +187,7 @@ function AvatarPickerBody({
   }
 
   async function handleCropConfirm(croppedFile: File) {
+    if (!onUploadCustom || busy) return;
     const ok = await onUploadCustom(croppedFile);
     if (ok) {
       setCropOpen(false);
@@ -193,7 +198,7 @@ function AvatarPickerBody({
 
   function renderAvatarGrid(items: readonly DefaultAvatarOption[]) {
     return (
-      <div className="grid grid-cols-3 gap-3.5 p-2 sm:grid-cols-5">
+      <div className="grid grid-cols-5 gap-2.5 p-2 sm:gap-3.5">
         {items.map((item) => {
           const isSelected = selectedUrl === item.url;
           const isCurrent = currentAvatarUrl === item.url;
@@ -262,12 +267,7 @@ function AvatarPickerBody({
         )}
       </div>
 
-      <div
-        className={cn(
-          "flex flex-col-reverse gap-2 sm:w-auto sm:flex-row",
-          useMobileDrawer ? "w-full" : "w-full",
-        )}
-      >
+      <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
         <Button
           type="button"
           variant="secondary"
@@ -292,7 +292,7 @@ function AvatarPickerBody({
             ) : (
               <>
                 <Check className="size-4" />
-                <span>Save Avatar</span>
+                <span>Save avatar</span>
               </>
             )}
           </Button>
@@ -325,8 +325,8 @@ function AvatarPickerBody({
               {activeTab === "custom"
                 ? "Upload and crop your own 1:1 avatar"
                 : selectedUrl === currentAvatarUrl
-                  ? "Currently active avatar"
-                  : "Previewing selection"}
+                  ? "Current avatar"
+                  : "Preview"}
             </p>
           </div>
         </div>
@@ -336,9 +336,9 @@ function AvatarPickerBody({
       <div
         role="tablist"
         aria-label="Avatar source"
-        className="relative mt-4 grid grid-cols-3 gap-1 rounded-full bg-[#f4eae1] p-1"
+        className="relative mt-4 grid auto-cols-fr grid-flow-col gap-1 rounded-full bg-[#f4eae1] p-1"
       >
-        {AVATAR_TABS.map((tab) => {
+        {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
             <button
@@ -373,7 +373,7 @@ function AvatarPickerBody({
       </div>
 
       {/* Directional Left <-> Right Animated Tab Viewport */}
-      <div className="relative mt-4 min-h-[268px] overflow-hidden">
+      <div className="relative mt-4 overflow-hidden">
         <AnimatePresence mode="wait" custom={direction} initial={false}>
           <motion.div
             key={activeTab}
@@ -479,20 +479,22 @@ function AvatarPickerBody({
         </DialogFooter>
       )}
 
-      <ImageCropDialog
-        open={cropOpen}
-        onOpenChange={(next) => {
-          setCropOpen(next);
-          if (!next) {
-            setPendingCropFile(null);
-          }
-        }}
-        file={pendingCropFile}
-        kind="avatar"
-        busy={busy}
-        error={externalError}
-        onConfirm={handleCropConfirm}
-      />
+      {onUploadCustom && (
+        <ImageCropDialog
+          open={cropOpen}
+          onOpenChange={(next) => {
+            setCropOpen(next);
+            if (!next) {
+              setPendingCropFile(null);
+            }
+          }}
+          file={pendingCropFile}
+          kind="avatar"
+          busy={busy}
+          error={externalError}
+          onConfirm={handleCropConfirm}
+        />
+      )}
     </>
   );
 }
@@ -514,6 +516,9 @@ export function AvatarPickerDialog({
   );
   const useMobileDrawer = !isTabletOrDesktop && !isCompactLandscape;
 
+  const description = onUploadCustom
+    ? "Pick an avatar from the gallery or upload your own."
+    : "Pick an avatar from the gallery.";
   const bodyNode = open ? (
     <AvatarPickerBody
       currentAvatarUrl={currentAvatarUrl}
@@ -542,11 +547,8 @@ export function AvatarPickerDialog({
           className="cozy-surface-reset touch-auto"
         >
           <DrawerHeader>
-            <DrawerTitle>Choose Avatar</DrawerTitle>
-            <DrawerDescription>
-              Pick a preset character or upload and crop your own 1:1 profile
-              picture.
-            </DrawerDescription>
+            <DrawerTitle>Choose avatar</DrawerTitle>
+            <DrawerDescription>{description}</DrawerDescription>
           </DrawerHeader>
           <div className="px-5 pt-1 pb-6">{bodyNode}</div>
         </DrawerContent>
@@ -572,11 +574,8 @@ export function AvatarPickerDialog({
           }}
         />
         <DialogHeader>
-          <DialogTitle>Choose Avatar</DialogTitle>
-          <DialogDescription>
-            Pick a preset character or upload and crop your own 1:1 profile
-            picture.
-          </DialogDescription>
+          <DialogTitle>Choose avatar</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
         {bodyNode}

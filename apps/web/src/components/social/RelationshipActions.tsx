@@ -31,12 +31,14 @@ import {
   unblockUserAction,
   unfriendUserAction,
 } from "@/hooks/useSocial";
+import { useRegisteredSession } from "@/lib/auth-client";
 import { exitFullscreenIfActive } from "@/lib/user-profile";
 import { cn } from "@/lib/utils";
 
 export interface RelationshipActionsProps {
   targetNumericId: string;
   targetName: string;
+  targetIsGuest: boolean;
   relationship: RelationshipStatus;
   compact?: boolean;
   onChanged?: () => void | Promise<void>;
@@ -49,6 +51,7 @@ export interface RelationshipActionsProps {
 export function RelationshipActions({
   targetNumericId,
   targetName,
+  targetIsGuest,
   relationship,
   compact = false,
   onChanged,
@@ -57,6 +60,7 @@ export function RelationshipActions({
   className,
 }: RelationshipActionsProps) {
   const navigate = useNavigate();
+  const { userId } = useRegisteredSession();
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [confirmMode, setConfirmMode] = useState<"unfriend" | "block" | null>(
     null,
@@ -72,6 +76,7 @@ export function RelationshipActions({
   }
 
   if (relationship === "self") return null;
+  if (!userId || targetIsGuest) return extraActions ?? null;
 
   const btnSize = compact ? "sm" : "default";
 

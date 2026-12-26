@@ -76,9 +76,8 @@ export function SecuritySection({
           Protect your guest progress
         </h2>
         <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground sm:text-sm">
-          You are currently playing on a temporary guest session. Upgrade to a
-          Google or email-and-password account to secure your Rings, friends,
-          and Player User ID permanently.
+          Create an account with Google or email to keep your player ID, XP and
+          game history across devices.
         </p>
 
         <div className="mt-4 flex flex-wrap gap-2.5">

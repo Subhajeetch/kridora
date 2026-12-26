@@ -173,7 +173,7 @@ export const defaultAvatarUrlSchema = z
   );
 
 export const updateProfileAppearanceSchema = z
-  .object({
+  .strictObject({
     avatarUrl: defaultAvatarUrlSchema.nullable().optional(),
     bannerColor: bannerColorSchema.nullable().optional(),
     removeBannerImage: z.boolean().optional(),

@@ -233,7 +233,7 @@ export function ProfileWorkspace({
   }
 
   const currentName = me?.user.name || session.user.name || "Player";
-  const isGuest = Boolean(session.user.isAnonymous ?? me?.user.isAnonymous);
+  const isGuest = session.user.isAnonymous ?? me?.user.isAnonymous ?? true;
   const isVerified = Boolean(
     !isGuest && (me?.user.emailVerified ?? session.user.emailVerified),
   );

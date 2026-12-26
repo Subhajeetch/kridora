@@ -4,6 +4,7 @@ import {
   type RoomChatMessage,
 } from "@kridora/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRegisteredSession } from "@/lib/auth-client";
 import { describeError, request, socket } from "@/lib/socket";
 
 export interface UseRoomChatOptions {
@@ -18,6 +19,7 @@ export interface UseRoomChatOptions {
 }
 
 export interface UseRoomChatResult {
+  canChat: boolean;
   messages: RoomChatMessage[];
   latestPopup: RoomChatMessage | null;
   unreadCount: number;
@@ -52,7 +54,9 @@ export function useRoomChat({
   isVisible = false,
   onMessage,
 }: UseRoomChatOptions): UseRoomChatResult {
-  const normalizedCode = roomCode ? roomCode.trim().toUpperCase() : "";
+  const { userId } = useRegisteredSession();
+  const normalizedCode =
+    userId && roomCode ? roomCode.trim().toUpperCase() : "";
 
   const [messages, setMessages] = useState<RoomChatMessage[]>([]);
   const [latestPopup, setLatestPopup] = useState<RoomChatMessage | null>(null);
@@ -230,6 +234,7 @@ export function useRoomChat({
   }, [isVisible, messages, seenIds]);
 
   return {
+    canChat: Boolean(userId),
     messages,
     latestPopup,
     unreadCount,

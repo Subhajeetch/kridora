@@ -44,8 +44,8 @@ import { ImageCropDialog } from "./ImageCropDialog";
 type BannerTabId = "color" | "image";
 
 const BANNER_TABS: readonly { id: BannerTabId; label: string }[] = [
-  { id: "color", label: "Banner Color" },
-  { id: "image", label: "Banner Image" },
+  { id: "color", label: "Color" },
+  { id: "image", label: "Image" },
 ];
 
 const ACCEPTED_BANNER_TYPES = new Set<string>(ALLOWED_IMAGE_MIME_TYPES);
@@ -82,7 +82,7 @@ export interface BannerPickerDialogProps {
     color: string | null,
     clearBannerImage: boolean,
   ) => Promise<boolean>;
-  onUploadBanner: (croppedFile: File) => Promise<boolean>;
+  onUploadBanner: ((croppedFile: File) => Promise<boolean>) | null;
   onRemoveBanner: () => Promise<boolean>;
 }
 
@@ -99,7 +99,7 @@ interface BannerPickerBodyProps {
     color: string | null,
     clearBannerImage: boolean,
   ) => Promise<boolean>;
-  onUploadBanner: (croppedFile: File) => Promise<boolean>;
+  onUploadBanner: ((croppedFile: File) => Promise<boolean>) | null;
   onRemoveBanner: () => Promise<boolean>;
 }
 
@@ -117,9 +117,10 @@ function BannerPickerBody({
   onRemoveBanner,
 }: BannerPickerBodyProps) {
   const prefersReducedMotion = useReducedMotion();
-  const [activeTab, setActiveTab] = useState<BannerTabId>(() =>
+  const [tab, setActiveTab] = useState<BannerTabId>(() =>
     currentBannerImage ? "image" : "color",
   );
+  const activeTab = onUploadBanner ? tab : "color";
   const [direction, setDirection] = useState(1);
   const [selectedColor, setSelectedColor] = useState<string | null>(
     currentBannerColor,
@@ -150,7 +151,7 @@ function BannerPickerBody({
   }
 
   function handlePickedFile(file: File | undefined) {
-    if (!file || busy) return;
+    if (!onUploadBanner || !file || busy) return;
     const err = validateBannerFile(file);
     if (err) {
       setFileError(err);
@@ -193,6 +194,7 @@ function BannerPickerBody({
   }
 
   async function handleCropConfirm(croppedFile: File) {
+    if (!onUploadBanner || busy) return;
     const ok = await onUploadBanner(croppedFile);
     if (ok) {
       setCropOpen(false);
@@ -222,12 +224,7 @@ function BannerPickerBody({
         )}
       </div>
 
-      <div
-        className={cn(
-          "flex flex-col-reverse gap-2 sm:w-auto sm:flex-row",
-          useMobileDrawer ? "w-full" : "w-full",
-        )}
-      >
+      <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
         <Button
           type="button"
           variant="secondary"
@@ -253,7 +250,7 @@ function BannerPickerBody({
               <>
                 <Check className="size-4" />
                 <span>
-                  {currentBannerImage ? "Use Banner Color" : "Save Color"}
+                  {currentBannerImage ? "Use banner color" : "Save color"}
                 </span>
               </>
             )}
@@ -318,48 +315,49 @@ function BannerPickerBody({
         </div>
       </div>
 
-      {/* Smooth Sliding Segmented Tab Bar */}
-      <div
-        role="tablist"
-        aria-label="Banner style"
-        className="relative mt-4 grid grid-cols-2 gap-1 rounded-full bg-[#f4eae1] p-1"
-      >
-        {BANNER_TABS.map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              disabled={busy}
-              onClick={() => handleTabChange(tab.id)}
-              className={cn(
-                "relative z-10 cursor-pointer rounded-full px-3 py-2 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:text-[13px]",
-                isActive
-                  ? "text-foreground"
-                  : "text-[#7d7068] hover:text-foreground",
-              )}
-            >
-              {isActive && (
-                <motion.span
-                  layoutId="banner-picker-tab-pill"
-                  transition={
-                    prefersReducedMotion
-                      ? { duration: 0 }
-                      : { type: "spring", stiffness: 420, damping: 34 }
-                  }
-                  className="absolute inset-0 -z-10 rounded-full bg-white shadow-xs"
-                />
-              )}
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      {onUploadBanner && (
+        <div
+          role="tablist"
+          aria-label="Banner style"
+          className="relative mt-4 grid grid-cols-2 gap-1 rounded-full bg-[#f4eae1] p-1"
+        >
+          {BANNER_TABS.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                disabled={busy}
+                onClick={() => handleTabChange(tab.id)}
+                className={cn(
+                  "relative z-10 cursor-pointer rounded-full px-3 py-2 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:text-[13px]",
+                  isActive
+                    ? "text-foreground"
+                    : "text-[#7d7068] hover:text-foreground",
+                )}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="banner-picker-tab-pill"
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { type: "spring", stiffness: 420, damping: 34 }
+                    }
+                    className="absolute inset-0 -z-10 rounded-full bg-white shadow-xs"
+                  />
+                )}
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Directional Animated Tab Viewport */}
-      <div className="relative mt-4 min-h-[224px] overflow-hidden">
+      <div className="relative mt-4 overflow-hidden">
         <AnimatePresence mode="wait" custom={direction} initial={false}>
           <motion.div
             key={activeTab}
@@ -399,7 +397,7 @@ function BannerPickerBody({
                     )}
                   >
                     <Sparkles className="size-3.5 text-primary" />
-                    <span>Auto from Avatar</span>
+                    <span>Match avatar</span>
                     <span
                       className="size-3.5 rounded-full ring-1 ring-black/15"
                       style={{ backgroundColor: highlightColor }}
@@ -555,18 +553,20 @@ function BannerPickerBody({
         </DialogFooter>
       )}
 
-      <ImageCropDialog
-        open={cropOpen}
-        onOpenChange={(next) => {
-          setCropOpen(next);
-          if (!next) setPendingCropFile(null);
-        }}
-        file={pendingCropFile}
-        kind="banner"
-        busy={busy}
-        error={externalError}
-        onConfirm={handleCropConfirm}
-      />
+      {onUploadBanner && (
+        <ImageCropDialog
+          open={cropOpen}
+          onOpenChange={(next) => {
+            setCropOpen(next);
+            if (!next) setPendingCropFile(null);
+          }}
+          file={pendingCropFile}
+          kind="banner"
+          busy={busy}
+          error={externalError}
+          onConfirm={handleCropConfirm}
+        />
+      )}
     </>
   );
 }
@@ -590,6 +590,9 @@ export function BannerPickerDialog({
   );
   const useMobileDrawer = !isTabletOrDesktop && !isCompactLandscape;
 
+  const description = onUploadBanner
+    ? "Choose a color or upload a banner image."
+    : "Pick a color or match your avatar.";
   const bodyNode = open ? (
     <BannerPickerBody
       currentAvatarUrl={currentAvatarUrl}
@@ -620,10 +623,8 @@ export function BannerPickerDialog({
           className="cozy-surface-reset touch-auto"
         >
           <DrawerHeader>
-            <DrawerTitle>Customize Banner</DrawerTitle>
-            <DrawerDescription>
-              Pick a banner color or upload and crop a custom 3:1 banner image.
-            </DrawerDescription>
+            <DrawerTitle>Customize banner</DrawerTitle>
+            <DrawerDescription>{description}</DrawerDescription>
           </DrawerHeader>
           <div className="px-5 pt-1 pb-6">{bodyNode}</div>
         </DrawerContent>
@@ -649,10 +650,8 @@ export function BannerPickerDialog({
           }}
         />
         <DialogHeader>
-          <DialogTitle>Customize Banner</DialogTitle>
-          <DialogDescription>
-            Pick a banner color or upload and crop a custom 3:1 banner image.
-          </DialogDescription>
+          <DialogTitle>Customize banner</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
         {bodyNode}

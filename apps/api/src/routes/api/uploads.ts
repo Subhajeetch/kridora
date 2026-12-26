@@ -25,6 +25,7 @@ import {
 import {
   extractSessionToken,
   invalidateSessionCache,
+  requireAccount,
   requireAuth,
   sessionMiddleware,
 } from "../../middleware/security";
@@ -65,7 +66,7 @@ function isFileLike(value: unknown): value is Blob {
  * When `kind` is `"avatar"` or `"banner"`, updates the user's profile and
  * automatically deletes the previous R2 asset after the DB update succeeds.
  */
-uploadsRoutes.post("/uploads/image", requireAuth, async (c) => {
+uploadsRoutes.post("/uploads/image", requireAccount, async (c) => {
   const user = c.get("user")!;
   imageUploadRateLimiter.enforce(c, user.id);
 

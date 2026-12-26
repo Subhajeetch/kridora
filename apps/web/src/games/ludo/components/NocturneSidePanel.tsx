@@ -26,7 +26,7 @@ interface NocturneSidePanelProps {
   diceValue: number;
   onRoll: () => void;
   onPass?: () => void;
-  onEmote: (emoji: string) => void;
+  onEmote: ((emoji: string) => void) | undefined;
   activeEmotes: Record<string, { emoji: string; timestamp: number }>;
   playerAvatars: Record<string, string | null>;
   onOpenChat?: () => void;
@@ -412,54 +412,56 @@ export const NocturneSidePanel = memo(function NocturneSidePanel({
       </div>
 
       {/* Emotes Bar (+ Tablet Room Chat trigger when right sidebar isn't docked) */}
-      <div className="mt-0.5 flex flex-col gap-1.5">
-        <div className="flex items-center justify-between px-1">
-          <span className="text-[11px] font-black uppercase tracking-widest text-slate-400">
-            Emotes
-          </span>
-          {onOpenChat && (
-            <button
-              type="button"
-              onClick={onOpenChat}
-              aria-label={
-                unreadChatCount > 0
-                  ? `Open room chat (${unreadChatCount} unread)`
-                  : "Open room chat"
-              }
-              className={cn(
-                "relative inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-all active:scale-95",
-                unreadChatCount > 0
-                  ? "border-amber-400/50 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25"
-                  : "border-white/12 bg-white/6 text-slate-200 hover:bg-white/12 hover:text-white",
-              )}
-            >
-              <MessageCircle className="size-3.5" />
-              <span>Chat</span>
-              {chatBadge && (
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-gradient-to-b from-[#ff4d64] to-[#e11d48] px-1 text-[9px] leading-none font-black tabular-nums text-white">
-                  {chatBadge}
-                </span>
-              )}
-            </button>
-          )}
-        </div>
-
-        <div className="rounded-2xl border border-white/6 bg-[#161822]/80 p-1.5 xl:p-2 backdrop-blur-md">
-          <div className="flex items-center justify-between gap-1">
-            {EMOTES.map((emoji) => (
+      {onEmote && (
+        <div className="mt-0.5 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[11px] font-black uppercase tracking-widest text-slate-400">
+              Emotes
+            </span>
+            {onOpenChat && (
               <button
-                key={emoji}
                 type="button"
-                onClick={() => onEmote(emoji)}
-                aria-label={`Send ${emoji} emote`}
-                className="flex size-9 xl:size-10 2xl:size-11 cursor-pointer items-center justify-center rounded-xl bg-white/5 text-lg xl:text-xl 2xl:text-2xl transition-transform hover:bg-white/15 hover:shadow-md active:scale-90 touch-manipulation"
+                onClick={onOpenChat}
+                aria-label={
+                  unreadChatCount > 0
+                    ? `Open room chat (${unreadChatCount} unread)`
+                    : "Open room chat"
+                }
+                className={cn(
+                  "relative inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-all active:scale-95",
+                  unreadChatCount > 0
+                    ? "border-amber-400/50 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25"
+                    : "border-white/12 bg-white/6 text-slate-200 hover:bg-white/12 hover:text-white",
+                )}
               >
-                {emoji}
+                <MessageCircle className="size-3.5" />
+                <span>Chat</span>
+                {chatBadge && (
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-gradient-to-b from-[#ff4d64] to-[#e11d48] px-1 text-[9px] leading-none font-black tabular-nums text-white">
+                    {chatBadge}
+                  </span>
+                )}
               </button>
-            ))}
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-white/6 bg-[#161822]/80 p-1.5 xl:p-2 backdrop-blur-md">
+            <div className="flex items-center justify-between gap-1">
+              {EMOTES.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => onEmote(emoji)}
+                  aria-label={`Send ${emoji} emote`}
+                  className="flex size-9 xl:size-10 2xl:size-11 cursor-pointer items-center justify-center rounded-xl bg-white/5 text-lg xl:text-xl 2xl:text-2xl transition-transform hover:bg-white/15 hover:shadow-md active:scale-90 touch-manipulation"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 });

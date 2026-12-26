@@ -13,14 +13,14 @@ import {
   Search,
   User,
 } from "lucide-react";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { LogoMark } from "@/components/Logo";
 import {
   resolveActiveNavTab,
   useProfileButtonHandlers,
 } from "@/hooks/useNavGestures";
-import { getPlayerInitial } from "@/lib/profile-utils";
+import { NavProfileAvatar } from "@/components/NavProfileAvatar";
 import { preloadChatsPage } from "@/lib/route-preload";
 import { cn } from "@/lib/utils";
 
@@ -92,7 +92,6 @@ export function DesktopNavRail({
 }: DesktopNavRailProps) {
   const location = useLocation();
   const navigate = useNavigate();
-  const [failedAvatarSrc, setFailedAvatarSrc] = useState<string | null>(null);
 
   const activeTab = resolveActiveNavTab(location.pathname);
   const isNotifsRoute = location.pathname === "/notifs";
@@ -107,10 +106,6 @@ export function DesktopNavRail({
   const isNotifsActive = isNotifsOpen || (!isSearchOpen && isNotifsRoute);
 
   const unreadBadge = formatUnreadBadgeCount(unreadNotifCount);
-  const hasAvatar = Boolean(
-    isSignedIn && userImage && failedAvatarSrc !== userImage,
-  );
-
   const openOrNavigateProfile = useCallback(() => {
     if (onOpenProfile) {
       onOpenProfile();
@@ -371,28 +366,11 @@ export function DesktopNavRail({
 
           <span className="relative inline-flex shrink-0 items-center justify-center transition-transform duration-150 group-hover:scale-105">
             {isSignedIn ? (
-              hasAvatar ? (
-                <img
-                  src={userImage!}
-                  alt=""
-                  onError={() => setFailedAvatarSrc(userImage ?? null)}
-                  className={cn(
-                    "size-9 rounded-full object-cover",
-                    isProfile
-                      ? "ring-2 ring-[#ec561a]"
-                      : "ring-1.5 ring-[#7c4e2e]/15",
-                  )}
-                />
-              ) : (
-                <span
-                  className={cn(
-                    "grid size-9 place-items-center rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-sm font-bold text-white shadow-xs",
-                    isProfile && "ring-2 ring-[#ec561a]/40",
-                  )}
-                >
-                  {getPlayerInitial(userName)}
-                </span>
-              )
+              <NavProfileAvatar
+                name={userName}
+                image={userImage}
+                active={isProfile}
+              />
             ) : (
               <span
                 className={cn(
@@ -407,7 +385,7 @@ export function DesktopNavRail({
               </span>
             )}
 
-            {isSignedIn && (
+            {isSignedIn && presence !== "online" && (
               <span
                 aria-hidden="true"
                 className={cn(

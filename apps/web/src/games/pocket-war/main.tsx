@@ -401,15 +401,17 @@ export function PocketWarMain({
             onLeaveMatch={onLeaveMatch ? handleOpenLeaveDialog : undefined}
           />
 
-          <ChatOverlay
-            messages={chatMessages}
-            currentUserId={currentUserId}
-            onSendMessage={handleSendChat}
-            isOpen={chatOpen}
-            onOpenChange={setChatOpen}
-            placement="setup"
-            isMobile={isMobile}
-          />
+          {roomChat.canChat && (
+            <ChatOverlay
+              messages={chatMessages}
+              currentUserId={currentUserId}
+              onSendMessage={handleSendChat}
+              isOpen={chatOpen}
+              onOpenChange={setChatOpen}
+              placement="setup"
+              isMobile={isMobile}
+            />
+          )}
         </>
       );
     }
@@ -437,7 +439,7 @@ export function PocketWarMain({
                 {winner ? `${winner.username} Wins!` : "Match Over"}
               </h2>
               <p className="mt-1 text-xs text-slate-400">
-                Rings & XP have been awarded automatically.
+                Your match rewards have been added to your profile.
               </p>
 
               {mvp && (
@@ -556,15 +558,17 @@ export function PocketWarMain({
             </div>
           </div>
 
-          <ChatOverlay
-            messages={chatMessages}
-            currentUserId={currentUserId}
-            onSendMessage={handleSendChat}
-            isOpen={chatOpen}
-            onOpenChange={setChatOpen}
-            placement="gameover"
-            isMobile={isMobile}
-          />
+          {roomChat.canChat && (
+            <ChatOverlay
+              messages={chatMessages}
+              currentUserId={currentUserId}
+              onSendMessage={handleSendChat}
+              isOpen={chatOpen}
+              onOpenChange={setChatOpen}
+              placement="gameover"
+              isMobile={isMobile}
+            />
+          )}
         </div>
       );
     }
@@ -584,22 +588,24 @@ export function PocketWarMain({
           chatFocused={chatFocused}
           onToggleMute={handleToggleMute}
           onToggleFullscreen={handleToggleFullscreen}
-          onOpenChat={handleOpenChat}
+          onOpenChat={roomChat.canChat ? handleOpenChat : undefined}
           onBackToRoom={onBackToRoom ? handleSafeBackToRoom : undefined}
           onLeaveMatch={onLeaveMatch ? handleOpenLeaveDialog : undefined}
           onKickPlayer={onKickPlayer}
         />
 
-        <ChatOverlay
-          messages={chatMessages}
-          currentUserId={currentUserId}
-          onSendMessage={handleSendChat}
-          onFocusChange={setChatFocused}
-          isOpen={chatOpen}
-          onOpenChange={setChatOpen}
-          placement="arena"
-          isMobile={isMobile}
-        />
+        {roomChat.canChat && (
+          <ChatOverlay
+            messages={chatMessages}
+            currentUserId={currentUserId}
+            onSendMessage={handleSendChat}
+            onFocusChange={setChatFocused}
+            isOpen={chatOpen}
+            onOpenChange={setChatOpen}
+            placement="arena"
+            isMobile={isMobile}
+          />
+        )}
       </>
     );
   };

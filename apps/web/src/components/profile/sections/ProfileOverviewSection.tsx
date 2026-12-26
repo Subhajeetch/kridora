@@ -4,8 +4,10 @@ import {
   ArrowUpRight,
   Calendar,
   Camera,
+  Images,
   Check,
   Coins,
+  Zap,
   Copy,
   Crown,
   Gamepad2,
@@ -362,6 +364,8 @@ export function ProfileOverviewSection({
                 <span className="absolute inset-0 grid place-items-center rounded-full bg-black/45 text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100">
                   {anyAvatarBusy ? (
                     <Loader2 className="size-5 animate-spin" />
+                  ) : identity.isGuest ? (
+                    <Images className="size-5" />
                   ) : (
                     <Camera className="size-5" />
                   )}
@@ -508,12 +512,19 @@ export function ProfileOverviewSection({
         <div className="rounded-2xl border border-[#7c4e2e]/10 bg-[#fcf7f2] p-3.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium text-muted-foreground">
-              Rings
+              {identity.isGuest ? "XP" : "Rings"}
             </span>
-            <Coins className="size-3.5 text-amber-600" />
+            {identity.isGuest ? (
+              <Zap className="size-3.5 text-primary" />
+            ) : (
+              <Coins className="size-3.5 text-amber-600" />
+            )}
           </div>
           <p className="mt-1 font-display text-lg font-bold tabular-nums text-foreground">
-            {ringsCount.toLocaleString()}
+            {(identity.isGuest
+              ? (me?.profile.xp ?? 0)
+              : ringsCount
+            ).toLocaleString()}
           </p>
         </div>
 
@@ -608,9 +619,9 @@ export function ProfileOverviewSection({
               Save your progress permanently
             </h3>
             <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground sm:text-sm">
-              Guest profiles inactive for 5 days are automatically cleared, and
-              XP levels unlock once you upgrade. Your Rings, wins, friends,
-              chats, and Player User ID transfer over automatically.
+              Guest profiles expire after 5 days of inactivity. Create an
+              account to keep your XP and player ID, earn Rings, chat with
+              friends and upload custom images.
             </p>
             <div className="mt-4 flex flex-wrap gap-2.5">
               <Button
@@ -714,7 +725,6 @@ export function ProfileOverviewSection({
         </div>
       </div>
 
-      {/* Avatar Picker (Male / Female smooth tabs + Custom 1:1 crop) */}
       <AvatarPickerDialog
         open={avatarPickerOpen}
         onOpenChange={setAvatarPickerOpen}
@@ -723,11 +733,10 @@ export function ProfileOverviewSection({
         busy={anyAvatarBusy}
         error={combinedAppearanceError}
         onSelectPreset={handleSelectPresetAvatar}
-        onUploadCustom={handleUploadCustomAvatar}
+        onUploadCustom={identity.isGuest ? null : handleUploadCustomAvatar}
         onRemoveAvatar={handleRemoveAvatar}
       />
 
-      {/* Banner Picker (Color + Custom 3:1 image upload & crop) */}
       <BannerPickerDialog
         open={bannerPickerOpen}
         onOpenChange={setBannerPickerOpen}
@@ -738,7 +747,7 @@ export function ProfileOverviewSection({
         busy={anyBannerBusy}
         error={combinedAppearanceError}
         onSaveColor={handleSaveBannerColor}
-        onUploadBanner={handleUploadBannerImage}
+        onUploadBanner={identity.isGuest ? null : handleUploadBannerImage}
         onRemoveBanner={handleRemoveBanner}
       />
     </div>

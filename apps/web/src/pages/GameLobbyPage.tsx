@@ -20,12 +20,10 @@ import {
   LogOut,
   Plus,
   Radio,
-  RefreshCw,
   ScrollText,
   Share2,
   Sparkles,
   Users,
-  WifiOff,
 } from "lucide-react";
 import {
   useCallback,
@@ -70,7 +68,6 @@ import {
   describeError,
   request,
   RequestError,
-  socket,
   waitForSocketConnected,
 } from "@/lib/socket";
 import { cn } from "@/lib/utils";
@@ -671,12 +668,6 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
             </div>
           </div>
 
-          <ConnectionNotice
-            isSignedIn={Boolean(session)}
-            connection={connection}
-            className="mt-3"
-          />
-
           {error && (!existingRoomError || !hasVisibleConflictBanner) && (
             <ErrorNotice
               error={error}
@@ -1036,12 +1027,6 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
                 </div>
               </div>
 
-              <ConnectionNotice
-                isSignedIn={Boolean(session)}
-                connection={connection}
-                className="mt-3"
-              />
-
               {error && (!existingRoomError || !hasVisibleConflictBanner) && (
                 <ErrorNotice
                   error={error}
@@ -1277,55 +1262,6 @@ function DetailRow({
       <dd className="text-right text-xs font-semibold text-foreground sm:text-[13px]">
         {value}
       </dd>
-    </div>
-  );
-}
-
-function ConnectionNotice({
-  isSignedIn,
-  connection,
-  className,
-}: {
-  isSignedIn: boolean;
-  connection: "idle" | "connecting" | "connected" | "disconnected";
-  className?: string;
-}) {
-  if (!isSignedIn || connection === "connected") return null;
-
-  const isDisconnected = connection === "disconnected";
-  return (
-    <div
-      role="status"
-      className={cn(
-        "flex items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-xs",
-        isDisconnected
-          ? "border-amber-200 bg-amber-50 text-amber-900"
-          : "border-[#7c4e2e]/10 bg-[#fcf7f2] text-muted-foreground",
-        className,
-      )}
-    >
-      <span className="inline-flex items-center gap-1.5 font-medium">
-        {isDisconnected ? (
-          <WifiOff className="size-3.5 shrink-0 text-amber-700" />
-        ) : (
-          <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
-        )}
-        <span>
-          {isDisconnected
-            ? "Connection lost. Reconnecting..."
-            : "Connecting to game server..."}
-        </span>
-      </span>
-      {isDisconnected && (
-        <button
-          type="button"
-          onClick={() => socket.connect()}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 shadow-2xs ring-1 ring-amber-300/70 transition hover:bg-amber-100"
-        >
-          <RefreshCw className="size-3" />
-          <span>Retry</span>
-        </button>
-      )}
     </div>
   );
 }

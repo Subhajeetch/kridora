@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import type { Database } from "../client";
 import {
   friendRequests,
@@ -181,7 +182,26 @@ export async function getBlockState(
   return "none";
 }
 
-/** Checks whether two users currently share an accepted friendship. */
+/** Existing friendships with legacy guests are dormant until registration. */
+function registeredFriendships(db: Database) {
+  const low = alias(user, "low");
+  const high = alias(user, "high");
+  return db
+    .select({
+      userLowId: friendships.userLowId,
+      userHighId: friendships.userHighId,
+    })
+    .from(friendships)
+    .innerJoin(
+      low,
+      and(eq(low.id, friendships.userLowId), eq(low.isAnonymous, false)),
+    )
+    .innerJoin(
+      high,
+      and(eq(high.id, friendships.userHighId), eq(high.isAnonymous, false)),
+    );
+}
+
 export async function areUsersFriends(
   db: Database,
   userA: string,
@@ -189,9 +209,7 @@ export async function areUsersFriends(
 ): Promise<boolean> {
   if (!userA || !userB || userA === userB) return false;
   const [low, high] = canonicalPair(userA, userB);
-  const [row] = await db
-    .select({ userLowId: friendships.userLowId })
-    .from(friendships)
+  const [row] = await registeredFriendships(db)
     .where(
       and(eq(friendships.userLowId, low), eq(friendships.userHighId, high)),
     )
@@ -251,16 +269,9 @@ export async function getUserFriendIds(
   db: Database,
   userId: string,
 ): Promise<string[]> {
-  const rows = await db
-    .select({
-      userLowId: friendships.userLowId,
-      userHighId: friendships.userHighId,
-    })
-    .from(friendships)
-    .where(
-      or(eq(friendships.userLowId, userId), eq(friendships.userHighId, userId)),
-    );
-
+  const rows = await registeredFriendships(db).where(
+    or(eq(friendships.userLowId, userId), eq(friendships.userHighId, userId)),
+  );
   return rows.map((row) =>
     row.userLowId === userId ? row.userHighId : row.userLowId,
   );
@@ -470,6 +481,7 @@ export async function getMutualFriends(
       SELECT vf.friend_id
       FROM viewer_friends vf
       INNER JOIN target_friends tf ON tf.friend_id = vf.friend_id
+      INNER JOIN user u ON u.id = vf.friend_id AND u.is_anonymous = 0
       INNER JOIN player_profiles pp ON pp.user_id = vf.friend_id
       WHERE pp.numeric_id IS NOT NULL
         AND vf.friend_id <> ${viewerId}
@@ -927,7 +939,7 @@ export async function listSocialOverview(
       })
       .from(user)
       .innerJoin(playerProfiles, eq(playerProfiles.userId, user.id))
-      .where(inArray(user.id, allPeerIds)),
+      .where(and(inArray(user.id, allPeerIds), eq(user.isAnonymous, false))),
     getUsersStatusMap(db, friendIds),
   ]);
 

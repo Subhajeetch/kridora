@@ -34,15 +34,17 @@ import {
   type UpdateMuteResponse,
 } from "@kridora/shared";
 import { Hono } from "hono";
+import { assertSocialTarget } from "../../lib/account";
 import type { WaitUntilContext } from "../../lib/db";
 import { ApiError } from "../../lib/errors";
 import {
   applyPrivateNoStoreHeaders,
   createEndpointRateLimiter,
   getWaitUntilCtx,
+  sanitizeProfileAvatar,
   sanitizePublicImageUrl,
 } from "../../lib/rate-limit";
-import { requireAuth, sessionMiddleware } from "../../middleware/security";
+import { requireAccount, sessionMiddleware } from "../../middleware/security";
 import {
   getUserRoomInviteInfoFromHub,
   pushMultiUserEventsInHub,
@@ -109,7 +111,7 @@ function toConversationDTO(
     peer: {
       numericId: row.peer.numericId,
       name: row.peer.name,
-      image: sanitizePublicImageUrl(row.peer.image),
+      image: sanitizeProfileAvatar(row.peer.image, row.peer.isAnonymous),
       isAnonymous: row.peer.isAnonymous,
       isVerified: row.peer.isVerified,
       presence:
@@ -214,8 +216,7 @@ async function dispatchChatMessageEvents(
 
 export const chatsRoutes = new Hono<AppContext>();
 
-chatsRoutes.use("/chats", sessionMiddleware, requireAuth);
-chatsRoutes.use("/chats/*", sessionMiddleware, requireAuth);
+chatsRoutes.use("/chats/*", sessionMiddleware, requireAccount);
 
 /** GET /api/chats — Lists all DM conversations for the authenticated user. */
 chatsRoutes.get("/chats", async (c) => {
@@ -259,6 +260,7 @@ chatsRoutes.post("/chats/dm", async (c) => {
     );
   }
 
+  assertSocialTarget(target);
   const conv = await getOrCreateDmConversation(db, user.id, target.userId);
   const onlineSet =
     conv.blockState === "none"
@@ -394,6 +396,7 @@ chatsRoutes.post("/chats/dm/room-invite", async (c) => {
       "This player profile could not be found.",
     );
   }
+  assertSocialTarget(target);
   if (target.userId === user.id) {
     throw new ApiError(
       "CANNOT_MESSAGE_SELF",

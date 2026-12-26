@@ -24,6 +24,7 @@ import {
   type LudoPlayerState,
 } from "@kridora/shared";
 import { rollSecureDie } from "../lib/crypto";
+import { assertRegisteredAccount } from "../lib/account";
 import { ApiError } from "../lib/errors";
 import type { PlayerPlacementReward, ServerGameModule } from "./types";
 
@@ -401,6 +402,7 @@ export const ludoGameModule: ServerGameModule<LudoGameState> = {
       }
 
       case "emote": {
+        assertRegisteredAccount(user);
         const { emoji } = ludoEmoteSchema.parse(rawPayload);
         const player = state.players.find((p) => p.userId === user.id);
         if (!player) {

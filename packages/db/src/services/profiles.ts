@@ -217,18 +217,12 @@ export async function getPublicUserProfileByNumericId(
   };
 }
 
-/**
- * Grants XP to a player profile.
- * Only verified accounts (with an email) receive XP and level progression.
- * Guest accounts and unverified accounts are skipped.
- */
+/** Guests earn XP only. Registered players need a verified email to earn XP. */
 export async function grantXp(
   db: Database,
   userId: string,
   amount: number,
-): Promise<{ awarded: boolean; newXp: number }> {
-  if (amount <= 0) return { awarded: false, newXp: 0 };
-
+): Promise<{ awarded: boolean; newXp: number; isAnonymous: boolean }> {
   const [u] = await db
     .select({
       isAnonymous: user.isAnonymous,
@@ -238,9 +232,11 @@ export async function grantXp(
     .where(eq(user.id, userId))
     .limit(1);
 
-  if (!u || u.isAnonymous || !u.emailVerified) {
+  if (!u) throw new Error("Cannot grant XP to a missing player.");
+  const { isAnonymous } = u;
+  if (amount <= 0 || (!isAnonymous && !u.emailVerified)) {
     const profile = await ensureProfile(db, userId);
-    return { awarded: false, newXp: profile.xp };
+    return { awarded: false, newXp: profile.xp, isAnonymous };
   }
 
   const [updated] = await db
@@ -251,7 +247,7 @@ export async function grantXp(
     .where(eq(playerProfiles.userId, userId))
     .returning({ xp: playerProfiles.xp });
 
-  return { awarded: true, newXp: updated ? updated.xp : 0 };
+  return { awarded: Boolean(updated), newXp: updated?.xp ?? 0, isAnonymous };
 }
 
 export interface MergeGuestProfileResult {

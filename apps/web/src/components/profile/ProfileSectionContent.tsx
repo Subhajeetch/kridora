@@ -1,3 +1,4 @@
+import { SocialAccountPrompt } from "@/components/social/SocialAccountPrompt";
 import type { ProfileSectionId } from "./profile-sections";
 import type { ProfileSectionContext } from "./profile-types";
 import { AudioSettingsSection } from "./sections/AudioSettingsSection";
@@ -17,6 +18,18 @@ export function ProfileSectionContent({
   sectionId,
   context,
 }: ProfileSectionContentProps) {
+  if (
+    context.identity.isGuest &&
+    (sectionId === "friends" || sectionId === "status")
+  ) {
+    return (
+      <SocialAccountPrompt
+        feature={sectionId}
+        isGuest
+        onAuth={context.onOpenAuthDialog}
+      />
+    );
+  }
   switch (sectionId) {
     case "overview":
       return <ProfileOverviewSection {...context} />;

@@ -992,7 +992,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
             }
             onRoll={handleRoll}
             onPass={handlePass}
-            onEmote={handleSendEmote}
+            onEmote={roomChat.canChat ? handleSendEmote : undefined}
             activeEmotes={activeEmotes}
             playerAvatars={playerAvatars}
             onOpenChat={!isDesktopChatDocked ? handleOpenChat : undefined}
@@ -1017,7 +1017,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
           }
           onRoll={handleRoll}
           onPass={handlePass}
-          onEmote={handleSendEmote}
+          onEmote={roomChat.canChat ? handleSendEmote : undefined}
           activeEmotes={activeEmotes}
           playerAvatars={playerAvatars}
           unreadChatCount={roomChat.unreadCount}
@@ -1073,7 +1073,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
       </div>
 
       {/* REGION 2: DOCKED RIGHT-SIDE ROOM CHAT RAIL ON DESKTOP (lg+, 1024px+) */}
-      {isDesktopChatDocked && (
+      {roomChat.canChat && isDesktopChatDocked && (
         <aside
           aria-label="Room Chat"
           className="relative z-20 flex h-full min-h-0 w-[264px] shrink-0 flex-col border-l border-white/10 bg-[#0f111c]/90 backdrop-blur-xl xl:w-[300px] 2xl:w-[340px]"
@@ -1094,7 +1094,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
       )}
 
       {/* MOBILE / TABLET ROOM CHAT SHEET (< lg) — portaled strictly inside gameRootEl */}
-      {!isDesktopChatDocked && (
+      {roomChat.canChat && !isDesktopChatDocked && (
         <Drawer
           open={chatSheetOpen}
           onOpenChange={setChatSheetOpen}
