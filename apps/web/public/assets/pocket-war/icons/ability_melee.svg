@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="148" height="148" viewBox="0 0 74 74">
+<defs>
+<linearGradient id="steel" x2="0" y2="1">
+<stop stop-color="#c4d2d6"/><stop offset=".22" stop-color="#646f75"/><stop offset=".5" stop-color="#39424b"/><stop offset="1" stop-color="#19232f"/>
+</linearGradient>
+<linearGradient id="grip" x2="0" y2="1"><stop stop-color="#636967"/><stop offset=".4" stop-color="#353b3d"/><stop offset="1" stop-color="#13191e"/></linearGradient>
+<linearGradient id="olive" x2=".85" y2=".55"><stop stop-color="#c7c269"/><stop offset=".43" stop-color="#758341"/><stop offset="1" stop-color="#383e24"/></linearGradient>
+</defs>
+<g fill="url(#steel)" stroke="#0c121a" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+<path d="M6 7l18 5 36 34-12 13L12 24Z"/><path d="M16 16l32 31" stroke="#e8f5fb"/><path d="M37 57l22-23 6 5-7 8 14 16-9 9-15-16-6 7z" fill="url(#olive)"/>
+</g>
+</svg>

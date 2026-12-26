@@ -30,7 +30,7 @@ import {
   type PocketWarActionPayload,
   type PocketWarCharacterId,
   type PocketWarChatMessage,
-  type PocketWarMapId,
+  type PocketWarRules,
   type PocketWarState,
 } from "./types";
 
@@ -303,10 +303,10 @@ export function PocketWarMain({
     [dispatchAction],
   );
 
-  const handleSelectMap = useCallback(
-    (mapId: PocketWarMapId) => {
+  const handleSetRules = useCallback(
+    (rules: PocketWarRules) => {
       if (!isHost) return;
-      dispatchAction({ type: "select_map", mapId });
+      dispatchAction({ type: "set_rules", rules });
     },
     [dispatchAction, isHost],
   );
@@ -394,7 +394,7 @@ export function PocketWarMain({
             onToggleFullscreen={handleToggleFullscreen}
             onSelectCharacter={handleSelectCharacter}
             onToggleReady={handleToggleReady}
-            onSelectMap={handleSelectMap}
+            onSetRules={handleSetRules}
             onForceStart={handleForceStart}
             onRefreshState={onRefreshState}
             onBackToRoom={onBackToRoom ? handleSafeBackToRoom : undefined}
@@ -497,7 +497,7 @@ export function PocketWarMain({
                         title="Lives left"
                       >
                         <Heart className="h-3.5 w-3.5 fill-rose-500 text-rose-400" />
-                        <span className="font-bold">{p.livesLeft}</span>
+                        <span className="font-bold">× {p.livesLeft}</span>
                       </span>
                       <span className="flex items-center gap-1 font-bold text-amber-300">
                         <Swords className="h-3.5 w-3.5" />

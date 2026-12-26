@@ -33,42 +33,21 @@
   padding-left: max(env(safe-area-inset-left, 0px), 8px);
 }
 
-.angledPanel {
-  background: linear-gradient(
-    180deg,
-    rgba(241, 245, 249, 0.24) 0%,
-    rgba(15, 23, 42, 0.72) 100%
-  );
-  border: 2px solid rgba(255, 255, 255, 0.85);
+.angledPanel,
+.hudCircleBtn {
+  background: linear-gradient(155deg, #172e40ed, #081925e0);
+  border: 1.5px solid #d2f6ffb8;
   box-shadow:
-    0 6px 18px rgba(2, 6, 23, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.32);
-  backdrop-filter: blur(6px);
+    0 3px 7px #06111f55,
+    inset 0 1px #ffffff36;
 }
-
-.angledPanelLeft {
-  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+.angledPanel {
+  border-radius: 14px;
 }
-
-.angledPanelRight {
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 14px 100%);
-}
-
 .hudCircleBtn {
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
-  background: radial-gradient(
-    circle at 35% 30%,
-    rgba(255, 255, 255, 0.32),
-    rgba(15, 23, 42, 0.62) 72%
-  );
-  border: 2.5px solid rgba(255, 255, 255, 0.9);
-  box-shadow:
-    0 5px 14px rgba(2, 6, 23, 0.45),
-    inset 0 1px 2px rgba(255, 255, 255, 0.35);
-  backdrop-filter: blur(4px);
 }
-
 .touchZone {
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
@@ -140,7 +119,7 @@
 
 @media (max-height: 430px) {
   .compactTopScale {
-    transform: scale(0.88);
+    transform: scale(0.78);
     transform-origin: top center;
   }
 
@@ -152,6 +131,15 @@
   .compactTopRightScale {
     transform: scale(0.86);
     transform-origin: top right;
+  }
+}
+
+@media (max-height: 430px) {
+  .compactTopScale {
+    margin-inline: -11%;
+  }
+  .angledPanel {
+    padding-block: 0.35rem;
   }
 }
 

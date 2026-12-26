@@ -1,4 +1,5 @@
 import {
+  Polygon,
   Box,
   Chain,
   Circle,
@@ -12,6 +13,7 @@ import {
 } from "planck";
 import {
   POCKET_WAR_LIMITS,
+  platformOutline,
   type CharacterDefinition,
   type CollisionMapData,
   type DestructibleBlockState,
@@ -37,6 +39,7 @@ export interface FixtureUserData {
 }
 
 export interface SoldierControlInput {
+  infiniteFuel?: boolean;
   moveX: number; // -1..1
   boost: boolean;
   dropThrough: boolean;
@@ -67,6 +70,7 @@ export interface SoldierStepEvents {
 }
 
 export interface GrenadeBodyState {
+  inputSeq: number;
   id: number;
   ownerId: string;
   body: Body;
@@ -380,13 +384,9 @@ export class PocketWarPhysicsWorld {
   }
 
   private addPlatformFixture(body: Body, plat: PlatformRect): void {
-    const cx = pxToM(plat.x + plat.width * 0.5);
-    const cy = pxToM(plat.y + plat.height * 0.5);
-    const hx = pxToM(plat.width * 0.5);
-    const hy = pxToM(plat.height * 0.5);
-
+    const points = platformOutline(plat);
     body.createFixture({
-      shape: new Box(hx, hy, new Vec2(cx, cy), 0),
+      shape: new Polygon(points.map(([x, y]) => new Vec2(pxToM(x), pxToM(y)))),
       friction: 0.45,
       restitution: 0.02,
       filterCategoryBits: plat.isOneWay ? CAT_ONE_WAY : CAT_TERRAIN,
@@ -399,12 +399,7 @@ export class PocketWarPhysicsWorld {
 
     this.collisionChains.push({
       loop: true,
-      points: [
-        [plat.x, plat.y],
-        [plat.x + plat.width, plat.y],
-        [plat.x + plat.width, plat.y + plat.height],
-        [plat.x, plat.y + plat.height],
-      ],
+      points,
     });
   }
 
@@ -601,6 +596,10 @@ export class PocketWarPhysicsWorld {
       vx -= step;
     }
 
+    if (input.infiniteFuel) {
+      soldier.jetpackFuel = 100;
+      soldier.overheatedUntil = 0;
+    }
     const isOverheated = nowMs < soldier.overheatedUntil;
     const wantsBoost =
       input.boost && !isOverheated && soldier.jetpackFuel > 0.5;
@@ -613,7 +612,8 @@ export class PocketWarPhysicsWorld {
       vy -= thrustPx * dt;
       soldier.jetpackFuel = Math.max(
         0,
-        soldier.jetpackFuel - charDef.jetpackDrainPerSec * dt,
+        soldier.jetpackFuel -
+          (input.infiniteFuel ? 0 : charDef.jetpackDrainPerSec * dt),
       );
       soldier.lastBoostAt = nowMs;
       if (soldier.jetpackFuel <= 0.5) {
@@ -678,6 +678,26 @@ export class PocketWarPhysicsWorld {
     };
   }
 
+  // Launch on the near side of cover, even when pressed against a crate.
+  muzzle(x: number, y: number, angle: number) {
+    const endX = x + Math.cos(angle) * 28;
+    const endY = y - 2 + Math.sin(angle) * 28;
+    const hit = this.rayCastSegment(x, y, endX, endY, "", []);
+    return hit.hit
+      ? { x: hit.x + hit.nx * 1.5, y: hit.y + hit.ny * 1.5 }
+      : { x: endX, y: endY };
+  }
+
+  grenadeLaunch(x: number, y: number, angle: number, vx: number, vy: number) {
+    const launch = computeGrenadeLaunch(x, y, angle, vx, vy);
+    const hit = this.rayCastSegment(x, y, launch.x, launch.y, "", []);
+    if (hit.hit) {
+      launch.x = hit.x + hit.nx * 10;
+      launch.y = hit.y + hit.ny * 10;
+    }
+    return launch;
+  }
+
   spawnGrenade(
     id: number,
     ownerId: string,
@@ -685,6 +705,7 @@ export class PocketWarPhysicsWorld {
     yPx: number,
     vxPx: number,
     vyPx: number,
+    inputSeq: number,
   ): GrenadeBodyState {
     const body = this.world.createBody({
       type: "dynamic",
@@ -706,6 +727,7 @@ export class PocketWarPhysicsWorld {
     });
 
     const g: GrenadeBodyState = {
+      inputSeq,
       id,
       ownerId,
       body,

@@ -1,8 +1,9 @@
+import { ProjectilePrediction } from "./ProjectilePrediction";
 import { socket } from "@/lib/socket";
 import {
   CHARACTER_CATALOG,
+  DEFAULT_POCKET_WAR_SETTINGS,
   EVENT_KIND_PLAYER_RESPAWN,
-  GRAVITY_PX,
   INPUT_FLAG_BOOST,
   INPUT_FLAG_DROP,
   INPUT_FLAG_MELEE,
@@ -26,13 +27,10 @@ import {
   PW_BIN_TYPE_INPUT,
   PocketWarPhysicsWorld,
   WEAPON_CATALOG,
-  computeGrenadeLaunch,
   decodeServerSnapshot,
   encodeClientInput,
-  killWeaponIdToIndex,
   mToPx,
   unpackPlayerTuple,
-  type CollisionMapData,
   type HudTelemetry,
   type InputControlFrame,
   type MapDefinition,
@@ -92,7 +90,7 @@ interface PendingInputEntry {
 }
 
 interface BufferedSnapshotFrame {
-  receivedAt: number;
+  serverMs: number;
   tick: number;
   players: Map<string, SnapshotPlayerState>;
   projectiles: Map<number, SnapshotProjectileTuple>;
@@ -113,7 +111,7 @@ interface PlayerRosterMeta {
   connected: boolean;
 }
 
-const INTERP_DELAY_MS = 100;
+const INTERP_DELAY_MS = 75;
 const PROJECTILE_INTERP_DELAY_MS = 55;
 const MAX_EXTRAPOLATION_MS = 80;
 const MAX_PENDING_INPUTS = 90;
@@ -131,17 +129,6 @@ const EDGE_ACTION_MASK =
   INPUT_FLAG_MELEE |
   INPUT_FLAG_SWITCH_WEAPON |
   INPUT_FLAG_PICKUP;
-
-interface PredictedProjectilePreview {
-  id: number;
-  kind: number;
-  killWeaponIdx: number;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  expiresAt: number;
-}
 
 interface SentSnapshotSample {
   x: number;
@@ -167,13 +154,14 @@ function lerpAngle(current: number, target: number, factor: number): number {
  * - Runs shared Planck.js `PocketWarPhysicsWorld` at fixed 60 Hz for local prediction.
  * - Streams compact msgpack `ClientInputPacket` frames at ~30 Hz (or immediately on edge triggers).
  * - Reconciles against server `acks[userId]` with unacked input replay + exponential visual smoothing.
- * - Smoothly interpolates remote players & projectiles via a 100 ms jitter buffer.
+ * - Uses server timestamps and observed network jitter for remote interpolation.
  */
 export class PocketWarNetClient {
   private readonly localUserId: string;
+  private readonly rules: PocketWarState["settings"];
   private readonly callbacks: NetClientCallbacks;
-  private map: MapDefinition;
-  private physics: PocketWarPhysicsWorld;
+  private readonly map: MapDefinition;
+  private readonly physics: PocketWarPhysicsWorld;
 
   private rosterMeta = new Map<string, PlayerRosterMeta>();
   private latestPlayers = new Map<string, SnapshotPlayerState>();
@@ -188,24 +176,27 @@ export class PocketWarNetClient {
   private soloWaitEndsAt: number | null = null;
 
   private stepsSinceLastSend = 0;
+  private unsentControl: InputControlFrame | null = null;
   private lastInputSendAt = 0;
   private lastLocalBombAt = 0;
-  private lastLocalShotAtPerf = 0;
+  private lastLocalShotAtPerf = -Infinity;
   private localReloadingUntil = 0;
   private localSwitchOverride: { slot: 0 | 1; until: number } | null = null;
-  private nextPredictedProjId = -1;
-  private predictedProjectiles: PredictedProjectilePreview[] = [];
-  private knownServerProjIds = new Set<number>();
+  private readonly projectiles: ProjectilePrediction;
+  private serverOffsetMs: number | null = null;
+  private jitterMs = 0;
+  private lastArrival = 0;
+  private lastRemoteTime = 0;
   private sentSnapshots = new Map<number, SentSnapshotSample>();
   private unackedShots: Array<{ seq: number; weaponId: WeaponId }> = [];
   private unackedBombs: number[] = [];
-  private predictedShotAcksPending = 0;
+  private predictedShots = new Set<number>();
 
   private localX = 680;
   private localY = 390;
   private localVx = 0;
   private localVy = 0;
-  private localAimAngle = 0;
+  private renderRemainder = 0;
   private localGrounded = false;
   private localInWater = false;
   private localBoosting = false;
@@ -223,15 +214,16 @@ export class PocketWarNetClient {
     initialState: PocketWarState,
     localUserId: string,
     callbacks: NetClientCallbacks,
-    collisionData?: CollisionMapData | null,
   ) {
     this.localUserId = localUserId;
+    this.rules = { ...DEFAULT_POCKET_WAR_SETTINGS, ...initialState.settings };
     this.callbacks = callbacks;
     this.map = MAP_CATALOG[initialState.settings.mapId];
-    this.physics = new PocketWarPhysicsWorld(
+    this.physics = new PocketWarPhysicsWorld(this.map, initialState.blocks);
+    this.projectiles = new ProjectilePrediction(
       this.map,
       initialState.blocks,
-      collisionData,
+      localUserId,
     );
     this.soloWaitEndsAt = initialState.soloWaitEndsAt;
 
@@ -272,48 +264,6 @@ export class PocketWarNetClient {
 
   public getSoloWaitEndsAt(): number | null {
     return this.soloWaitEndsAt;
-  }
-
-  /**
-   * Rebuilds the client Planck world seamlessly when `collision.json` finishes
-   * loading asynchronously, preserving the local soldier's live position & velocity.
-   */
-  public applyCollisionData(
-    collisionData: CollisionMapData,
-    currentState: PocketWarState,
-  ): void {
-    const blocksCopy = { ...currentState.blocks };
-    for (const id of this.destroyedBlockIds) {
-      const blk = blocksCopy[id];
-      if (blk) {
-        blocksCopy[id] = { ...blk, destroyed: true, hp: 0 };
-      }
-    }
-
-    const nextWorld = new PocketWarPhysicsWorld(
-      this.map,
-      blocksCopy,
-      collisionData,
-    );
-
-    if (this.localAlive) {
-      const soldier = nextWorld.ensureSoldier(
-        this.localUserId,
-        this.localX,
-        this.localY,
-      );
-      nextWorld.teleportSoldier(
-        this.localUserId,
-        this.localX,
-        this.localY,
-        this.localVx,
-        this.localVy,
-      );
-      soldier.jetpackFuel = this.localFuel;
-      soldier.overheatedUntil = this.localOverheatedUntil;
-    }
-
-    this.physics = nextWorld;
   }
 
   /**
@@ -392,7 +342,7 @@ export class PocketWarNetClient {
         this.localY = p.y;
         this.localVx = p.vx;
         this.localVy = p.vy;
-        this.localAimAngle = p.aimAngle;
+
         this.localFuel = p.jetpackFuel;
         this.localAlive = p.isAlive;
         if (p.isAlive) {
@@ -441,8 +391,9 @@ export class PocketWarNetClient {
    * Runs one fixed 60 Hz (`POCKET_WAR_LIMITS.FIXED_DT`) prediction tick for the local soldier.
    */
   public stepPrediction(frame: InputControlFrame, nowMs: number): void {
-    this.localAimAngle = frame.aimAngle;
     this.stepsSinceLastSend += 1;
+    this.unsentControl = frame;
+    this.projectiles.step(nowMs);
 
     if (!this.localAlive) {
       this.localBoosting = false;
@@ -464,6 +415,7 @@ export class PocketWarNetClient {
         boost: frame.boost,
         dropThrough: frame.dropThrough,
         isScoped: frame.isScoped,
+        infiniteFuel: this.rules.infiniteFuel,
       },
       charDef,
       POCKET_WAR_LIMITS.FIXED_DT,
@@ -492,45 +444,6 @@ export class PocketWarNetClient {
       this.localBoosting,
       this.localFuel,
     );
-
-    if (this.predictedProjectiles.length > 0) {
-      const dt = POCKET_WAR_LIMITS.FIXED_DT;
-      for (let i = this.predictedProjectiles.length - 1; i >= 0; i--) {
-        const g = this.predictedProjectiles[i]!;
-        if (nowMs >= g.expiresAt) {
-          this.predictedProjectiles.splice(i, 1);
-          continue;
-        }
-        const isBomb = g.kind === PROJ_KIND_BOMB;
-        const nx = g.x + g.vx * dt;
-        const ny = g.y + g.vy * dt + (isBomb ? 0.5 * GRAVITY_PX * dt * dt : 0);
-        const hit = this.physics.rayCastSegment(
-          g.x,
-          g.y,
-          nx,
-          ny,
-          this.localUserId,
-          [],
-        );
-        if (hit.hit) {
-          if (isBomb) {
-            const dot = g.vx * hit.nx + g.vy * hit.ny;
-            g.vx = (g.vx - 2 * dot * hit.nx) * 0.45;
-            g.vy = (g.vy - 2 * dot * hit.ny) * 0.45;
-            g.x = hit.x + hit.nx * 3;
-            g.y = hit.y + hit.ny * 3;
-          } else {
-            this.predictedProjectiles.splice(i, 1);
-          }
-        } else {
-          g.x = nx;
-          g.y = ny;
-          if (isBomb) {
-            g.vy += GRAVITY_PX * dt;
-          }
-        }
-      }
-    }
   }
 
   public setLocalActiveSlotOverride(slot: 0 | 1): void {
@@ -542,12 +455,8 @@ export class PocketWarNetClient {
     this.localReloadingUntil = nowEpochMs + def.reloadTimeMs;
   }
 
-  public consumePredictedShotAck(): boolean {
-    if (this.predictedShotAcksPending > 0) {
-      this.predictedShotAcksPending -= 1;
-      return true;
-    }
-    return false;
+  public consumePredictedShotAck(seq: number | undefined): boolean {
+    return seq !== undefined && this.predictedShots.delete(seq);
   }
 
   public getRemoteHitTargets(): PlayerHitboxTarget[] {
@@ -602,7 +511,7 @@ export class PocketWarNetClient {
     );
     const isReloading =
       serverReloading || nowEpochMs < this.localReloadingUntil;
-    const baseBombs = me?.bombsLeft ?? charDef.startingBombs;
+    const baseBombs = me?.bombsLeft ?? this.rules.startingGrenades;
     const predictedBombsLeft = Math.max(
       0,
       baseBombs - this.unackedBombs.length,
@@ -618,6 +527,29 @@ export class PocketWarNetClient {
     };
   }
 
+  // A packet describes one continuous movement. Finish it before a direction
+  // reversal, even when the next input is an instant, zero-step throw.
+  public flushMovementChange(
+    next: InputControlFrame,
+    nowPerfMs: number,
+    nowEpochMs: number,
+  ): void {
+    const prev = this.unsentControl;
+    if (!prev || !this.stepsSinceLastSend || !this.localAlive) return;
+    if (
+      Math.sign(prev.moveX) === Math.sign(next.moveX) &&
+      prev.boost === next.boost &&
+      prev.dropThrough === next.dropThrough &&
+      prev.isScoped === next.isScoped
+    )
+      return;
+    const flags =
+      (prev.boost ? INPUT_FLAG_BOOST : 0) |
+      (prev.dropThrough ? INPUT_FLAG_DROP : 0) |
+      (prev.isScoped ? INPUT_FLAG_SCOPED : 0);
+    this.maybeSendInput(prev, flags, nowPerfMs, nowEpochMs, false, true);
+  }
+
   /**
    * Sends a binary `ClientInputPacket` at 30 Hz (or immediately on edge triggers & local shots).
    */
@@ -627,6 +559,7 @@ export class PocketWarNetClient {
     nowPerfMs: number,
     nowEpochMs: number,
     shootPressed = false,
+    flushMovement = false,
   ): void {
     const wState = this.resolveLocalWeaponState(frame, nowEpochMs);
     const wDef = WEAPON_CATALOG[wState.weaponId];
@@ -642,7 +575,7 @@ export class PocketWarNetClient {
     const due =
       nowPerfMs - this.lastInputSendAt >= INPUT_SEND_INTERVAL_MS &&
       this.stepsSinceLastSend > 0;
-    if (!due && !hasEdgeAction) return;
+    if (!due && !hasEdgeAction && !flushMovement) return;
 
     this.lastInputSendAt = nowPerfMs;
     const steps = Math.min(6, this.stepsSinceLastSend);
@@ -653,25 +586,26 @@ export class PocketWarNetClient {
     if (canLocalShootNow) {
       this.lastLocalShotAtPerf = nowPerfMs;
       this.unackedShots.push({ seq, weaponId: wState.weaponId });
-      this.predictedShotAcksPending = Math.min(
-        8,
-        this.predictedShotAcksPending + 1,
+      this.predictedShots.add(seq);
+
+      const pos = this.getLocalRenderPosition();
+      const { x: originX, y: originY } = this.physics.muzzle(
+        pos.x,
+        pos.y,
+        frame.aimAngle,
       );
-
-      const originX = this.localX + Math.cos(frame.aimAngle) * 28;
-      const originY = this.localY - 2 + Math.sin(frame.aimAngle) * 28;
-
       if (wDef.projectileType === "rocket") {
-        this.predictedProjectiles.push({
-          id: this.nextPredictedProjId--,
-          kind: PROJ_KIND_ROCKET,
-          killWeaponIdx: killWeaponIdToIndex("rpg7"),
-          x: originX,
-          y: originY,
-          vx: Math.cos(frame.aimAngle) * wDef.bulletSpeed,
-          vy: Math.sin(frame.aimAngle) * wDef.bulletSpeed,
-          expiresAt: nowEpochMs + 450,
-        });
+        this.projectiles.launch(
+          seq,
+          PROJ_KIND_ROCKET,
+          {
+            x: originX,
+            y: originY,
+            vx: Math.cos(frame.aimAngle) * wDef.bulletSpeed,
+            vy: Math.sin(frame.aimAngle) * wDef.bulletSpeed,
+          },
+          nowEpochMs,
+        );
       }
 
       this.callbacks.onLocalShot(
@@ -695,23 +629,15 @@ export class PocketWarNetClient {
         this.lastLocalBombAt = nowEpochMs;
         this.unackedBombs.push(seq);
         this.triggerThrowAnim(this.localUserId);
-        const launch = computeGrenadeLaunch(
-          this.localX,
-          this.localY,
+        const pos = this.getLocalRenderPosition();
+        const launch = this.physics.grenadeLaunch(
+          pos.x,
+          pos.y,
           frame.aimAngle,
           this.localVx,
           this.localVy,
         );
-        this.predictedProjectiles.push({
-          id: this.nextPredictedProjId--,
-          kind: PROJ_KIND_BOMB,
-          killWeaponIdx: killWeaponIdToIndex("grenade"),
-          x: launch.x,
-          y: launch.y,
-          vx: launch.vx,
-          vy: launch.vy,
-          expiresAt: nowEpochMs + 450,
-        });
+        this.projectiles.launch(seq, PROJ_KIND_BOMB, launch, nowEpochMs);
       }
     }
     const packetBytes = encodeClientInput({
@@ -721,7 +647,9 @@ export class PocketWarNetClient {
       fl: flags,
       aim: Math.max(-6284, Math.min(6284, Math.round(frame.aimAngle * 1000))),
       sl: frame.activeSlot,
-      ct: this.lastServerTick,
+      ct:
+        this.findInterpBracket(this.lastRemoteTime).before?.tick ??
+        this.lastServerTick,
       st: steps,
     });
 
@@ -796,7 +724,17 @@ export class PocketWarNetClient {
   private handleBinaryFrame(bytes: Uint8Array): void {
     const pkt = decodeServerSnapshot(bytes);
     if (!pkt) return;
-    if (pkt.tick <= this.lastServerTick) return;
+    if (pkt.tick <= this.lastServerTick) {
+      // A Durable Object can be recreated and start its tick counter over.
+      // Only accept a new timeline when its server clock has advanced.
+      if (pkt.st <= (this.snapshotBuffer.at(-1)?.serverMs ?? 0)) return;
+      this.snapshotBuffer.length = 0;
+      this.pendingInputs = [];
+      this.sentSnapshots.clear();
+      this.unackedShots = [];
+      this.unackedBombs = [];
+      this.predictedShots.clear();
+    }
 
     this.lastServerTick = pkt.tick;
     this.soloWaitEndsAt = pkt.solo;
@@ -806,6 +744,7 @@ export class PocketWarNetClient {
       if (!this.destroyedBlockIds.has(blockId)) {
         this.destroyedBlockIds.add(blockId);
         this.physics.removeBlock(blockId);
+        this.projectiles.removeBlock(blockId);
       }
     }
 
@@ -827,35 +766,36 @@ export class PocketWarNetClient {
     }
 
     const projMap = new Map<number, SnapshotProjectileTuple>();
-    const activeProjIds = new Set<number>();
-    for (const pr of pkt.pr) {
-      projMap.set(pr[0], pr);
-      activeProjIds.add(pr[0]);
-      if (
-        (pr[1] === PROJ_KIND_BOMB || pr[1] === PROJ_KIND_ROCKET) &&
-        !this.knownServerProjIds.has(pr[0]) &&
-        this.predictedProjectiles.length > 0
-      ) {
-        let bestIdx = -1;
-        let bestDist = 360;
-        for (let i = 0; i < this.predictedProjectiles.length; i++) {
-          const pg = this.predictedProjectiles[i]!;
-          if (pg.kind !== pr[1]) continue;
-          const d = Math.hypot(pg.x - pr[2], pg.y - pr[3]);
-          if (d < bestDist) {
-            bestDist = d;
-            bestIdx = i;
-          }
-        }
-        if (bestIdx >= 0) {
-          this.predictedProjectiles.splice(bestIdx, 1);
-        }
-      }
+    this.projectiles.reconcile(pkt.pr, pkt.acks[this.localUserId] ?? 0);
+    for (const pr of pkt.pr)
+      if (!this.projectiles.owns(pr)) projMap.set(pr[0], pr);
+    const arrival = performance.now();
+    const offset = arrival - pkt.st;
+    const previous = this.snapshotBuffer.at(-1);
+    // Timestamp by simulation time so bunched WebSocket packets still have
+    // distinct positions on the playback timeline. Absorb clock drift slowly.
+    if (
+      !previous ||
+      this.serverOffsetMs === null ||
+      Math.abs(offset - this.serverOffsetMs) > 1000
+    ) {
+      this.snapshotBuffer.length = 0;
+      this.serverOffsetMs = offset;
+      this.jitterMs = 0;
+      this.lastRemoteTime = 0;
+    } else {
+      const variance = Math.abs(
+        arrival - this.lastArrival - (pkt.st - previous.serverMs),
+      );
+      this.jitterMs += (Math.min(100, variance) - this.jitterMs) * 0.12;
+      this.serverOffsetMs += Math.max(
+        -3,
+        Math.min(0.4, offset - this.serverOffsetMs),
+      );
     }
-    this.knownServerProjIds = activeProjIds;
-
+    this.lastArrival = arrival;
     this.snapshotBuffer.push({
-      receivedAt: performance.now(),
+      serverMs: pkt.st,
       tick: pkt.tick,
       players: playersMap,
       projectiles: projMap,
@@ -877,6 +817,9 @@ export class PocketWarNetClient {
     if (pkt.ev.length > 0) {
       this.callbacks.onServerEvents(pkt.ev);
     }
+    const ack = pkt.acks[this.localUserId] ?? 0;
+    for (const seq of this.predictedShots)
+      if (seq <= ack) this.predictedShots.delete(seq);
     if (pkt.kf.length > 0) {
       this.callbacks.onKillFeed(pkt.kf);
     }
@@ -907,7 +850,7 @@ export class PocketWarNetClient {
     const refSnap = ackSeq > 0 ? this.sentSnapshots.get(ackSeq) : undefined;
     if (ackSeq > 0) {
       for (const k of this.sentSnapshots.keys()) {
-        if (k < ackSeq) this.sentSnapshots.delete(k);
+        if (k <= ackSeq) this.sentSnapshots.delete(k);
       }
     }
 
@@ -938,7 +881,7 @@ export class PocketWarNetClient {
       this.pendingInputs = [];
       this.unackedShots = [];
       this.unackedBombs = [];
-      this.predictedShotAcksPending = 0;
+      this.predictedShots.clear();
       this.localReloadingUntil = 0;
       this.visualOffsetX = 0;
       this.visualOffsetY = 0;
@@ -958,6 +901,9 @@ export class PocketWarNetClient {
     );
 
     if (justRespawned) {
+      this.stepsSinceLastSend = 0;
+      this.unsentControl = null;
+      this.lastLocalBombAt = 0;
       this.physics.teleportSoldier(
         this.localUserId,
         serverState.x,
@@ -973,7 +919,7 @@ export class PocketWarNetClient {
       this.pendingInputs = [];
       this.unackedShots = [];
       this.unackedBombs = [];
-      this.predictedShotAcksPending = 0;
+      this.predictedShots.clear();
       this.localReloadingUntil = 0;
       this.localX = serverState.x;
       this.localY = serverState.y;
@@ -987,7 +933,7 @@ export class PocketWarNetClient {
     }
 
     // Deadband reconciliation: if prediction & server match closely, nudge smoothly with zero pop!
-    if (refSnap) {
+    if (refSnap && !pkt.partial?.[this.localUserId]) {
       const dx = serverState.x - refSnap.x;
       const dy = serverState.y - refSnap.y;
       const posErr = Math.hypot(dx, dy);
@@ -1055,11 +1001,14 @@ export class PocketWarNetClient {
         ? Math.max(this.localOverheatedUntil, nowEpoch + 300)
         : 0;
 
+    // Include steps simulated since the last heartbeat in rollback.
     // Replay unacknowledged inputs on top of authoritative server state
     const meta = this.rosterMeta.get(this.localUserId);
     const charDef = CHARACTER_CATALOG[meta?.characterId ?? "rex"];
+    const partial = pkt.partial?.[this.localUserId];
     for (const pending of this.pendingInputs) {
-      for (let i = 0; i < pending.steps; i++) {
+      const skip = partial?.[0] === pending.seq ? partial[1] : 0;
+      for (let i = skip; i < pending.steps; i++) {
         this.physics.applySoldierControl(
           soldier,
           {
@@ -1067,6 +1016,7 @@ export class PocketWarNetClient {
             boost: pending.boost,
             dropThrough: pending.dropThrough,
             isScoped: pending.isScoped,
+            infiniteFuel: this.rules.infiniteFuel,
           },
           charDef,
           POCKET_WAR_LIMITS.FIXED_DT,
@@ -1076,6 +1026,18 @@ export class PocketWarNetClient {
       }
     }
 
+    if (this.unsentControl) {
+      for (let i = 0; i < this.stepsSinceLastSend; i++) {
+        this.physics.applySoldierControl(
+          soldier,
+          { ...this.unsentControl, infiniteFuel: this.rules.infiniteFuel },
+          charDef,
+          POCKET_WAR_LIMITS.FIXED_DT,
+          nowEpoch,
+        );
+        this.physics.stepWorld();
+      }
+    }
     const pos = soldier.body.getPosition();
     const vel = soldier.body.getLinearVelocity();
     const reconciledX = mToPx(pos.x);
@@ -1104,10 +1066,19 @@ export class PocketWarNetClient {
     this.localOverheatedUntil = soldier.overheatedUntil;
   }
 
+  // Render between fixed steps on high refresh displays. This fractional
+  // position never feeds the simulation or the input sent to the server.
+  public setRenderRemainder(seconds: number): void {
+    this.renderRemainder = Math.max(
+      0,
+      Math.min(seconds, POCKET_WAR_LIMITS.FIXED_DT),
+    );
+  }
+
   public getLocalRenderPosition(): { x: number; y: number } {
     return {
-      x: this.localX + this.visualOffsetX,
-      y: this.localY + this.visualOffsetY,
+      x: this.localX + this.visualOffsetX + this.localVx * this.renderRemainder,
+      y: this.localY + this.visualOffsetY + this.localVy * this.renderRemainder,
     };
   }
 
@@ -1122,14 +1093,19 @@ export class PocketWarNetClient {
   /**
    * Produces all player states for the current render frame:
    * - Local player uses 60 Hz predicted position + smoothed reconciliation offset.
-   * - Remote players use 100 ms buffered interpolation with zero teleporting.
+   * - Remote players use an adaptive 75–150 ms interpolation window.
    */
   public getRenderPlayers(
     nowPerfMs: number,
     localFrame: InputControlFrame,
   ): RenderPlayerState[] {
     const out: RenderPlayerState[] = [];
-    const renderTime = nowPerfMs - INTERP_DELAY_MS;
+    const delay = INTERP_DELAY_MS + Math.min(75, this.jitterMs * 1.6);
+    const renderTime = Math.max(
+      this.lastRemoteTime,
+      nowPerfMs - (this.serverOffsetMs ?? 0) - delay,
+    );
+    this.lastRemoteTime = renderTime;
     const { before, after, alpha, extrapSec } =
       this.findInterpBracket(renderTime);
 
@@ -1153,7 +1129,7 @@ export class PocketWarNetClient {
           y: localPos.y,
           vx: this.localVx,
           vy: this.localVy,
-          aimAngle: this.localAimAngle,
+          aimAngle: localFrame.aimAngle,
           isBoosting: this.localBoosting,
           jetpackFuel: this.localFuel,
           isOverheated: Date.now() < this.localOverheatedUntil,
@@ -1161,7 +1137,8 @@ export class PocketWarNetClient {
           isInvulnerable: latest.invulnMsLeft > 0,
           isReloading: (latest.flags & PLAYER_FLAG_RELOADING) !== 0,
           reloadPct: latest.reloadPct,
-          activeWeaponId,
+          activeWeaponId:
+            localFrame.activeSlot === 1 ? latest.weapon1 : latest.weapon0,
           bombsLeft: latest.bombsLeft,
           runCycle: anim.runCycle,
           hitFlash: anim.hitFlash,
@@ -1198,7 +1175,7 @@ export class PocketWarNetClient {
         rvx = lerp(pA.vx, pB.vx, alpha);
         rvy = lerp(pA.vy, pB.vy, alpha);
         rFlags = alpha >= 0.5 ? pB.flags : pA.flags;
-      } else if (pB && extrapSec > 0) {
+      } else if (pB) {
         rx = pB.x + pB.vx * extrapSec;
         ry = pB.y + pB.vy * extrapSec;
         rvx = pB.vx;
@@ -1250,7 +1227,8 @@ export class PocketWarNetClient {
    * plus immediate 0-ms local predicted grenade previews before the first server snapshot arrives.
    */
   public getRenderProjectiles(nowPerfMs: number): InterpolatedProjectile[] {
-    const renderTime = nowPerfMs - PROJECTILE_INTERP_DELAY_MS;
+    const renderTime =
+      nowPerfMs - (this.serverOffsetMs ?? 0) - PROJECTILE_INTERP_DELAY_MS;
     const { before, after, alpha, extrapSec } =
       this.findInterpBracket(renderTime);
     const refFrame = after ?? before;
@@ -1286,18 +1264,7 @@ export class PocketWarNetClient {
       }
     }
 
-    for (const pg of this.predictedProjectiles) {
-      out.push({
-        id: pg.id,
-        kind: pg.kind,
-        x: pg.x,
-        y: pg.y,
-        vx: pg.vx,
-        vy: pg.vy,
-        killWeaponIdx: pg.killWeaponIdx,
-      });
-    }
-
+    this.projectiles.append(out);
     return out;
   }
 
@@ -1315,7 +1282,7 @@ export class PocketWarNetClient {
       const only = buf[0]!;
       const extrap = Math.max(
         0,
-        Math.min(MAX_EXTRAPOLATION_MS, renderTime - only.receivedAt),
+        Math.min(MAX_EXTRAPOLATION_MS, renderTime - only.serverMs),
       );
       return {
         before: only,
@@ -1326,15 +1293,15 @@ export class PocketWarNetClient {
     }
 
     const first = buf[0]!;
-    if (renderTime <= first.receivedAt) {
+    if (renderTime <= first.serverMs) {
       return { before: first, after: first, alpha: 0, extrapSec: 0 };
     }
 
     const last = buf[buf.length - 1]!;
-    if (renderTime >= last.receivedAt) {
+    if (renderTime >= last.serverMs) {
       const extrap = Math.max(
         0,
-        Math.min(MAX_EXTRAPOLATION_MS, renderTime - last.receivedAt),
+        Math.min(MAX_EXTRAPOLATION_MS, renderTime - last.serverMs),
       );
       return {
         before: last,
@@ -1347,12 +1314,12 @@ export class PocketWarNetClient {
     for (let i = buf.length - 2; i >= 0; i--) {
       const a = buf[i]!;
       const b = buf[i + 1]!;
-      if (renderTime >= a.receivedAt && renderTime <= b.receivedAt) {
-        const span = Math.max(1, b.receivedAt - a.receivedAt);
+      if (renderTime >= a.serverMs && renderTime <= b.serverMs) {
+        const span = Math.max(1, b.serverMs - a.serverMs);
         return {
           before: a,
           after: b,
-          alpha: Math.max(0, Math.min(1, (renderTime - a.receivedAt) / span)),
+          alpha: Math.max(0, Math.min(1, (renderTime - a.serverMs) / span)),
           extrapSec: 0,
         };
       }
@@ -1440,8 +1407,8 @@ export class PocketWarNetClient {
       hp: me?.hp ?? charDef.maxHp,
       maxHp: me?.maxHp ?? charDef.maxHp,
       isAlive: this.localAlive,
-      livesLeft: me?.livesLeft ?? POCKET_WAR_LIMITS.STARTING_LIVES,
-      maxLives: POCKET_WAR_LIMITS.STARTING_LIVES,
+      livesLeft: me?.livesLeft ?? this.rules.lives,
+      maxLives: this.rules.lives,
       respawnSecondsLeft: me ? Math.ceil(me.respawnMsLeft / 1000) : 0,
       isInvulnerable: (me?.invulnMsLeft ?? 0) > 0,
       jetpackFuel: Math.round(this.localFuel),

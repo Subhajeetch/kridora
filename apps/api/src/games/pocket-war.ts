@@ -1,6 +1,7 @@
 import type { RoomPlayer } from "@kridora/shared";
 import {
   CHARACTER_CATALOG,
+  DEFAULT_POCKET_WAR_SETTINGS,
   EVENT_KIND_BLOCK_BREAK,
   EVENT_KIND_EXPLOSION,
   EVENT_KIND_HIT,
@@ -9,6 +10,7 @@ import {
   EVENT_KIND_PLAYER_DEATH,
   EVENT_KIND_PLAYER_RESPAWN,
   EVENT_KIND_SHOT,
+  EVENT_KIND_THROW,
   EVENT_KIND_WATER_SPLASH,
   INPUT_FLAG_BOOST,
   INPUT_FLAG_DROP,
@@ -17,7 +19,6 @@ import {
   INPUT_FLAG_RELOAD,
   INPUT_FLAG_SCOPED,
   INPUT_FLAG_SHOOT,
-  INPUT_FLAG_SWITCH_WEAPON,
   INPUT_FLAG_THROW_BOMB,
   MAP_CATALOG,
   PLAYER_FLAG_ALIVE,
@@ -33,7 +34,6 @@ import {
   PW_BIN_TYPE_SNAPSHOT,
   PocketWarPhysicsWorld,
   WEAPON_CATALOG,
-  computeGrenadeLaunch,
   decodeClientInput,
   encodeServerSnapshot,
   killWeaponIdToIndex,
@@ -66,6 +66,7 @@ import type {
 } from "./types";
 
 interface ActiveRocket {
+  inputSeq: number;
   id: number;
   ownerId: string;
   x: number;
@@ -95,12 +96,12 @@ interface LiveMatchRuntime {
   tick: number;
   accumulator: number;
   simTimeMs: number;
+  lastMemberSince: number | null;
   nextProjId: number;
   lastInputs: Map<string, ClientInputPacket>;
   highestSeqByUser: Map<string, number>;
   inputQueues: Map<string, QueuedPlayerInput[]>;
   extrapolatedSteps: Map<string, number>;
-  latchedFlags: Map<string, number>;
   lastAcks: Record<string, number>;
   lastShotAt: Map<string, number>;
   waterNextDamageAt: Map<string, number>;
@@ -116,14 +117,6 @@ const RECENT_SPAWN_WINDOW_MS = 8_000;
 const MAX_LAG_COMP_TICKS = 4; // Up to 200ms rewind at 20 Hz ticks
 const WATER_DAMAGE_INTERVAL_MS = 5_000;
 const WATER_DAMAGE_AMOUNT = 10;
-const EDGE_TRIGGER_FLAGS =
-  INPUT_FLAG_SHOOT |
-  INPUT_FLAG_RELOAD |
-  INPUT_FLAG_THROW_BOMB |
-  INPUT_FLAG_MELEE |
-  INPUT_FLAG_SWITCH_WEAPON |
-  INPUT_FLAG_PICKUP;
-
 function makeId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -209,7 +202,7 @@ function createDefaultPlayer(
     isScoped: false,
     activeSlot: 0,
     weapons: createStarterLoadout(defaultChar),
-    bombsLeft: charDef.startingBombs,
+    bombsLeft: DEFAULT_POCKET_WAR_SETTINGS.startingGrenades,
     lastBombAt: 0,
     lastMeleeAt: 0,
     kills: 0,
@@ -247,6 +240,8 @@ function getOrCreateRuntime(
   if (existing && existing.mapId === state.settings.mapId) {
     return existing;
   }
+  // A Durable Object can resume a room saved before configurable rules.
+  state.settings = { ...DEFAULT_POCKET_WAR_SETTINGS, ...state.settings };
   const map = MAP_CATALOG[state.settings.mapId];
   const physics = new PocketWarPhysicsWorld(map, state.blocks);
   for (const p of Object.values(state.players)) {
@@ -262,12 +257,12 @@ function getOrCreateRuntime(
     tick: 0,
     accumulator: 0,
     simTimeMs: Date.now(),
+    lastMemberSince: null,
     nextProjId: 1,
     lastInputs: new Map(),
     highestSeqByUser: new Map(),
     inputQueues: new Map(),
     extrapolatedSteps: new Map(),
-    latchedFlags: new Map(),
     lastAcks: {},
     lastShotAt: new Map(),
     waterNextDamageAt: new Map(),
@@ -368,11 +363,18 @@ function respawnPlayer(
   player.isScoped = false;
   player.jetpackFuel = 100;
   player.jetpackOverheatedUntil = 0;
-  player.invulnerableUntil = now + POCKET_WAR_LIMITS.SPAWN_PROTECTION_MS;
+  player.invulnerableUntil = now + state.settings.shieldMs;
   player.activeSlot = 0;
   player.weapons = createStarterLoadout(player.characterId);
-  player.bombsLeft = Math.max(player.bombsLeft, 2);
+  player.bombsLeft = state.settings.startingGrenades;
 
+  // Retire every input from the previous life, including those received
+  // between the last death snapshot and this respawn tick.
+  rt.lastAcks[player.userId] = rt.highestSeqByUser.get(player.userId) ?? 0;
+  rt.lastShotAt.delete(player.userId);
+  player.lastBombAt = 0;
+  player.lastMeleeAt = 0;
+  rt.lastInputs.delete(player.userId);
   rt.inputQueues.delete(player.userId);
   rt.extrapolatedSteps.delete(player.userId);
   rt.physics.teleportSoldier(player.userId, pt.x, pt.y, 0, 0);
@@ -400,9 +402,10 @@ function launchMatch(
   state: PocketWarState,
   now: number,
 ): void {
-  const allPlayers = Object.values(state.players);
+  const allPlayers = Object.values(state.players).filter((p) => !p.leftMatch);
   if (allPlayers.length < POCKET_WAR_LIMITS.MIN_PLAYERS) return;
 
+  state.settings = { ...DEFAULT_POCKET_WAR_SETTINGS, ...state.settings };
   const map = MAP_CATALOG[state.settings.mapId];
   state.blocks = buildBlocksForMap(state.settings.mapId);
   state.pickups = buildPickupsForMap(state.settings.mapId);
@@ -428,12 +431,12 @@ function launchMatch(
     state.recentSpawns[spawnIdx] = now;
 
     player.isAlive = true;
-    player.livesLeft = POCKET_WAR_LIMITS.STARTING_LIVES;
-    player.maxLives = POCKET_WAR_LIMITS.STARTING_LIVES;
+    player.livesLeft = state.settings.lives;
+    player.maxLives = state.settings.lives;
     player.deaths = 0;
     player.eliminatedAt = null;
     player.respawnAt = null;
-    player.invulnerableUntil = now + POCKET_WAR_LIMITS.SPAWN_PROTECTION_MS;
+    player.invulnerableUntil = now + state.settings.shieldMs;
     player.placement = null;
     player.hp = charDef.maxHp;
     player.maxHp = charDef.maxHp;
@@ -449,7 +452,7 @@ function launchMatch(
     player.jetpackOverheatedUntil = 0;
     player.activeSlot = 0;
     player.weapons = createStarterLoadout(player.characterId);
-    player.bombsLeft = charDef.startingBombs;
+    player.bombsLeft = state.settings.startingGrenades;
     player.lastBombAt = 0;
     player.lastMeleeAt = 0;
     player.kills = 0;
@@ -468,7 +471,7 @@ function updateSetupCountdown(
   now: number,
 ): void {
   if (state.phase !== "setup") return;
-  const allPlayers = Object.values(state.players);
+  const allPlayers = Object.values(state.players).filter((p) => !p.leftMatch);
   const everyoneReady =
     allPlayers.length >= POCKET_WAR_LIMITS.MIN_PLAYERS &&
     allPlayers.every((p) => p.isReady);
@@ -537,7 +540,7 @@ function applyAuthoritativeDamage(
     }
 
     if (victim.livesLeft > 0) {
-      victim.respawnAt = now + POCKET_WAR_LIMITS.RESPAWN_DELAY_MS;
+      victim.respawnAt = now + state.settings.respawnMs;
       victim.eliminatedAt = null;
     } else {
       const contendersRemaining = Object.values(state.players).filter(
@@ -957,6 +960,327 @@ async function checkAndCompleteMatch(
   return true;
 }
 
+function readSoldier(rt: LiveMatchRuntime, player: PocketWarPlayer) {
+  const soldier = rt.physics.getSoldier(player.userId);
+  if (soldier) {
+    const pos = soldier.body.getPosition();
+    const vel = soldier.body.getLinearVelocity();
+    player.x = mToPx(pos.x);
+    player.y = mToPx(pos.y);
+    player.vx = mToPx(vel.x);
+    player.vy = mToPx(vel.y);
+    player.isBoosting = soldier.isBoosting;
+    player.jetpackFuel = soldier.jetpackFuel;
+    player.jetpackOverheatedUntil = soldier.overheatedUntil;
+  }
+}
+
+// Resolve combat only at the last physics step of its own input. In particular,
+// a later aim sample must never change the direction of a queued throw.
+function resolveCombat(
+  state: PocketWarState,
+  rt: LiveMatchRuntime,
+  player: PocketWarPlayer,
+  inp: ClientInputPacket,
+  now: number,
+) {
+  const fl = inp.fl;
+  player.aimAngle = inp.aim / 1000;
+  player.isScoped = (fl & INPUT_FLAG_SCOPED) !== 0;
+  player.activeSlot = inp.sl;
+  if ((fl & INPUT_FLAG_PICKUP) !== 0)
+    tryCollectPickups(state, rt, player, now, true);
+  const activeSlot = player.weapons[player.activeSlot];
+  const weapon = WEAPON_CATALOG[activeSlot.weaponId];
+  const charDef = CHARACTER_CATALOG[player.characterId];
+
+  if ((fl & INPUT_FLAG_RELOAD) !== 0) {
+    startReload(activeSlot, now);
+  }
+
+  // Melee strike
+  if (
+    (fl & INPUT_FLAG_MELEE) !== 0 &&
+    now - player.lastMeleeAt >= POCKET_WAR_LIMITS.MELEE_COOLDOWN_MS
+  ) {
+    player.lastMeleeAt = now;
+    if (now < player.invulnerableUntil) player.invulnerableUntil = 0;
+
+    rt.pendingEvents.push([
+      EVENT_KIND_MELEE,
+      Math.round(player.x),
+      Math.round(player.y),
+      Math.round(player.aimAngle * 1000),
+      0,
+      player.userId,
+      "",
+      0,
+      0,
+    ]);
+
+    for (const target of Object.values(state.players)) {
+      if (!target.isAlive || target.userId === player.userId) continue;
+      const dist = Math.hypot(target.x - player.x, target.y - player.y);
+      if (
+        dist <= POCKET_WAR_LIMITS.MELEE_REACH + 16 &&
+        rt.physics.hasClearLineOfSight(player.x, player.y, target.x, target.y)
+      ) {
+        applyAuthoritativeDamage(
+          state,
+          rt,
+          player.userId,
+          target.userId,
+          charDef.meleeDamage,
+          "melee",
+          "Melee Strike",
+          Math.cos(player.aimAngle) * 360,
+          Math.sin(player.aimAngle) * 260 - 120,
+          now,
+        );
+      }
+    }
+  }
+
+  // Throw grenade
+  if (
+    (fl & INPUT_FLAG_THROW_BOMB) !== 0 &&
+    player.bombsLeft > 0 &&
+    now - player.lastBombAt >= POCKET_WAR_LIMITS.BOMB_COOLDOWN_MS
+  ) {
+    player.bombsLeft -= 1;
+    player.lastBombAt = now;
+    if (now < player.invulnerableUntil) player.invulnerableUntil = 0;
+    const launch = rt.physics.grenadeLaunch(
+      player.x,
+      player.y,
+      player.aimAngle,
+      player.vx,
+      player.vy,
+    );
+    rt.physics.spawnGrenade(
+      rt.nextProjId++,
+      player.userId,
+      launch.x,
+      launch.y,
+      launch.vx,
+      launch.vy,
+      inp.seq,
+    );
+    rt.pendingEvents.push([
+      EVENT_KIND_THROW,
+      Math.round(launch.x),
+      Math.round(launch.y),
+      inp.aim,
+      0,
+      player.userId,
+      "",
+      0,
+      0,
+    ]);
+  }
+
+  // Weapon firing (authoritative fire-rate, ammo, & lag-compensated Planck raycast)
+  const isReloading =
+    activeSlot.reloadingUntil > 0 && now < activeSlot.reloadingUntil;
+  const lastShot = rt.lastShotAt.get(player.userId) ?? 0;
+  if (
+    (fl & INPUT_FLAG_SHOOT) !== 0 &&
+    !isReloading &&
+    now - lastShot >= weapon.fireRateMs
+  ) {
+    if (activeSlot.ammo <= 0) {
+      startReload(activeSlot, now);
+    } else {
+      rt.lastShotAt.set(player.userId, now);
+      if (now < player.invulnerableUntil) player.invulnerableUntil = 0;
+
+      activeSlot.ammo -= 1;
+      if (activeSlot.ammo === 0) {
+        startReload(activeSlot, now);
+      }
+
+      const { x: originX, y: originY } = rt.physics.muzzle(
+        player.x,
+        player.y,
+        player.aimAngle,
+      );
+
+      rt.pendingEvents.push([
+        EVENT_KIND_SHOT,
+        Math.round(originX),
+        Math.round(originY),
+        Math.round(player.aimAngle * 1000),
+        killWeaponIdToIndex(weapon.id),
+        player.userId,
+        "",
+        0,
+        0,
+        inp.seq,
+      ]);
+
+      if (weapon.projectileType === "rocket") {
+        const spread =
+          (Math.random() - 0.5) *
+          (player.isScoped ? weapon.spreadRad * 0.65 : weapon.spreadRad);
+        const angle = player.aimAngle + spread;
+        rt.rockets.push({
+          id: rt.nextProjId++,
+          ownerId: player.userId,
+          inputSeq: inp.seq,
+          x: originX,
+          y: originY,
+          vx: Math.cos(angle) * weapon.bulletSpeed,
+          vy: Math.sin(angle) * weapon.bulletSpeed,
+          age: 0,
+          maxAge: 2.5,
+          damage: weapon.damage,
+          blastRadius: weapon.blastRadius,
+          knockback: weapon.knockback,
+        });
+      } else {
+        const targets = getLagCompensatedTargets(state, rt, inp.ct, now);
+        for (let i = 0; i < weapon.pellets; i++) {
+          const spread =
+            (Math.random() - 0.5) *
+            (player.isScoped ? weapon.spreadRad * 0.6 : weapon.spreadRad);
+          const angle = player.aimAngle + spread;
+          const endX = originX + Math.cos(angle) * weapon.maxRangePx;
+          const endY = originY + Math.sin(angle) * weapon.maxRangePx;
+          const hit = rt.physics.rayCastSegment(
+            originX,
+            originY,
+            endX,
+            endY,
+            player.userId,
+            targets,
+          );
+
+          if (hit.kind === "player" && hit.targetId) {
+            applyAuthoritativeDamage(
+              state,
+              rt,
+              player.userId,
+              hit.targetId,
+              weapon.damage,
+              weapon.id,
+              weapon.name,
+              Math.cos(angle) * weapon.knockback,
+              Math.sin(angle) * weapon.knockback - 50,
+              now,
+            );
+          } else if (hit.kind === "block" && hit.targetId) {
+            damageBlock(
+              state,
+              rt,
+              player.userId,
+              hit.targetId,
+              weapon.damage,
+              now,
+            );
+          }
+        }
+      }
+    }
+  }
+}
+
+function drainCompletedInputs(
+  state: PocketWarState,
+  rt: LiveMatchRuntime,
+  player: PocketWarPlayer,
+  now: number,
+) {
+  const queue = rt.inputQueues.get(player.userId);
+  while (queue?.length && queue[0]!.remainingSteps === 0) {
+    const { packet } = queue.shift()!;
+    rt.lastAcks[player.userId] = packet.seq;
+    if (
+      player.isAlive &&
+      !player.leftMatch &&
+      state.onlineUserIds.includes(player.userId)
+    )
+      resolveCombat(state, rt, player, packet, now);
+  }
+}
+
+function stepProjectiles(
+  state: PocketWarState,
+  rt: LiveMatchRuntime,
+  now: number,
+  dtSec: number,
+) {
+  if (!rt.rockets.length && rt.physics.getGrenades().next().done) return;
+  const currentTargets = rt.rockets.length
+    ? getLagCompensatedTargets(state, rt, rt.tick, now)
+    : [];
+  for (let i = rt.rockets.length - 1; i >= 0; i--) {
+    const r = rt.rockets[i]!;
+    r.age += dtSec;
+    r.vy += WEAPON_CATALOG.rpg7.bulletGravity * dtSec;
+    const nx = r.x + r.vx * dtSec;
+    const ny = r.y + r.vy * dtSec;
+    const hit = rt.physics.rayCastSegment(
+      r.x,
+      r.y,
+      nx,
+      ny,
+      r.ownerId,
+      currentTargets,
+    );
+    if (hit.hit || r.age >= r.maxAge) {
+      applyAuthoritativeExplosion(
+        state,
+        rt,
+        r.ownerId,
+        hit.hit ? hit.x : nx,
+        hit.hit ? hit.y : ny,
+        r.blastRadius,
+        r.damage,
+        "rpg7",
+        WEAPON_CATALOG.rpg7.name,
+        now,
+      );
+      rt.rockets.splice(i, 1);
+    } else {
+      r.x = nx;
+      r.y = ny;
+    }
+  }
+
+  const expiredGrenades: Array<{
+    id: number;
+    ownerId: string;
+    x: number;
+    y: number;
+  }> = [];
+  for (const g of rt.physics.getGrenades()) {
+    if (g.age >= g.maxAge) {
+      const pos = g.body.getPosition();
+      expiredGrenades.push({
+        id: g.id,
+        ownerId: g.ownerId,
+        x: mToPx(pos.x),
+        y: mToPx(pos.y),
+      });
+    }
+  }
+  for (const eg of expiredGrenades) {
+    rt.physics.removeGrenade(eg.id);
+    applyAuthoritativeExplosion(
+      state,
+      rt,
+      eg.ownerId,
+      eg.x,
+      eg.y,
+      155,
+      64,
+      "grenade",
+      "Frag Grenade",
+      now,
+    );
+  }
+}
+
 export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
   slug: "pocket-war",
   eventPrefix: "pocket-war",
@@ -978,8 +1302,8 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     return {
       phase: "setup",
       settings: {
+        ...DEFAULT_POCKET_WAR_SETTINGS,
         mapId: initialMapId,
-        friendlyFire: false,
       },
       setupCountdownEndsAt: null,
       matchStartedAt: null,
@@ -1083,29 +1407,25 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     bytes: Uint8Array,
   ): void {
     if (ctx.state.phase !== "playing") return;
-    if (ctx.state.players[ctx.user.id]?.leftMatch) return;
+    const sender = ctx.state.players[ctx.user.id];
+    if (!sender || sender.leftMatch) return;
     const pkt = decodeClientInput(bytes);
     if (!pkt) return;
 
     const rt = getOrCreateRuntime(ctx.roomCode, ctx.state);
     const highestSeq = rt.highestSeqByUser.get(ctx.user.id) ?? 0;
-    const isClientReset = pkt.seq <= 3 && highestSeq > 20;
+    const isClientReset = pkt.seq === 1 && highestSeq > 1;
     if (pkt.seq <= highestSeq && !isClientReset) return;
     if (isClientReset) {
       rt.inputQueues.delete(ctx.user.id);
       rt.extrapolatedSteps.delete(ctx.user.id);
       rt.lastAcks[ctx.user.id] = 0;
+      rt.lastInputs.delete(ctx.user.id);
     }
 
     const prevInput = rt.lastInputs.get(ctx.user.id);
     rt.highestSeqByUser.set(ctx.user.id, pkt.seq);
     rt.lastInputs.set(ctx.user.id, pkt);
-
-    const prevLatched = rt.latchedFlags.get(ctx.user.id) ?? 0;
-    rt.latchedFlags.set(
-      ctx.user.id,
-      prevLatched | (pkt.fl & EDGE_TRIGGER_FLAGS),
-    );
 
     let steps = pkt.st !== undefined ? pkt.st : 2;
     const extrap = rt.extrapolatedSteps.get(ctx.user.id) ?? 0;
@@ -1113,7 +1433,9 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       if (
         prevInput &&
         prevInput.mx === pkt.mx &&
-        prevInput.fl === pkt.fl &&
+        ((prevInput.fl ^ pkt.fl) &
+          (INPUT_FLAG_BOOST | INPUT_FLAG_DROP | INPUT_FLAG_SCOPED)) ===
+          0 &&
         steps > 0
       ) {
         const deduct = Math.min(steps, extrap);
@@ -1136,7 +1458,7 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     for (const item of queue) {
       totalQueuedSteps += item.remainingSteps;
     }
-    while (queue.length > 1 && totalQueuedSteps > 12) {
+    while (queue.length > 1 && (totalQueuedSteps > 12 || queue.length > 16)) {
       const dropped = queue.shift()!;
       totalQueuedSteps -= dropped.remainingSteps;
       rt.lastAcks[ctx.user.id] = dropped.packet.seq;
@@ -1174,6 +1496,12 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     if (state.phase !== "playing") return;
 
     const rt = getOrCreateRuntime(ctx.roomCode, state);
+    // Room removal and guest account cleanup are asynchronous. Allow a short
+    // settling window for simultaneous departures before awarding a forfeit.
+    if (hasAnyLeftMatch && ctx.players.length === 1) {
+      rt.lastMemberSince ??= now;
+      if (now - rt.lastMemberSince < 1000) return;
+    } else rt.lastMemberSince = null;
     rt.tick += 1;
 
     // 1. Respawns, reloads, and passive health regeneration
@@ -1193,6 +1521,7 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
 
       if (
         player.isAlive &&
+        state.settings.regenerateHealth &&
         player.hp < player.maxHp &&
         !rt.waterNextDamageAt.has(player.userId) &&
         now - player.lastDamagedAt >=
@@ -1225,6 +1554,9 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     }
 
     const onlineSet = new Set(state.onlineUserIds);
+    const players = Object.values(state.players);
+    for (const player of players)
+      drainCompletedInputs(state, rt, player, Math.round(rt.simTimeMs));
     for (let step = 0; step < subSteps; step++) {
       rt.simTimeMs += subDt * 1000;
       const stepNow = Math.round(rt.simTimeMs);
@@ -1232,7 +1564,7 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       for (const player of Object.values(state.players)) {
         if (!player.isAlive || !onlineSet.has(player.userId)) {
           rt.extrapolatedSteps.delete(player.userId);
-          rt.latchedFlags.delete(player.userId);
+
           rt.physics.holdSoldierAtRest(player.userId);
           if (!onlineSet.has(player.userId)) {
             rt.lastInputs.delete(player.userId);
@@ -1254,30 +1586,26 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
         );
 
         const queue = rt.inputQueues.get(player.userId);
-        while (queue && queue.length > 0 && queue[0]!.remainingSteps <= 0) {
-          const zeroStep = queue.shift()!;
-          rt.lastAcks[player.userId] = zeroStep.packet.seq;
-        }
-
         let inp: ClientInputPacket | undefined;
         if (queue && queue.length > 0) {
           const head = queue[0]!;
           inp = head.packet;
           head.remainingSteps -= 1;
-          if (head.remainingSteps <= 0) {
-            queue.shift();
-            rt.lastAcks[player.userId] = head.packet.seq;
-          }
           rt.extrapolatedSteps.set(player.userId, 0);
         } else {
           inp = rt.lastInputs.get(player.userId);
           if (inp) {
             const curExtrap = rt.extrapolatedSteps.get(player.userId) ?? 0;
+            // A stalled tab cannot keep flying or firing indefinitely.
+            if (curExtrap >= 6) inp = undefined;
             rt.extrapolatedSteps.set(player.userId, Math.min(6, curExtrap + 1));
           }
         }
 
-        if (!inp && player.lastDamagedAt <= (state.matchStartedAt ?? 0)) {
+        if (
+          !rt.lastInputs.has(player.userId) &&
+          player.lastDamagedAt <= (state.matchStartedAt ?? 0)
+        ) {
           rt.physics.holdSoldierAtRest(player.userId);
           continue;
         }
@@ -1292,6 +1620,7 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
             boost: (fl & INPUT_FLAG_BOOST) !== 0,
             dropThrough: (fl & INPUT_FLAG_DROP) !== 0,
             isScoped: (fl & INPUT_FLAG_SCOPED) !== 0,
+            infiniteFuel: state.settings.infiniteFuel,
           },
           charDef,
           subDt,
@@ -1315,17 +1644,13 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       }
 
       rt.physics.stepWorld(subDt);
+      for (const player of players) if (player.isAlive) readSoldier(rt, player);
+      stepProjectiles(state, rt, stepNow, subDt);
+      for (const player of players)
+        drainCompletedInputs(state, rt, player, stepNow);
     }
 
-    // Drain any trailing zero-step packets so edge-action acks never stall
-    for (const [uid, queue] of rt.inputQueues.entries()) {
-      while (queue.length > 0 && queue[0]!.remainingSteps <= 0) {
-        const done = queue.shift()!;
-        rt.lastAcks[uid] = done.packet.seq;
-      }
-    }
-
-    // 3. Read back authoritative soldier coordinates & handle discrete combat inputs
+    // Read velocities again after damage impulses, before snapshotting.
     const playerFlagsMap = new Map<string, number>();
     for (const player of Object.values(state.players)) {
       if (!player.isAlive) {
@@ -1335,18 +1660,7 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       }
 
       const soldier = rt.physics.getSoldier(player.userId);
-      if (soldier) {
-        const pos = soldier.body.getPosition();
-        const vel = soldier.body.getLinearVelocity();
-        player.x = mToPx(pos.x);
-        player.y = mToPx(pos.y);
-        player.vx = mToPx(vel.x);
-        player.vy = mToPx(vel.y);
-        player.isBoosting = soldier.isBoosting;
-        player.jetpackFuel = soldier.jetpackFuel;
-        player.jetpackOverheatedUntil = soldier.overheatedUntil;
-      }
-
+      readSoldier(rt, player);
       if (soldier?.inWater && onlineSet.has(player.userId)) {
         let nextDamageAt = rt.waterNextDamageAt.get(player.userId);
         if (nextDamageAt === undefined) {
@@ -1378,202 +1692,9 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
         rt.waterNextDamageAt.delete(player.userId);
       }
 
-      const inp = rt.lastInputs.get(player.userId);
-      const latched = rt.latchedFlags.get(player.userId) ?? 0;
-      rt.latchedFlags.set(player.userId, 0);
-      const fl = (inp?.fl ?? 0) | latched;
-
-      if (inp) {
-        player.aimAngle = inp.aim / 1000;
-        player.isScoped = (fl & INPUT_FLAG_SCOPED) !== 0;
-        if ((fl & INPUT_FLAG_SWITCH_WEAPON) !== 0) {
-          player.activeSlot = player.activeSlot === 0 ? 1 : 0;
-        } else {
-          player.activeSlot = inp.sl;
-        }
-      }
-
+      if (onlineSet.has(player.userId))
+        tryCollectPickups(state, rt, player, now, false);
       const activeSlot = player.weapons[player.activeSlot];
-      const weapon = WEAPON_CATALOG[activeSlot.weaponId];
-      const charDef = CHARACTER_CATALOG[player.characterId];
-
-      if ((fl & INPUT_FLAG_RELOAD) !== 0) {
-        startReload(activeSlot, now);
-      }
-
-      // Pickups (auto-collect supplies on walk-over; intentional X/tap for weapons)
-      tryCollectPickups(state, rt, player, now, (fl & INPUT_FLAG_PICKUP) !== 0);
-
-      // Melee strike
-      if (
-        (fl & INPUT_FLAG_MELEE) !== 0 &&
-        now - player.lastMeleeAt >= POCKET_WAR_LIMITS.MELEE_COOLDOWN_MS
-      ) {
-        player.lastMeleeAt = now;
-        if (now < player.invulnerableUntil) player.invulnerableUntil = 0;
-
-        rt.pendingEvents.push([
-          EVENT_KIND_MELEE,
-          Math.round(player.x),
-          Math.round(player.y),
-          Math.round(player.aimAngle * 1000),
-          0,
-          player.userId,
-          "",
-          0,
-          0,
-        ]);
-
-        for (const target of Object.values(state.players)) {
-          if (!target.isAlive || target.userId === player.userId) continue;
-          const dist = Math.hypot(target.x - player.x, target.y - player.y);
-          if (dist <= POCKET_WAR_LIMITS.MELEE_REACH + 16) {
-            applyAuthoritativeDamage(
-              state,
-              rt,
-              player.userId,
-              target.userId,
-              charDef.meleeDamage,
-              "melee",
-              "Melee Strike",
-              Math.cos(player.aimAngle) * 360,
-              Math.sin(player.aimAngle) * 260 - 120,
-              now,
-            );
-          }
-        }
-      }
-
-      // Throw grenade
-      if (
-        (fl & INPUT_FLAG_THROW_BOMB) !== 0 &&
-        player.bombsLeft > 0 &&
-        now - player.lastBombAt >= POCKET_WAR_LIMITS.BOMB_COOLDOWN_MS
-      ) {
-        player.bombsLeft -= 1;
-        player.lastBombAt = now;
-        if (now < player.invulnerableUntil) player.invulnerableUntil = 0;
-        const launch = computeGrenadeLaunch(
-          player.x,
-          player.y,
-          player.aimAngle,
-          player.vx,
-          player.vy,
-        );
-        rt.physics.spawnGrenade(
-          rt.nextProjId++,
-          player.userId,
-          launch.x,
-          launch.y,
-          launch.vx,
-          launch.vy,
-        );
-      }
-
-      // Weapon firing (authoritative fire-rate, ammo, & lag-compensated Planck raycast)
-      const isReloading =
-        activeSlot.reloadingUntil > 0 && now < activeSlot.reloadingUntil;
-      const lastShot = rt.lastShotAt.get(player.userId) ?? 0;
-      if (
-        (fl & INPUT_FLAG_SHOOT) !== 0 &&
-        !isReloading &&
-        now - lastShot >= weapon.fireRateMs
-      ) {
-        if (activeSlot.ammo <= 0) {
-          startReload(activeSlot, now);
-        } else {
-          rt.lastShotAt.set(player.userId, now);
-          if (now < player.invulnerableUntil) player.invulnerableUntil = 0;
-
-          activeSlot.ammo -= 1;
-          if (activeSlot.ammo === 0) {
-            startReload(activeSlot, now);
-          }
-
-          const originX = player.x + Math.cos(player.aimAngle) * 28;
-          const originY = player.y - 2 + Math.sin(player.aimAngle) * 28;
-
-          rt.pendingEvents.push([
-            EVENT_KIND_SHOT,
-            Math.round(originX),
-            Math.round(originY),
-            Math.round(player.aimAngle * 1000),
-            killWeaponIdToIndex(weapon.id),
-            player.userId,
-            "",
-            0,
-            0,
-          ]);
-
-          if (weapon.projectileType === "rocket") {
-            const spread =
-              (Math.random() - 0.5) *
-              (player.isScoped ? weapon.spreadRad * 0.65 : weapon.spreadRad);
-            const angle = player.aimAngle + spread;
-            rt.rockets.push({
-              id: rt.nextProjId++,
-              ownerId: player.userId,
-              x: originX,
-              y: originY,
-              vx: Math.cos(angle) * weapon.bulletSpeed,
-              vy: Math.sin(angle) * weapon.bulletSpeed,
-              age: 0,
-              maxAge: 2.5,
-              damage: weapon.damage,
-              blastRadius: weapon.blastRadius,
-              knockback: weapon.knockback,
-            });
-          } else {
-            const targets = getLagCompensatedTargets(
-              state,
-              rt,
-              inp ? inp.ct : rt.tick,
-              now,
-            );
-            for (let i = 0; i < weapon.pellets; i++) {
-              const spread =
-                (Math.random() - 0.5) *
-                (player.isScoped ? weapon.spreadRad * 0.6 : weapon.spreadRad);
-              const angle = player.aimAngle + spread;
-              const endX = originX + Math.cos(angle) * weapon.maxRangePx;
-              const endY = originY + Math.sin(angle) * weapon.maxRangePx;
-              const hit = rt.physics.rayCastSegment(
-                originX,
-                originY,
-                endX,
-                endY,
-                player.userId,
-                targets,
-              );
-
-              if (hit.kind === "player" && hit.targetId) {
-                applyAuthoritativeDamage(
-                  state,
-                  rt,
-                  player.userId,
-                  hit.targetId,
-                  weapon.damage,
-                  weapon.id,
-                  weapon.name,
-                  Math.cos(angle) * weapon.knockback,
-                  Math.sin(angle) * weapon.knockback - 50,
-                  now,
-                );
-              } else if (hit.kind === "block" && hit.targetId) {
-                damageBlock(
-                  state,
-                  rt,
-                  player.userId,
-                  hit.targetId,
-                  weapon.damage,
-                  now,
-                );
-              }
-            }
-          }
-        }
-      }
-
       let pFlags = PLAYER_FLAG_ALIVE;
       if (player.isBoosting) pFlags |= PLAYER_FLAG_BOOSTING;
       if (player.isScoped) pFlags |= PLAYER_FLAG_SCOPED;
@@ -1586,76 +1707,7 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       playerFlagsMap.set(player.userId, pFlags);
     }
 
-    // 4. Step rockets & check grenade fuse timers
-    const currentTargets = getLagCompensatedTargets(state, rt, rt.tick, now);
-    for (let i = rt.rockets.length - 1; i >= 0; i--) {
-      const r = rt.rockets[i]!;
-      r.age += dtSec;
-      r.vy += WEAPON_CATALOG.rpg7.bulletGravity * dtSec;
-      const nx = r.x + r.vx * dtSec;
-      const ny = r.y + r.vy * dtSec;
-      const hit = rt.physics.rayCastSegment(
-        r.x,
-        r.y,
-        nx,
-        ny,
-        r.ownerId,
-        currentTargets,
-      );
-      if (hit.hit || r.age >= r.maxAge) {
-        applyAuthoritativeExplosion(
-          state,
-          rt,
-          r.ownerId,
-          hit.hit ? hit.x : nx,
-          hit.hit ? hit.y : ny,
-          r.blastRadius,
-          r.damage,
-          "rpg7",
-          WEAPON_CATALOG.rpg7.name,
-          now,
-        );
-        rt.rockets.splice(i, 1);
-      } else {
-        r.x = nx;
-        r.y = ny;
-      }
-    }
-
-    const expiredGrenades: Array<{
-      id: number;
-      ownerId: string;
-      x: number;
-      y: number;
-    }> = [];
-    for (const g of rt.physics.getGrenades()) {
-      if (g.age >= g.maxAge) {
-        const pos = g.body.getPosition();
-        expiredGrenades.push({
-          id: g.id,
-          ownerId: g.ownerId,
-          x: mToPx(pos.x),
-          y: mToPx(pos.y),
-        });
-      }
-    }
-    for (const eg of expiredGrenades) {
-      rt.physics.removeGrenade(eg.id);
-      applyAuthoritativeExplosion(
-        state,
-        rt,
-        eg.ownerId,
-        eg.x,
-        eg.y,
-        155,
-        64,
-        "grenade",
-        "Frag Grenade",
-        now,
-      );
-    }
-
-    // 5. Record position history for lag-compensated raycasts
+    // 4. Record position history for lag-compensated raycasts
     const posMap = new Map<string, { x: number; y: number }>();
     for (const p of Object.values(state.players)) {
       if (p.isAlive) posMap.set(p.userId, { x: p.x, y: p.y });
@@ -1665,7 +1717,7 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       rt.history.shift();
     }
 
-    // 6. Broadcast compact binary msgpack snapshot
+    // 5. Broadcast compact binary msgpack snapshot
     const playerTuples = Object.values(state.players).map((p) => {
       const slot = p.weapons[p.activeSlot];
       const def = WEAPON_CATALOG[slot.weaponId];
@@ -1692,7 +1744,7 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
         maxHp: p.maxHp,
         livesLeft: p.livesLeft,
         jetpackFuel: p.jetpackFuel,
-        flags: playerFlagsMap.get(p.userId) ?? 0,
+        flags: p.isAlive ? (playerFlagsMap.get(p.userId) ?? 0) : 0,
         activeSlot: p.activeSlot,
         ammo: slot.ammo,
         reserveAmmo: slot.reserveAmmo,
@@ -1718,6 +1770,8 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
         Math.round(r.vx),
         Math.round(r.vy),
         killWeaponIdToIndex("rpg7"),
+        r.ownerId,
+        r.inputSeq,
       ]);
     }
     for (const g of rt.physics.getGrenades()) {
@@ -1731,6 +1785,8 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
         Math.round(mToPx(vel.x)),
         Math.round(mToPx(vel.y)),
         killWeaponIdToIndex("grenade"),
+        g.ownerId,
+        g.inputSeq,
       ]);
     }
 
@@ -1743,7 +1799,17 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       .filter((pk) => now < pk.availableAt)
       .map((pk) => [pk.id, pk.availableAt - now]);
 
+    // A snapshot can fall in the middle of a multi-step movement packet.
+    // Tell the client which steps to skip without acknowledging its action early.
+    const partial: Record<string, [number, number]> = {};
+    for (const [userId, queue] of rt.inputQueues) {
+      const head = queue[0];
+      if (!head) continue;
+      const used = (head.packet.st ?? 2) - head.remainingSteps;
+      if (used > 0) partial[userId] = [head.packet.seq, used];
+    }
     const snapshotBytes = encodeServerSnapshot({
+      partial,
       t: PW_BIN_TYPE_SNAPSHOT,
       tick: rt.tick,
       st: now,
@@ -1822,6 +1888,8 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
         player.leftMatch = true;
         if (state.phase === "setup") {
           player.isReady = false;
+          player.isAlive = false;
+          player.livesLeft = 0;
           state.setupCountdownEndsAt = null;
         } else if (state.phase === "playing") {
           const wasAlive = player.isAlive;
@@ -1839,7 +1907,7 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
           if (rt) {
             rt.inputQueues.delete(player.userId);
             rt.extrapolatedSteps.delete(player.userId);
-            rt.latchedFlags.delete(player.userId);
+
             rt.physics.holdSoldierAtRest(player.userId);
             if (wasAlive) {
               rt.pendingEvents.push([
@@ -1874,12 +1942,25 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     }
 
     if (state.phase === "setup") {
-      if (act.type === "select_character") {
+      if (player.leftMatch) return state;
+      state.settings = { ...DEFAULT_POCKET_WAR_SETTINGS, ...state.settings };
+      if (act.type === "set_rules") {
+        if (!isHost) return state;
+        state.settings = { ...state.settings, ...act.rules };
+        state.setupCountdownEndsAt = null;
+        for (const member of Object.values(state.players)) {
+          member.isReady = false;
+          member.maxLives = act.rules.lives;
+          if (member.leftMatch) continue;
+          member.livesLeft = act.rules.lives;
+          member.bombsLeft = act.rules.startingGrenades;
+        }
+      } else if (act.type === "select_character") {
         player.characterId = act.characterId;
         const charDef = CHARACTER_CATALOG[act.characterId];
         player.maxHp = charDef.maxHp;
         player.hp = charDef.maxHp;
-        player.bombsLeft = charDef.startingBombs;
+        player.bombsLeft = state.settings.startingGrenades;
         player.weapons = createStarterLoadout(act.characterId);
         player.activeSlot = 0;
       } else if (act.type === "select_map" && isHost) {
@@ -1915,7 +1996,11 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       state.matchStartedAt = null;
       state.setupCountdownEndsAt = null;
       state.soloWaitEndsAt = null;
-      state.settings.mapId = pickRandomMapId();
+      state.settings = {
+        ...DEFAULT_POCKET_WAR_SETTINGS,
+        ...state.settings,
+        mapId: pickRandomMapId(),
+      };
       state.blocks = buildBlocksForMap(state.settings.mapId);
       state.pickups = buildPickupsForMap(state.settings.mapId);
       state.killFeed = [];
@@ -1943,6 +2028,9 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
               index,
               state.settings.mapId,
             );
+            const added = state.players[member.userId]!;
+            added.livesLeft = added.maxLives = state.settings.lives;
+            added.bombsLeft = state.settings.startingGrenades;
             return;
           }
           const c = CHARACTER_CATALOG[existing.characterId];
@@ -1950,8 +2038,9 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
           existing.isReady = false;
           existing.leftMatch = false;
           existing.isAlive = true;
-          existing.livesLeft = POCKET_WAR_LIMITS.STARTING_LIVES;
-          existing.maxLives = POCKET_WAR_LIMITS.STARTING_LIVES;
+          existing.livesLeft = state.settings.lives;
+          existing.maxLives = state.settings.lives;
+          existing.bombsLeft = state.settings.startingGrenades;
           existing.deaths = 0;
           existing.eliminatedAt = null;
           existing.respawnAt = null;

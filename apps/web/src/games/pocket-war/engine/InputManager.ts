@@ -497,6 +497,10 @@ export class InputManager {
     this.aimAngle = wrapAngle(this.aimAngle + diff * alpha);
   }
 
+  public getAimAngle(): number {
+    return this.aimAngle;
+  }
+
   public getTouchVisualState(): TouchControllerVisualState {
     const aimMag = Math.hypot(this.aimStick.dx, this.aimStick.dy);
     return {

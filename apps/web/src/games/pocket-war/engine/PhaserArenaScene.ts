@@ -1,4 +1,4 @@
-import { pocketWarAssets } from "../assets/AssetLoader";
+import { ABILITY_ICON_PATHS, pocketWarAssets } from "../assets/AssetLoader";
 import {
   CHARACTER_CATALOG,
   EVENT_KIND_BLOCK_BREAK,
@@ -15,7 +15,7 @@ import {
   PROJ_KIND_BOMB,
   PROJ_KIND_ROCKET,
   WEAPON_CATALOG,
-  computeGrenadeLaunch,
+  EVENT_KIND_THROW,
   indexToKillWeaponId,
   indexToMaterial,
   indexToPickupKind,
@@ -62,9 +62,12 @@ export interface MountPhaserArenaOptions {
 interface PooledParticle {
   active: boolean;
   kind:
+    | "flash"
+    | "ember"
     | "spark"
     | "smoke"
     | "flame"
+    | "fireball"
     | "debris"
     | "shell"
     | "splash"
@@ -319,17 +322,17 @@ class ParticleTracerPool {
       const dist = Math.random() * radius * 0.32;
       const spd = 55 + Math.random() * 145;
       const f = this.allocParticle();
-      f.kind = "flame";
+      f.kind = "fireball";
       f.x = x + Math.cos(a) * dist;
       f.y = y + Math.sin(a) * dist;
       f.vx = Math.cos(a) * spd;
       f.vy = Math.sin(a) * spd - 35;
       f.gravity = -75;
       f.size = 20 + Math.random() * 18;
-      f.endSize = 3;
-      f.maxAge = 0.32 + Math.random() * 0.22;
-      f.color = i % 3 === 0 ? "#FEF08A" : i % 3 === 1 ? "#FB923C" : "#EF4444";
-      f.strokeColor = "#1C1917";
+      f.endSize = 14;
+      f.maxAge = 0.38 + Math.random() * 0.32;
+      f.angle = a;
+      f.spin = (Math.random() - 0.5) * 3;
     }
 
     for (let i = 0; i < 8; i++) {
@@ -341,12 +344,40 @@ class ParticleTracerPool {
       s.vx = Math.cos(a) * 85;
       s.vy = Math.sin(a) * 65 - 70;
       s.gravity = -45;
-      s.size = 16 + Math.random() * 12;
-      s.endSize = 38;
+      s.size = 6 + Math.random() * 7;
+      s.endSize = 52;
       s.maxAge = 0.65 + Math.random() * 0.35;
       s.color = "rgba(30, 41, 59, 0.72)";
     }
 
+    const flash = this.allocParticle();
+    Object.assign(flash, {
+      kind: "flash",
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      gravity: 0,
+      size: radius * 0.48,
+      endSize: radius * 1.25,
+      maxAge: 0.26,
+    });
+    for (let i = 0; i < 22; i++) {
+      const a = ((i + Math.random()) * Math.PI) / 11;
+      const speed = (1.8 + Math.random() * 3.7) * radius;
+      const ember = this.allocParticle();
+      Object.assign(ember, {
+        kind: "ember",
+        x,
+        y,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed - 65,
+        gravity: 470,
+        size: 1.5 + Math.random() * 3,
+        endSize: 0,
+        maxAge: 0.3 + Math.random() * 0.47,
+      });
+    }
     this.spawnImpactSparks(x, y, "#FACC15", 14);
   }
 
@@ -522,7 +553,74 @@ class ParticleTracerPool {
       ctx.save();
       ctx.globalAlpha = p.kind === "smoke" ? alpha * 0.72 : alpha;
 
-      if (p.kind === "ring") {
+      if (p.kind === "flash") {
+        ctx.globalCompositeOperation = "lighter";
+        const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, curSize);
+        glow.addColorStop(0, "#ffffe2");
+        glow.addColorStop(0.35, "#ffb733d0");
+        glow.addColorStop(1, "#ff641b00");
+        ctx.fillStyle = glow;
+        ctx.fillRect(p.x - curSize, p.y - curSize, curSize * 2, curSize * 2);
+        ctx.translate(p.x, p.y);
+        ctx.fillStyle = "#ffe574";
+        ctx.beginPath();
+        for (let i = 0; i < 32; i++) {
+          const a = (i * Math.PI) / 16;
+          const r =
+            curSize *
+            (i % 2 === 0 ? 0.12 : 0.36 + 0.32 * Math.cos(a * 5) ** 2) *
+            alpha;
+          ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.fill();
+      } else if (p.kind === "ember") {
+        ctx.translate(p.x, p.y);
+        ctx.rotate(Math.atan2(p.vy, p.vx));
+        ctx.fillStyle = "#ff7722";
+        ctx.beginPath();
+        ctx.moveTo(-curSize * 7, 0);
+        ctx.lineTo(0, -curSize * 0.6);
+        ctx.lineTo(curSize, 0);
+        ctx.lineTo(0, curSize * 0.6);
+        ctx.fill();
+        ctx.fillStyle = "#fffcc8";
+        ctx.fillRect(-curSize, -curSize * 0.35, curSize * 2, curSize * 0.7);
+      } else if (p.kind === "smoke" || p.kind === "flame") {
+        const plume = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, curSize);
+        const hot = p.kind === "flame";
+        plume.addColorStop(0, hot ? "#ffffda" : p.color);
+        plume.addColorStop(hot ? 0.48 : 0.32, p.color);
+        plume.addColorStop(1, hot ? "#ed661500" : "transparent");
+        ctx.fillStyle = plume;
+        ctx.fillRect(p.x - curSize, p.y - curSize, curSize * 2, curSize * 2);
+      } else if (p.kind === "fireball") {
+        const r =
+          curSize * (0.7 + Math.sin(Math.min(1, ratio * 2) * Math.PI) * 0.6);
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle);
+        ctx.scale(1.18, 0.86);
+        // The bright inner face points toward the origin of the explosion.
+        const bloom = ctx.createRadialGradient(-r * 0.32, 0, r * 0.06, 0, 0, r);
+        bloom.addColorStop(
+          0,
+          ratio < 0.3 ? "#fffde5" : ratio < 0.55 ? "#ffcd50" : "#51363b",
+        );
+        bloom.addColorStop(
+          0.46,
+          ratio < 0.42 ? "#ffbe23" : ratio < 0.64 ? "#f05b16" : "#382e32",
+        );
+        bloom.addColorStop(0.75, ratio < 0.55 ? "#ff4917" : "#382b32b0");
+        bloom.addColorStop(1, "#300b1700");
+        ctx.fillStyle = bloom;
+        ctx.beginPath();
+        ctx.moveTo(-r, 0);
+        ctx.bezierCurveTo(-r, -r, -r * 0.18, -r * 0.72, 0, -r);
+        ctx.bezierCurveTo(r * 0.68, -r, r * 0.63, -r * 0.3, r, -r * 0.2);
+        ctx.quadraticCurveTo(r, r * 0.47, r * 0.49, r * 0.54);
+        ctx.quadraticCurveTo(r * 0.15, r * 1.35, -r * 0.56, r * 0.68);
+        ctx.quadraticCurveTo(-r, r * 0.71, -r, 0);
+        ctx.fill();
+      } else if (p.kind === "ring") {
         ctx.strokeStyle = p.strokeColor || p.color;
         ctx.lineWidth = Math.max(1.5, 6 * alpha);
         ctx.beginPath();
@@ -600,6 +698,9 @@ export async function mountPhaserArena(
 
   const worldRenderer = new WorldArtworkRenderer();
   const pool = new ParticleTracerPool(isMobile);
+  const reduceMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)",
+  ).matches;
 
   let debugOptions: DebugOverlayOptions = { ...initialDebug };
   let spectateTargetId: string | null = null;
@@ -656,10 +757,7 @@ export async function mountPhaserArena(
       if (isBoosting) {
         const lowFuel = fuel < 25;
         if (lowFuel) soundFx.playLowFuelBeep();
-        const nozzleX =
-          Math.cos(input.getSnapshot(0, 0, isMobile).aimAngle) < 0
-            ? x + 12
-            : x - 12;
+        const nozzleX = Math.cos(input.getAimAngle()) < 0 ? x + 12 : x - 12;
         pool.spawnJetpackPlume(nozzleX, y + 13, vx, lowFuel);
       }
     },
@@ -731,14 +829,6 @@ export async function mountPhaserArena(
     },
   });
 
-  void pocketWarAssets
-    .loadCollisionMap(map.assets.collisionJson)
-    .then((collisionData) => {
-      if (!destroyed && collisionData) {
-        netClient.applyCollisionData(collisionData, initialState);
-      }
-    });
-
   const handleDebugCanvasClick = (clientX: number, clientY: number) => {
     const rect = containerEl.getBoundingClientRect();
     const sx = clientX - rect.left;
@@ -762,10 +852,17 @@ export async function mountPhaserArena(
     });
   };
 
+  const sampleControls = () => {
+    const localPos = netClient.getLocalRenderPosition();
+    const localScreenX = (localPos.x - camX) * camZoom + latestViewW * 0.5;
+    const localScreenY = (localPos.y - camY) * camZoom + latestViewH * 0.5;
+    return input.getSnapshot(localScreenX, localScreenY, isMobile);
+  };
+
   const triggerReload = () => {
     soundFx.unlock();
     const curTelemetry = netClient.buildHudTelemetry(
-      input.getSnapshot(0, 0, isMobile),
+      sampleControls(),
       Date.now(),
     );
     if (
@@ -798,11 +895,7 @@ export async function mountPhaserArena(
     input.triggerMeleeFlag();
     netClient.triggerMeleeAnim(currentUserId);
     const lp = netClient.getLocalRenderPosition();
-    pool.spawnMeleeSlash(
-      lp.x,
-      lp.y,
-      input.getSnapshot(0, 0, isMobile).aimAngle,
-    );
+    pool.spawnMeleeSlash(lp.x, lp.y, input.getAimAngle());
   };
 
   const triggerPickup = () => {
@@ -862,8 +955,13 @@ export async function mountPhaserArena(
       const targetId = ev[6];
       const { vol, pan } = getSpatialAudio(x, y);
 
-      if (kind === EVENT_KIND_SHOT) {
-        if (actorId === currentUserId && netClient.consumePredictedShotAck()) {
+      if (kind === EVENT_KIND_THROW) {
+        if (actorId !== currentUserId) netClient.triggerThrowAnim(actorId);
+      } else if (kind === EVENT_KIND_SHOT) {
+        if (
+          actorId === currentUserId &&
+          netClient.consumePredictedShotAck(ev[9])
+        ) {
           continue;
         }
         const angle = aux1 / 1000;
@@ -949,7 +1047,7 @@ export async function mountPhaserArena(
           w === "rpg7" ? "rocket" : w === "barrel" ? "barrel" : "grenade";
         pool.spawnCelExplosion(x, y, radius);
         soundFx.playExplosion(blastKind, vol, pan);
-        cameraTrauma = Math.min(1, cameraTrauma + Math.max(0.16, vol * 0.92));
+        cameraTrauma = Math.min(1, cameraTrauma + vol * 0.82);
       } else if (kind === EVENT_KIND_BLOCK_BREAK) {
         const mat = indexToMaterial(aux1);
         const colA =
@@ -1133,15 +1231,8 @@ export async function mountPhaserArena(
       }
 
       input.stepAim(rawDt);
-      const localPos = netClient.getLocalRenderPosition();
-      const localScreenX = (localPos.x - camX) * camZoom + latestViewW * 0.5;
-      const localScreenY = (localPos.y - camY) * camZoom + latestViewH * 0.5;
-      const controlFrame = input.getSnapshot(
-        localScreenX,
-        localScreenY,
-        isMobile,
-      );
-
+      const controlFrame = sampleControls();
+      netClient.flushMovementChange(controlFrame, nowPerf, nowEpoch);
       this.accumulator += rawDt;
       let stepsRun = 0;
       while (this.accumulator >= POCKET_WAR_LIMITS.FIXED_DT && stepsRun < 5) {
@@ -1150,6 +1241,7 @@ export async function mountPhaserArena(
         stepsRun += 1;
       }
 
+      netClient.setRenderRemainder(this.accumulator);
       const packetFlags = input.buildPacketFlags(controlFrame);
       netClient.maybeSendInput(
         controlFrame,
@@ -1240,17 +1332,27 @@ export async function mountPhaserArena(
 
       const baseScale = Math.max(
         0.58,
-        Math.min(1.12, Math.min(latestViewW / 1240, latestViewH / 660)),
+        Math.min(1.45, Math.min(latestViewW / 1080, latestViewH / 600)),
       );
       const targetZoom =
-        controlFrame.isScoped && local?.isAlive ? baseScale * 0.72 : baseScale;
+        controlFrame.isScoped && local?.isAlive
+          ? baseScale *
+            (local.activeWeaponId === "barrett50"
+              ? 0.57
+              : local.activeWeaponId === "spas12" ||
+                  local.activeWeaponId === "pistol"
+                ? 0.86
+                : 0.72)
+          : baseScale;
       camZoom += (targetZoom - camZoom) * Math.min(1, dt * 6.5);
 
       if (follow) {
         const lookDist =
           follow.userId === currentUserId
             ? controlFrame.isScoped
-              ? 230
+              ? local?.activeWeaponId === "barrett50"
+                ? 360
+                : 210
               : 105
             : 40;
         const targetX = follow.x + Math.cos(follow.aimAngle) * lookDist;
@@ -1292,7 +1394,7 @@ export async function mountPhaserArena(
       timeSec: number,
       nowEpoch: number,
     ): void {
-      const shakeMag = cameraTrauma * cameraTrauma * 18;
+      const shakeMag = reduceMotion ? 0 : cameraTrauma * cameraTrauma * 12;
       const shakeX = (Math.random() * 2 - 1) * shakeMag;
       const shakeY = (Math.random() * 2 - 1) * shakeMag;
 
@@ -1390,9 +1492,12 @@ export async function mountPhaserArena(
       local: RenderPlayerState,
       controlFrame: { aimAngle: number; isScoped: boolean },
     ): void {
-      const startX = local.x + Math.cos(controlFrame.aimAngle) * 32;
-      const startY = local.y - 2 + Math.sin(controlFrame.aimAngle) * 32;
-      const range = controlFrame.isScoped ? 920 : 340;
+      const { x: startX, y: startY } = netClient
+        .getPhysicsWorld()
+        .muzzle(local.x, local.y, controlFrame.aimAngle);
+      const range = controlFrame.isScoped
+        ? Math.min(1170, WEAPON_CATALOG[local.activeWeaponId].maxRangePx)
+        : 320;
       const endX = startX + Math.cos(controlFrame.aimAngle) * range;
       const endY = startY + Math.sin(controlFrame.aimAngle) * range;
       const ray = netClient
@@ -1417,13 +1522,15 @@ export async function mountPhaserArena(
       ctx.fill();
 
       if (controlFrame.isScoped && local.bombsLeft > 0) {
-        const launch = computeGrenadeLaunch(
-          local.x,
-          local.y,
-          controlFrame.aimAngle,
-          local.vx,
-          local.vy,
-        );
+        const launch = netClient
+          .getPhysicsWorld()
+          .grenadeLaunch(
+            local.x,
+            local.y,
+            controlFrame.aimAngle,
+            local.vx,
+            local.vy,
+          );
         const pts = netClient
           .getPhysicsWorld()
           .predictGrenadeArc(launch.x, launch.y, launch.vx, launch.vy, 14);
@@ -1472,18 +1579,17 @@ export async function mountPhaserArena(
           ctx.arc(-11, 0, 4.5, 0, Math.PI * 2);
           ctx.fill();
         } else if (pr.kind === PROJ_KIND_BOMB) {
-          ctx.rotate(timeSec * 8 + pr.id);
-          ctx.fillStyle = "#365314";
-          ctx.strokeStyle = "#0F172A";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-
-          ctx.fillStyle = "#FACC15";
-          ctx.fillRect(-3.5, -11, 7, 4);
-
+          ctx.rotate(timeSec * 7 + pr.id);
+          const frag = pocketWarAssets.getLoadedImage(
+            ABILITY_ICON_PATHS.grenade,
+          );
+          if (frag) ctx.drawImage(frag, -10, -14, 20, 25);
+          else {
+            ctx.fillStyle = "#536322";
+            ctx.beginPath();
+            ctx.arc(0, 0, 9, 0, 2 * Math.PI);
+            ctx.fill();
+          }
           if (Math.sin(timeSec * 22) > 0) {
             ctx.fillStyle = "#EF4444";
             ctx.beginPath();
