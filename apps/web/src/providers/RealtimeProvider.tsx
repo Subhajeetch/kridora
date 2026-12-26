@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { authClient } from "@/lib/auth-client";
+import { authClient, notifySessionChanged } from "@/lib/auth-client";
 import { getSocketStatus, socket, subscribeSocketStatus } from "@/lib/socket";
 import {
   RealtimeContext,
@@ -36,7 +36,14 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const [clockOffset, setClockOffset] = useState<number>(0);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // When user is not authenticated, activeRoom is cleanly null during render without needing synchronous setState in effects
+  // Never carry a stale room or notice across a sign-out or account switch.
+  const [roomUserId, setRoomUserId] = useState(userId);
+  if (roomUserId !== userId) {
+    setRoomUserId(userId);
+    setRoomState(null);
+    setClockOffset(0);
+    setNotice(null);
+  }
   const activeRoom = userId ? roomState : null;
 
   const setActiveRoom = useCallback((room: RoomSnapshot | null) => {
@@ -56,6 +63,11 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    function onConnect(hasRoom?: boolean) {
+      // The room may have closed or the player may have been removed while away.
+      if (hasRoom === false) setActiveRoom(null);
+    }
+
     function onRoomState(room: RoomSnapshot) {
       setActiveRoom(room);
     }
@@ -70,12 +82,16 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       setNotice(`You were removed from room ${payload.code} by the host.`);
     }
 
+    socket.on("connect", onConnect);
+    socket.on("session_expired", notifySessionChanged);
     socket.on("room:state", onRoomState);
     socket.on("room:closed", onRoomClosed);
     socket.on("room:kicked", onRoomKicked);
     socket.connect();
 
     return () => {
+      socket.off("connect", onConnect);
+      socket.off("session_expired", notifySessionChanged);
       socket.off("room:state", onRoomState);
       socket.off("room:closed", onRoomClosed);
       socket.off("room:kicked", onRoomKicked);

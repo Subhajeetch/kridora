@@ -1,12 +1,6 @@
 import type { RoomSnapshot } from "@kridora/shared";
 import { Gamepad2, Home, MessageCircle, Plus, Radio, User } from "lucide-react";
-import {
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
 import {
@@ -14,7 +8,7 @@ import {
   useProfileButtonHandlers,
 } from "@/hooks/useNavGestures";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { getPlayerInitial } from "@/lib/profile-utils";
+import { NavProfileAvatar } from "@/components/NavProfileAvatar";
 import { preloadChatsPage } from "@/lib/route-preload";
 import { cn } from "@/lib/utils";
 
@@ -58,7 +52,6 @@ export function LiquidGlassDock({
   const location = useLocation();
   const navigate = useNavigate();
   const isDesktopPill = useMediaQuery("(min-width: 640px)");
-  const [imgError, setImgError] = useState(false);
 
   const listContainerRef = useRef<HTMLDivElement>(null);
   const lensRef = useRef<HTMLSpanElement>(null);
@@ -72,7 +65,6 @@ export function LiquidGlassDock({
   const isChats = activeTab === "chats";
   const isProfile = activeTab === "profile";
 
-  const hasAvatar = Boolean(isSignedIn && userImage && !imgError);
   const hasActiveRoom = Boolean(activeRoom);
 
   useLayoutEffect(() => {
@@ -198,28 +190,12 @@ export function LiquidGlassDock({
       label: "Profile",
       active: isProfile,
       icon: isSignedIn ? (
-        hasAvatar ? (
-          <img
-            src={userImage!}
-            alt=""
-            onError={() => setImgError(true)}
-            className={cn(
-              "size-[22px] rounded-full object-cover",
-              isProfile
-                ? "ring-2 ring-[#ec561a]"
-                : "ring-1.5 ring-[#ec561a]/30",
-            )}
-          />
-        ) : (
-          <span
-            className={cn(
-              "grid size-[22px] place-items-center rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-[11px] font-bold text-white shadow-xs",
-              isProfile && "ring-2 ring-[#ec561a]/35",
-            )}
-          >
-            {getPlayerInitial(userName)}
-          </span>
-        )
+        <NavProfileAvatar
+          compact
+          name={userName}
+          image={userImage}
+          active={isProfile}
+        />
       ) : (
         <User className="size-[21px]" strokeWidth={isProfile ? 2.3 : 1.9} />
       ),
@@ -262,7 +238,7 @@ export function LiquidGlassDock({
           aberration={20}
           bevelDepth={60}
           frost={4.1}
-          tint={0.1}
+          tint={0.74}
           className={cn(
             "pointer-events-auto relative w-full",
             // Phone: edge-docked bottom bar with top specular rim and ambient shadow

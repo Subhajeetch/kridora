@@ -483,3 +483,13 @@ html.kridora-overlay-scrollbars *::-webkit-scrollbar {
     transition: none;
   }
 }
+
+@keyframes connection-ready {
+  0%,
+  65% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

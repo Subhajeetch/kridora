@@ -664,7 +664,9 @@ export class RealtimeHub extends DurableObject<Env> {
         await this.persistAndSchedule();
       }
 
-      server.send(JSON.stringify({ type: "ready" }));
+      server.send(
+        JSON.stringify({ type: "ready", hasRoom: Boolean(rejoinedRoom) }),
+      );
 
       if (!wasOnline) {
         this.ctx.waitUntil(
