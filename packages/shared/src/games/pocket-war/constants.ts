@@ -19,7 +19,9 @@ export type PickupKind =
 export const POCKET_WAR_LIMITS = {
   MIN_PLAYERS: 2,
   MAX_PLAYERS: 8,
-  STARTING_LIVES: 3,
+  MIN_LIVES: 5,
+  MAX_LIVES: 30,
+  STARTING_LIVES: 5,
   RESPAWN_DELAY_MS: 3000,
   SPAWN_PROTECTION_MS: 2200,
   SETUP_COUNTDOWN_MS: 3000,
@@ -30,14 +32,14 @@ export const POCKET_WAR_LIMITS = {
   MAX_CHAT_MESSAGES: 120,
   MAX_CHAT_LENGTH: 300,
   CHAT_RATE_LIMIT_MS: 750,
-  WORLD_WIDTH: 4400,
-  WORLD_HEIGHT: 1900,
+  WORLD_WIDTH: 3320,
+  WORLD_HEIGHT: 1580,
   PIXELS_PER_METER: 30,
   FIXED_DT: 1 / 60,
   SERVER_TICK_MS: 50,
   CEILING_Y: 64,
   CEILING_SOFT_ZONE_Y: 230,
-  WATER_SURFACE_Y: 1730,
+  WATER_SURFACE_Y: 1440,
   MAX_GRENADES: 3,
   BOMB_COOLDOWN_MS: 2400,
   GRENADE_FUSE_SEC: 2.2,
@@ -119,7 +121,7 @@ export const WEAPON_CATALOG: Record<WeaponId, WeaponDefinition> = {
     category: "Assault Rifle",
     description:
       "Versatile full-auto jungle carbine with steady mid-range accuracy.",
-    iconPath: "/assets/pocket-war/icons/weapon_m4a1.png",
+    iconPath: "/assets/pocket-war/icons/weapon_m4a1.svg",
     projectileType: "bullet",
     damage: 14,
     pellets: 1,
@@ -144,7 +146,7 @@ export const WEAPON_CATALOG: Record<WeaponId, WeaponDefinition> = {
     category: "Submachine Gun",
     description:
       "High-cadence compact submachine gun built for agile aerial strafing.",
-    iconPath: "/assets/pocket-war/icons/weapon_vector_smg.png",
+    iconPath: "/assets/pocket-war/icons/weapon_vector_smg.svg",
     projectileType: "bullet",
     damage: 10,
     pellets: 1,
@@ -169,7 +171,7 @@ export const WEAPON_CATALOG: Record<WeaponId, WeaponDefinition> = {
     category: "Sidearm",
     description:
       "Crisp backup sidearm with unlimited reserve clips so you are never unarmed.",
-    iconPath: "/assets/pocket-war/icons/weapon_pistol.png",
+    iconPath: "/assets/pocket-war/icons/weapon_pistol.svg",
     projectileType: "bullet",
     damage: 16,
     pellets: 1,
@@ -194,7 +196,7 @@ export const WEAPON_CATALOG: Record<WeaponId, WeaponDefinition> = {
     category: "Shotgun",
     description:
       "Fires 7 heavy buckshot pellets in a wide cone—devastating in tight caverns.",
-    iconPath: "/assets/pocket-war/icons/weapon_spas12.png",
+    iconPath: "/assets/pocket-war/icons/weapon_spas12.svg",
     projectileType: "pellet",
     damage: 9,
     pellets: 7,
@@ -219,7 +221,7 @@ export const WEAPON_CATALOG: Record<WeaponId, WeaponDefinition> = {
     category: "Sniper Rifle",
     description:
       "High-velocity anti-materiel sniper rifle. Pair with 5X Scope for canyon picks.",
-    iconPath: "/assets/pocket-war/icons/weapon_barrett50.png",
+    iconPath: "/assets/pocket-war/icons/weapon_barrett50.svg",
     projectileType: "bullet",
     damage: 52,
     pellets: 1,
@@ -244,7 +246,7 @@ export const WEAPON_CATALOG: Record<WeaponId, WeaponDefinition> = {
     category: "Rocket Launcher",
     description:
       "Launches high-explosive warheads that shatter crates and launch rivals.",
-    iconPath: "/assets/pocket-war/icons/weapon_rpg7.png",
+    iconPath: "/assets/pocket-war/icons/weapon_rpg7.svg",
     projectileType: "rocket",
     damage: 64,
     pellets: 1,
@@ -344,7 +346,7 @@ export const CHARACTER_CATALOG: Record<
         badge: "30 / 150",
         description:
           "Automatic 5.56mm rifle (14 DMG/shot, 480 RPM) for open waterfall gaps.",
-        iconPath: "/assets/pocket-war/icons/weapon_m4a1.png",
+        iconPath: "/assets/pocket-war/icons/weapon_m4a1.svg",
       },
       {
         id: "rex_sidearm",
@@ -352,7 +354,7 @@ export const CHARACTER_CATALOG: Record<
         badge: "∞ AMMO",
         description:
           "Backup semi-auto pistol (16 DMG/shot) with unlimited reserve clips.",
-        iconPath: "/assets/pocket-war/icons/weapon_pistol.png",
+        iconPath: "/assets/pocket-war/icons/weapon_pistol.svg",
       },
       {
         id: "rex_grenade",
@@ -360,7 +362,7 @@ export const CHARACTER_CATALOG: Record<
         badge: "3x",
         description:
           "Bouncing explosive (64 max AoE DMG, 2.2s fuse) with live arc preview.",
-        iconPath: "/assets/pocket-war/icons/ability_grenade.png",
+        iconPath: "/assets/pocket-war/icons/ability_grenade.svg",
       },
       {
         id: "rex_jetpack",
@@ -368,7 +370,7 @@ export const CHARACTER_CATALOG: Record<
         badge: "6.1s BURN",
         description:
           "High-lift thruster pack that recharges rapidly when grounded.",
-        iconPath: "/assets/pocket-war/icons/ability_jetpack.png",
+        iconPath: "/assets/pocket-war/icons/ability_jetpack.svg",
       },
       {
         id: "rex_melee",
@@ -376,7 +378,7 @@ export const CHARACTER_CATALOG: Record<
         badge: "36 DMG",
         description:
           "Close-quarters heavy bash dealing 36 damage with strong knockback.",
-        iconPath: "/assets/pocket-war/icons/ability_melee.png",
+        iconPath: "/assets/pocket-war/icons/ability_melee.svg",
       },
     ],
   },
@@ -413,7 +415,7 @@ export const CHARACTER_CATALOG: Record<
         badge: "32 / 160",
         description:
           "Rapid-fire submachine gun (10 DMG/shot, 650 RPM) for agile strafing.",
-        iconPath: "/assets/pocket-war/icons/weapon_vector_smg.png",
+        iconPath: "/assets/pocket-war/icons/weapon_vector_smg.svg",
       },
       {
         id: "nova_sidearm",
@@ -421,7 +423,7 @@ export const CHARACTER_CATALOG: Record<
         badge: "∞ AMMO",
         description:
           "Backup semi-auto pistol (16 DMG/shot) with unlimited reserve clips.",
-        iconPath: "/assets/pocket-war/icons/weapon_pistol.png",
+        iconPath: "/assets/pocket-war/icons/weapon_pistol.svg",
       },
       {
         id: "nova_grenade",
@@ -429,7 +431,7 @@ export const CHARACTER_CATALOG: Record<
         badge: "3x",
         description:
           "Bouncing explosive (64 max AoE DMG, 2.2s fuse) with live arc preview.",
-        iconPath: "/assets/pocket-war/icons/ability_grenade.png",
+        iconPath: "/assets/pocket-war/icons/ability_grenade.svg",
       },
       {
         id: "nova_jetpack",
@@ -437,7 +439,7 @@ export const CHARACTER_CATALOG: Record<
         badge: "6.8s BURN",
         description:
           "Lightweight thrusters offering best-in-class airtime and climbs.",
-        iconPath: "/assets/pocket-war/icons/ability_jetpack.png",
+        iconPath: "/assets/pocket-war/icons/ability_jetpack.svg",
       },
       {
         id: "nova_melee",
@@ -445,7 +447,7 @@ export const CHARACTER_CATALOG: Record<
         badge: "34 DMG",
         description:
           "Fast close-quarters strike dealing 34 damage and knockback.",
-        iconPath: "/assets/pocket-war/icons/ability_melee.png",
+        iconPath: "/assets/pocket-war/icons/ability_melee.svg",
       },
     ],
   },
@@ -533,9 +535,7 @@ export interface MapLayerAssets {
   sky: string;
   mountains: string;
   midJungle: string;
-  terrain: string;
   thumbnail: string;
-  collisionJson: string;
 }
 
 export interface MapDefinition {
@@ -575,335 +575,186 @@ const EMERALD_BOUNDS: PlatformRect[] = [
   { x: 0, y: H - 40, width: W, height: 40, style: "bounds" },
 ];
 
-/**
- * Expanded 4400 x 1900 multi-zone Emerald Falls arena:
- * - Zone 1 (West): Ancient Gnarly Tree Cliff + Upper/Lower Jungle Terraces
- * - Zone 2 (Center-West): Twin Cascading Waterfalls + Fallen Log Bridge + Floating Moss Isles
- * - Zone 3 (Center-East): Towering Stone Arch Fly-Through Tunnel + Overhang Sniper Crown
- * - Zone 4 (Far-East): Sky Floating Moss Isle + Cliffside Ruins + River Boulders
- */
+// All solid silhouettes are convex so Planck and the renderer can share
+// exactly the same outline. One-way log crossings stay thin and flat.
+export function platformOutline({
+  x,
+  y,
+  width: w,
+  height: h,
+  style,
+}: PlatformRect): Array<[number, number]> {
+  const at = (u: number, v: number): [number, number] => [x + w * u, y + h * v];
+  if (style === "log_bridge" || style === "bounds")
+    return [at(0, 0), at(1, 0), at(1, 1), at(0, 1)];
+  const island = style === "moss_island";
+  const left = x <= 48 ? 0 : 1;
+  const right = x + w >= W - 48 ? 0 : 1;
+  return [
+    at(0, 0),
+    at(1, 0),
+    at(1, 0.24),
+    at(1 - right * (island ? 0.21 : 0.09), 0.77),
+    at(1 - right * (island ? 0.44 : 0.2), 1),
+    at(left * (island ? 0.38 : 0.14), 0.9),
+    at(left * (island ? 0.12 : 0.05), 0.62),
+  ];
+}
+
+function shelf(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  style: PlatformRect["style"] = "moss_cliff",
+): PlatformRect {
+  return { x, y, width, height, style, isOneWay: style === "log_bridge" };
+}
+function cover(
+  id: string,
+  x: number,
+  ground: number,
+  material: "wood" | "barrel" | "rock",
+): DestructibleBlockDef {
+  const [width, height, maxHp] =
+    material === "wood"
+      ? ([60, 56, 52] as const)
+      : material === "rock"
+        ? ([74, 52, 82] as const)
+        : ([34, 48, 26] as const);
+  return { id, x, y: ground - height, width, height, material, maxHp };
+}
+
+// Keep the persisted map key so rooms can restart without a data migration.
 export const MAP_CATALOG: Record<PocketWarMapId, MapDefinition> = {
   emerald_falls: {
     id: "emerald_falls",
-    name: "EMERALD FALLS",
+    name: "CANOPY RIFT",
     tagline:
-      "Vast 4-zone jungle canyon with cascading waterfalls, fallen log bridge, floating moss isles, and stone arch tunnel.",
+      "Cross the hanging bridges, dive beneath the ruins or hold the high canopy.",
     width: W,
     height: H,
     waterSurfaceY: POCKET_WAR_LIMITS.WATER_SURFACE_Y,
-    skyTop: "#60C5F1",
-    skyBottom: "#DDF3FD",
-    groundTint: "#3F3832",
-    accentGlow: "#4ADE80",
+    skyTop: "#80cff6",
+    skyBottom: "#e7faff",
+    groundTint: "#39393e",
+    accentGlow: "#69eaa4",
     assets: {
       sky: "/assets/pocket-war/maps/emerald-falls/layer0_sky.png",
       mountains: "/assets/pocket-war/maps/emerald-falls/layer1_mountains.png",
       midJungle:
         "/assets/pocket-war/maps/emerald-falls/layer2_jungle_waterfall.png",
-      terrain:
-        "/assets/pocket-war/maps/emerald-falls/layer3_terrain_platforms.png",
-      thumbnail: "/assets/pocket-war/maps/emerald-falls/thumbnail.png",
-      collisionJson: "/assets/pocket-war/maps/emerald-falls/collision.json",
+      thumbnail: "/assets/pocket-war/maps/emerald-falls/canopy-rift.webp",
     },
     platforms: [
       ...EMERALD_BOUNDS,
-      // === ZONE 1: WEST ANCIENT TREE CLIFFS (X: 48 - 1220) ===
-      { x: 48, y: 540, width: 320, height: 155, style: "moss_cliff" },
-      { x: 48, y: 1020, width: 420, height: 190, style: "moss_cliff" },
-      { x: 48, y: 1450, width: 490, height: 310, style: "moss_cliff" },
-      { x: 540, y: 460, width: 540, height: 245, style: "moss_cliff" },
-      { x: 640, y: 1180, width: 440, height: 230, style: "moss_cliff" },
-
-      // === ZONE 2: CENTRAL WATERFALL BASIN & FLOATING ISLES (X: 1060 - 2520) ===
-      {
-        x: 1070,
-        y: 690,
-        width: 430,
-        height: 30,
-        isOneWay: true,
-        style: "log_bridge",
-      },
-      { x: 1485, y: 700, width: 420, height: 190, style: "moss_island" },
-      {
-        x: 1560,
-        y: 350,
-        width: 340,
-        height: 92,
-        isOneWay: true,
-        style: "moss_island",
-      },
-      { x: 1260, y: 1360, width: 390, height: 145, style: "moss_island" },
-      { x: 1970, y: 1040, width: 300, height: 120, style: "moss_island" },
-      { x: 1960, y: 1430, width: 580, height: 320, style: "moss_cliff" },
-
-      // === ZONE 3: EAST STONE ARCH & FLY-THROUGH TUNNEL (X: 2440 - 3460) ===
-      { x: 2460, y: 380, width: 760, height: 170, style: "rock_arch" },
-      { x: 2480, y: 870, width: 720, height: 165, style: "moss_cliff" },
-      { x: 2990, y: 1035, width: 210, height: 300, style: "rock_arch" },
-      { x: 2640, y: 1335, width: 580, height: 205, style: "moss_cliff" },
-
-      // === ZONE 4: FAR-EAST SKY ISLES & CANYON SHORE (X: 3280 - 4352) ===
-      { x: 3360, y: 510, width: 380, height: 160, style: "moss_island" },
-      { x: 3920, y: 410, width: 432, height: 185, style: "moss_cliff" },
-      { x: 3640, y: 950, width: 420, height: 180, style: "moss_cliff" },
-      { x: 3960, y: 1220, width: 392, height: 220, style: "moss_cliff" },
-      { x: 3560, y: 1510, width: 792, height: 260, style: "moss_cliff" },
-
-      // === RIVER STEPPING BOULDERS (above water surface Y: 1730) ===
-      { x: 610, y: 1675, width: 155, height: 85, style: "river_rock" },
-      { x: 960, y: 1660, width: 180, height: 100, style: "river_rock" },
-      { x: 1685, y: 1670, width: 175, height: 90, style: "river_rock" },
-      { x: 2640, y: 1665, width: 180, height: 95, style: "river_rock" },
-      { x: 3180, y: 1675, width: 165, height: 85, style: "river_rock" },
+      // West sentinel tree, two pass-through routes across the falls.
+      shelf(48, 380, 342, 265),
+      shelf(48, 830, 410, 185),
+      shelf(48, 1220, 505, 290),
+      shelf(458, 831, 278, 22, "log_bridge"),
+      shelf(736, 830, 310, 204, "moss_island"),
+      shelf(575, 510, 200, 125, "moss_island"),
+      shelf(919, 290, 320, 200, "moss_island"),
+      shelf(630, 1140, 238, 118, "moss_island"),
+      // Split spine and sky bridge. The open central shaft joins all three lanes.
+      shelf(1190, 635, 360, 172),
+      shelf(1375, 1110, 334, 175, "moss_island"),
+      shelf(970, 1300, 288, 190),
+      shelf(1450, 345, 162, 98, "moss_island"),
+      shelf(1815, 420, 362, 212, "rock_arch"),
+      shelf(2176, 420, 252, 21, "log_bridge"),
+      shelf(2426, 420, 212, 138, "moss_island"),
+      shelf(1790, 820, 492, 150),
+      shelf(2120, 930, 162, 285, "rock_arch"),
+      shelf(1980, 1200, 470, 180),
+      // East terraces, crossfire perch and low river stones.
+      shelf(2480, 780, 295, 190, "moss_island"),
+      shelf(2860, 330, 412, 240),
+      shelf(2990, 700, 282, 160),
+      shelf(2750, 1050, 522, 200),
+      shelf(2630, 1310, 642, 170),
+      shelf(582, 1397, 135, 80, "river_rock"),
+      shelf(818, 1362, 112, 120, "river_rock"),
+      shelf(1340, 1380, 158, 100, "river_rock"),
+      shelf(1690, 1320, 182, 155, "river_rock"),
+      shelf(2490, 1390, 104, 87, "river_rock"),
     ],
-    slopes: [
-      { x1: 1065, y1: 670, x2: 1165, y2: 690, isOneWay: true },
-      { x1: 1885, y1: 1475, x2: 1965, y2: 1430, isOneWay: true },
-      { x1: 3480, y1: 1550, x2: 3565, y2: 1510, isOneWay: true },
-    ],
+    slopes: [],
     destructibles: [
-      {
-        id: "ef-crate-west",
-        x: 820,
-        y: 396,
-        width: 68,
-        height: 64,
-        material: "wood",
-        maxHp: 50,
-      },
-      {
-        id: "ef-crate-center",
-        x: 1660,
-        y: 636,
-        width: 72,
-        height: 64,
-        material: "wood",
-        maxHp: 50,
-      },
-      {
-        id: "ef-crate-arch",
-        x: 2635,
-        y: 806,
-        width: 68,
-        height: 64,
-        material: "wood",
-        maxHp: 50,
-      },
-      {
-        id: "ef-crate-low",
-        x: 2180,
-        y: 1366,
-        width: 72,
-        height: 64,
-        material: "wood",
-        maxHp: 50,
-      },
-      {
-        id: "ef-crate-east",
-        x: 3770,
-        y: 886,
-        width: 70,
-        height: 64,
-        material: "wood",
-        maxHp: 50,
-      },
-      {
-        id: "ef-plank-1",
-        x: 995,
-        y: 380,
-        width: 34,
-        height: 80,
-        material: "wood",
-        maxHp: 45,
-      },
-      {
-        id: "ef-plank-2",
-        x: 2560,
-        y: 300,
-        width: 34,
-        height: 80,
-        material: "wood",
-        maxHp: 45,
-      },
-      {
-        id: "ef-plank-3",
-        x: 3460,
-        y: 430,
-        width: 34,
-        height: 80,
-        material: "wood",
-        maxHp: 45,
-      },
-      {
-        id: "ef-rock-1",
-        x: 1350,
-        y: 1290,
-        width: 84,
-        height: 70,
-        material: "rock",
-        maxHp: 85,
-      },
-      {
-        id: "ef-rock-2",
-        x: 260,
-        y: 950,
-        width: 82,
-        height: 70,
-        material: "rock",
-        maxHp: 85,
-      },
-      {
-        id: "ef-rock-3",
-        x: 4060,
-        y: 1150,
-        width: 84,
-        height: 70,
-        material: "rock",
-        maxHp: 85,
-      },
-      {
-        id: "ef-barrel-1",
-        x: 1555,
-        y: 650,
-        width: 34,
-        height: 50,
-        material: "barrel",
-        maxHp: 24,
-      },
-      {
-        id: "ef-barrel-2",
-        x: 2935,
-        y: 820,
-        width: 34,
-        height: 50,
-        material: "barrel",
-        maxHp: 24,
-      },
-      {
-        id: "ef-barrel-3",
-        x: 940,
-        y: 1130,
-        width: 34,
-        height: 50,
-        material: "barrel",
-        maxHp: 24,
-      },
-      {
-        id: "ef-barrel-4",
-        x: 2370,
-        y: 1380,
-        width: 34,
-        height: 50,
-        material: "barrel",
-        maxHp: 24,
-      },
-      {
-        id: "ef-barrel-5",
-        x: 3890,
-        y: 900,
-        width: 34,
-        height: 50,
-        material: "barrel",
-        maxHp: 24,
-      },
+      cover("root", 310, 380, "wood"),
+      cover("west", 178, 830, "barrel"),
+      cover("low", 380, 1220, "rock"),
+      cover("bridge", 942, 830, "wood"),
+      cover("fork", 1200, 635, "barrel"),
+      cover("crest", 1920, 420, "wood"),
+      cover("basin", 1570, 1110, "barrel"),
+      cover("spine", 2140, 820, "rock"),
+      cover("arch", 2180, 1200, "wood"),
+      cover("east", 2550, 780, "barrel"),
+      cover("perch", 2950, 330, "wood"),
+      cover("ford", 2860, 1050, "barrel"),
+      cover("bank", 3020, 1310, "rock"),
     ],
     pickupPads: [
       {
-        id: "pad-sniper-sky",
+        id: "ridge",
         kind: "weapon_barrett50",
         label: "Barrett .50",
-        x: 1730,
-        y: 318,
+        x: 1100,
+        y: 254,
       },
-      {
-        id: "pad-rpg-arch",
-        kind: "weapon_rpg7",
-        label: "RPG-7",
-        x: 2800,
-        y: 838,
-      },
-      {
-        id: "pad-shotgun-basin",
-        kind: "weapon_spas12",
-        label: "SPAS-12",
-        x: 1455,
-        y: 1328,
-      },
-      {
-        id: "pad-ar-west",
-        kind: "weapon_m4a1",
-        label: "M4A1",
-        x: 685,
-        y: 428,
-      },
-      {
-        id: "pad-medkit-east",
-        kind: "medkit",
-        label: "+45 HP",
-        x: 3550,
-        y: 478,
-      },
-      {
-        id: "pad-medkit-west",
-        kind: "medkit",
-        label: "+45 HP",
-        x: 220,
-        y: 988,
-      },
-      {
-        id: "pad-grenade-low",
-        kind: "grenade_pack",
-        label: "+2 Frags",
-        x: 2110,
-        y: 1398,
-      },
-      {
-        id: "pad-sniper-east",
-        kind: "weapon_barrett50",
-        label: "Barrett .50",
-        x: 4135,
-        y: 378,
-      },
+      { id: "rpg", kind: "weapon_rpg7", label: "RPG-7", x: 2020, y: 784 },
+      { id: "pump", kind: "weapon_spas12", label: "SPAS-12", x: 1135, y: 1264 },
+      { id: "rifle", kind: "weapon_m4a1", label: "M4A1", x: 3100, y: 664 },
+      { id: "west-aid", kind: "medkit", label: "+45 HP", x: 346, y: 794 },
+      { id: "east-aid", kind: "medkit", label: "+45 HP", x: 3050, y: 1014 },
+      { id: "frag", kind: "grenade_pack", label: "+2 Frags", x: 2280, y: 1164 },
+      { id: "cache", kind: "grenade_pack", label: "+2 Frags", x: 1390, y: 599 },
     ],
     spawnPoints: [
-      { x: 195, y: 470 },
-      { x: 395, y: 950 },
-      { x: 280, y: 1380 },
-      { x: 680, y: 390 },
-      { x: 840, y: 1110 },
-      { x: 1280, y: 620 },
-      { x: 1720, y: 285 },
-      { x: 1750, y: 630 },
-      { x: 1545, y: 1290 },
-      { x: 2115, y: 970 },
-      { x: 2310, y: 1360 },
-      { x: 2740, y: 310 },
-      { x: 2545, y: 800 },
-      { x: 2920, y: 1265 },
-      { x: 3550, y: 440 },
-      { x: 3710, y: 880 },
-      { x: 4140, y: 340 },
-      { x: 3920, y: 1440 },
+      { x: 221, y: 335 },
+      { x: 665, y: 465 },
+      { x: 850, y: 785 },
+      { x: 220, y: 1175 },
+      { x: 736, y: 1095 },
+      { x: 1060, y: 1255 },
+      { x: 1450, y: 1065 },
+      { x: 1480, y: 590 },
+      { x: 1870, y: 375 },
+      { x: 1860, y: 775 },
+      { x: 2070, y: 1155 },
+      { x: 2390, y: 1155 },
+      { x: 2710, y: 735 },
+      { x: 3150, y: 285 },
+      { x: 3160, y: 1005 },
+      { x: 2780, y: 1265 },
     ],
     waterfalls: [
-      { x: 1030, topY: 580, bottomY: 1745, width: 280 },
-      { x: 1850, topY: 820, bottomY: 1745, width: 150 },
-      { x: 3210, topY: 680, bottomY: 1745, width: 180 },
-      { x: 4050, topY: 575, bottomY: 1745, width: 145 },
+      { x: 180, topY: 544, bottomY: 1444, width: 168 },
+      { x: 965, topY: 360, bottomY: 1444, width: 105 },
+      { x: 1850, topY: 523, bottomY: 1444, width: 155 },
+      { x: 3000, topY: 435, bottomY: 1444, width: 124 },
     ],
     vines: [
-      { x: 580, topY: 700, length: 155, phase: 0.2 },
-      { x: 680, topY: 700, length: 195, phase: 1.1 },
-      { x: 1525, topY: 885, length: 145, phase: 0.7 },
-      { x: 1835, topY: 885, length: 170, phase: 2.0 },
-      { x: 2515, topY: 545, length: 165, phase: 0.4 },
-      { x: 2635, topY: 545, length: 125, phase: 1.7 },
-      { x: 2805, topY: 545, length: 145, phase: 2.5 },
-      { x: 3115, topY: 545, length: 180, phase: 0.9 },
-      { x: 3415, topY: 665, length: 150, phase: 1.4 },
-      { x: 3685, topY: 665, length: 135, phase: 2.8 },
-      { x: 4010, topY: 590, length: 160, phase: 0.6 },
-    ],
+      [334, 455, 158],
+      [615, 535, 130],
+      [710, 545, 66],
+      [986, 385, 150],
+      [1270, 708, 112],
+      [1464, 751, 180],
+      [1925, 512, 205],
+      [2228, 965, 142],
+      [2540, 490, 182],
+      [2680, 863, 152],
+      [2930, 440, 127],
+      [3100, 745, 220],
+    ].map(([x = 0, topY = 0, length = 0], phase) => ({
+      x,
+      topY,
+      length,
+      phase,
+    })),
   },
 };
 
@@ -996,12 +847,41 @@ export interface PocketWarEvent {
   timestamp: number;
 }
 
-export interface PocketWarSettings {
+export const pocketWarRulesSchema = z
+  .object({
+    lives: z
+      .number()
+      .int()
+      .min(POCKET_WAR_LIMITS.MIN_LIVES)
+      .max(POCKET_WAR_LIMITS.MAX_LIVES),
+    respawnMs: z.union([z.literal(1000), z.literal(3000), z.literal(5000)]),
+    shieldMs: z.union([z.literal(0), z.literal(2200), z.literal(4000)]),
+    startingGrenades: z
+      .number()
+      .int()
+      .min(0)
+      .max(POCKET_WAR_LIMITS.MAX_GRENADES),
+    regenerateHealth: z.boolean(),
+    infiniteFuel: z.boolean(),
+  })
+  .strict();
+
+export type PocketWarRules = z.infer<typeof pocketWarRulesSchema>;
+
+export const DEFAULT_POCKET_WAR_RULES: PocketWarRules = {
+  lives: POCKET_WAR_LIMITS.STARTING_LIVES,
+  respawnMs: POCKET_WAR_LIMITS.RESPAWN_DELAY_MS,
+  shieldMs: POCKET_WAR_LIMITS.SPAWN_PROTECTION_MS,
+  startingGrenades: POCKET_WAR_LIMITS.MAX_GRENADES,
+  regenerateHealth: true,
+  infiniteFuel: false,
+};
+export interface PocketWarSettings extends PocketWarRules {
   mapId: PocketWarMapId;
   friendlyFire: boolean;
 }
-
 export const DEFAULT_POCKET_WAR_SETTINGS: PocketWarSettings = {
+  ...DEFAULT_POCKET_WAR_RULES,
   mapId: "emerald_falls",
   friendlyFire: false,
 };
@@ -1053,6 +933,7 @@ export const pocketWarActionPayloadSchema = z.discriminatedUnion("type", [
     type: z.literal("select_map"),
     mapId: z.enum(["emerald_falls"]),
   }),
+  z.object({ type: z.literal("set_rules"), rules: pocketWarRulesSchema }),
   z.object({
     type: z.literal("force_start"),
   }),

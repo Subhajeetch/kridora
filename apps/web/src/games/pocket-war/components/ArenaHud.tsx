@@ -19,7 +19,8 @@ import {
   VolumeX,
   Zap,
 } from "lucide-react";
-import { GrenadeIcon, MagazineReloadIcon } from "./PocketWarIcons";
+import { ABILITY_ICON_PATHS } from "../assets/AssetLoader";
+import { MagazineReloadIcon } from "./PocketWarIcons";
 import {
   CHARACTER_CATALOG,
   WEAPON_CATALOG,
@@ -124,7 +125,7 @@ export function ArenaHud({
     >
       {/* === TOP BAR (Zero-Overlap across 667x375, 844x390 & Desktop) === */}
       <div className="flex w-full items-start justify-between gap-1.5 sm:gap-3">
-        {/* TOP-LEFT: 5X Scope Toggle + Chat Button */}
+        {/* TOP-LEFT: Scope Toggle + Chat Button */}
         <div
           className={`pointer-events-auto flex items-center gap-1.5 ${styles.compactTopLeftScale}`}
         >
@@ -139,13 +140,12 @@ export function ArenaHud({
                 ? "ring-2 ring-rose-400 !border-rose-300 text-rose-200"
                 : "text-white"
             }`}
-            aria-label="Toggle 5X Scope"
-            title="Toggle 5X Scope (F / Shift)"
+            aria-label="Toggle scope"
+            aria-pressed={telemetry.isScoped}
+            title="Toggle Scope (F / Shift)"
           >
-            <Crosshair className="h-5 w-5 opacity-45 sm:h-6 sm:w-6" />
-            <span className="absolute text-[11px] font-black tracking-tight sm:text-xs">
-              5X
-            </span>
+            <Crosshair className="h-6 w-6 sm:h-7 sm:w-7" />
+
             {!isMobile && (
               <span
                 className={`absolute -bottom-1.5 -right-1 ${styles.keycap}`}
@@ -192,7 +192,7 @@ export function ArenaHud({
                 <Heart className="h-3.5 w-3.5 shrink-0 fill-rose-400 text-rose-300" />
                 <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-950/85 ring-1 ring-white/25 sm:h-3">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-fuchsia-500 via-pink-500 to-rose-400"
+                    className="h-full rounded-full bg-gradient-to-r from-red-500 to-rose-400"
                     style={{ width: `${hpPct}%` }}
                   />
                 </div>
@@ -222,17 +222,20 @@ export function ArenaHud({
               {/* Lives & Kills micro-row */}
               <div className="flex items-center justify-between pt-0.5 text-[9px] font-black text-slate-200">
                 <div className="flex items-center gap-0.5" title="Lives Left">
-                  {Array.from({ length: telemetry.maxLives }, (_, idx) => (
-                    <Heart
-                      key={idx}
-                      className={`h-2.5 w-2.5 ${
-                        idx < telemetry.livesLeft
-                          ? "fill-rose-500 text-rose-300"
-                          : "text-slate-600"
-                      }`}
-                    />
-                  ))}
+                  <Heart
+                    className="h-3.5 w-3.5 fill-rose-500 text-rose-300"
+                    aria-hidden="true"
+                  />
+                  <span
+                    className="text-xs tabular-nums text-white"
+                    aria-label={`${telemetry.livesLeft} lives left`}
+                  >
+                    × {telemetry.livesLeft}
+                  </span>
                 </div>
+                <span className="text-[10px] tabular-nums">
+                  {Math.ceil(telemetry.hp)} HP
+                </span>
                 <span className="flex items-center gap-1 font-mono text-amber-300">
                   <Swords className="h-2.5 w-2.5" />
                   {telemetry.kills}
@@ -279,6 +282,11 @@ export function ArenaHud({
               </div>
 
               <div className="mt-1 flex items-baseline justify-between gap-2 font-mono">
+                <img
+                  alt=""
+                  src={activeWeapon.iconPath}
+                  className="h-6 w-14 self-center object-contain drop-shadow-[0_0_2px_#c9f0ff] sm:h-7 sm:w-20"
+                />
                 <span className="text-sm font-black tracking-wider text-white sm:text-base">
                   {String(telemetry.ammo).padStart(3, "0")}
                 </span>
@@ -324,7 +332,12 @@ export function ArenaHud({
                 title="Throw Frag Grenade (G / Right Click)"
                 aria-label="Throw Grenade"
               >
-                <GrenadeIcon className="h-5 w-5 text-amber-300" />
+                <img
+                  src={ABILITY_ICON_PATHS.grenade}
+                  alt=""
+                  draggable={false}
+                  className="h-7 w-6 object-contain"
+                />
                 <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[9px] font-black text-slate-950">
                   {telemetry.bombsLeft}
                 </span>
@@ -609,7 +622,12 @@ export function ArenaHud({
             className={`pointer-events-auto absolute bottom-3 left-34 flex h-13 w-13 items-center justify-center rounded-full transition active:scale-90 disabled:opacity-45 ${styles.hudCircleBtn} ${styles.touchZone}`}
             aria-label="Throw grenade"
           >
-            <GrenadeIcon className="h-6 w-6 text-amber-300" />
+            <img
+              src={ABILITY_ICON_PATHS.grenade}
+              alt=""
+              draggable={false}
+              className="h-7 w-6 object-contain"
+            />
             <span className="absolute right-0.5 bottom-0.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-black text-slate-950">
               {telemetry.bombsLeft}
             </span>
@@ -735,7 +753,7 @@ export function ArenaHud({
                       </span>
                     </div>
                     <div className="flex items-center gap-3 font-mono text-[11px]">
-                      <span className="text-rose-300">{row.livesLeft}♥</span>
+                      <span className="text-rose-300">♥ × {row.livesLeft}</span>
                       <span className="font-black text-amber-300">
                         {row.kills}K
                       </span>

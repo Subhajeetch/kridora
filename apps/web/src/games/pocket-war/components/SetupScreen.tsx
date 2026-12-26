@@ -5,11 +5,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Crosshair,
-  Crown,
   Heart,
   Info,
   LogOut,
-  Map as MapIcon,
+  SlidersHorizontal,
   Maximize2,
   Minimize2,
   Play,
@@ -20,16 +19,17 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { MatchRules } from "./MatchRules";
 import { GrenadeIcon } from "./PocketWarIcons";
 import {
   CHARACTER_CATALOG,
   CHARACTER_IDS,
   MAP_CATALOG,
-  MAP_IDS,
+  DEFAULT_POCKET_WAR_RULES,
   POCKET_WAR_LIMITS,
   type CharacterAbilityInfo,
   type PocketWarCharacterId,
-  type PocketWarMapId,
+  type PocketWarRules,
   type PocketWarState,
 } from "../types";
 import { pocketWarAssets } from "../assets/AssetLoader";
@@ -48,7 +48,7 @@ export interface SetupScreenProps {
   onToggleFullscreen: () => void;
   onSelectCharacter: (characterId: PocketWarCharacterId) => void;
   onToggleReady: (isReady: boolean) => void;
-  onSelectMap: (mapId: PocketWarMapId) => void;
+  onSetRules: (rules: PocketWarRules) => void;
   onForceStart: () => void;
   onRefreshState: () => void;
   onBackToRoom?: () => void;
@@ -80,7 +80,7 @@ function AbilityTileIcon({ ability }: { ability: CharacterAbilityInfo }) {
       src={ability.iconPath}
       alt={ability.name}
       onError={() => setFailed(true)}
-      className="h-6 w-6 object-contain drop-shadow sm:h-9 sm:w-9"
+      className="h-6 w-10 object-contain drop-shadow sm:h-9 sm:w-14"
       draggable={false}
     />
   );
@@ -133,7 +133,7 @@ export function SetupScreen({
   onToggleFullscreen,
   onSelectCharacter,
   onToggleReady,
-  onSelectMap,
+  onSetRules,
   onForceStart,
   onRefreshState,
   onBackToRoom,
@@ -145,8 +145,8 @@ export function SetupScreen({
   const [inspectedAbilityId, setInspectedAbilityId] = useState<string | null>(
     null,
   );
-  const [mapModalOpen, setMapModalOpen] = useState(false);
-  const [thumbFailed, setThumbFailed] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const rules = { ...DEFAULT_POCKET_WAR_RULES, ...state.settings };
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const playersList = useMemo(
@@ -167,7 +167,7 @@ export function SetupScreen({
   const nextCharId: PocketWarCharacterId =
     CHARACTER_IDS[(selectedIndex + 1) % CHARACTER_IDS.length] ?? "nova";
 
-  // Preload map layers, collision.json, and icons while players pick their character
+  // Preload map layers and icons while players pick their character
   useEffect(() => {
     pocketWarAssets.preloadAll(selectedMap);
   }, [selectedMap]);
@@ -218,9 +218,9 @@ export function SetupScreen({
         ctx.clearRect(0, 0, w, h);
 
         const timeSec = now / 1000;
-        const baseScale = Math.max(1.55, Math.min(3.4, h / 110));
+        const baseScale = Math.max(1.55, Math.min(5.25, w / 123, h / 86));
         const centerX = w * 0.5;
-        const centerY = h * 0.58;
+        const centerY = h * 0.56;
 
         const spot = ctx.createRadialGradient(
           centerX,
@@ -241,7 +241,7 @@ export function SetupScreen({
         ctx.ellipse(
           centerX,
           centerY + 26 * baseScale,
-          Math.min(w * 0.38, 240),
+          Math.min(w * 0.38, 29 * baseScale),
           18,
           0,
           0,
@@ -332,6 +332,12 @@ export function SetupScreen({
       className="relative flex h-full w-full flex-col overflow-hidden bg-gradient-to-b from-[#162033] via-[#1f2d47] to-[#111927] text-white select-none"
       onPointerDown={() => soundFx.unlock()}
     >
+      <div
+        className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-70"
+        style={{
+          backgroundImage: `linear-gradient(0deg,#071422 3%,#06162155 50%,#04111c 100%),url(${selectedMap.assets.thumbnail})`,
+        }}
+      />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_38%,rgba(56,189,248,0.16),transparent_65%)]" />
 
       {/* Top Bar */}
@@ -589,53 +595,28 @@ export function SetupScreen({
       {/* Bottom Dock */}
       <footer className="relative z-20 border-t border-white/10 bg-[#1c2331]/95 px-2.5 py-2 shadow-[0_-8px_24px_rgba(0,0,0,0.4)] backdrop-blur sm:px-5 sm:py-3">
         <div className="mx-auto grid max-w-6xl grid-cols-[auto_1fr_auto] items-center gap-2 sm:gap-4">
-          {/* Host Map Card */}
-          <div className="flex items-center">
-            {isHost ? (
-              <button
-                type="button"
-                onClick={() => {
-                  soundFx.unlock();
-                  soundFx.playUiClick();
-                  setMapModalOpen(true);
-                }}
-                className="group relative h-12 w-28 overflow-hidden rounded-xl border-2 border-white/75 bg-gradient-to-br from-sky-400 via-emerald-600 to-teal-900 shadow-lg transition hover:scale-[1.03] hover:border-amber-300 active:scale-95 sm:h-16 sm:w-44"
-                title="Change Arena Map (Room Owner)"
-              >
-                {!thumbFailed ? (
-                  <img
-                    src={selectedMap.assets.thumbnail}
-                    alt={selectedMap.name}
-                    onError={() => setThumbFailed(true)}
-                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                    draggable={false}
-                  />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center bg-gradient-to-tr from-emerald-950 via-teal-700 to-sky-400">
-                    <MapIcon className="h-5 w-5 text-white/40" />
-                  </div>
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent" />
-                <span className="absolute top-1 left-1 flex items-center gap-1 rounded bg-amber-400 px-1 py-0.5 text-[7px] font-black text-slate-950 uppercase sm:text-[8px]">
-                  <Crown className="h-2.5 w-2.5" />
-                  MAP
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playUiClick();
+              setRulesOpen(true);
+            }}
+            className="flex min-h-12 items-center gap-2 rounded-xl border border-teal-300/40 bg-teal-950/80 px-3 py-1 text-left shadow-lg transition hover:border-teal-200 sm:h-16 sm:px-4"
+          >
+            <SlidersHorizontal className="h-4 w-4 text-teal-300 sm:h-5 sm:w-5" />
+            <span>
+              <span className="block text-[10px] font-black tracking-wider uppercase sm:text-xs">
+                {isHost ? "Match rules" : "View rules"}
+              </span>
+              <span className="flex items-center gap-1 text-xs font-bold text-rose-300">
+                <Heart className="size-3 fill-current" /> × {rules.lives}{" "}
+                <span className="hidden text-slate-300 md:inline">
+                  {" "}
+                  · {selectedMap.name}
                 </span>
-                <span className="absolute inset-x-1 bottom-0.5 truncate text-center text-[10px] font-black tracking-wide text-white drop-shadow sm:bottom-1 sm:text-xs">
-                  {selectedMap.name}
-                </span>
-              </button>
-            ) : (
-              <div className="flex w-28 flex-col justify-center rounded-xl border border-white/10 bg-slate-900/60 px-2.5 py-1.5 sm:w-44 sm:px-3 sm:py-2">
-                <span className="text-[8px] font-bold tracking-wider text-slate-400 uppercase sm:text-[9px]">
-                  Arena
-                </span>
-                <span className="truncate text-[10px] font-black text-emerald-300 sm:text-xs">
-                  {selectedMap.name}
-                </span>
-              </div>
-            )}
-          </div>
-
+              </span>
+            </span>
+          </button>
           {/* Ability Icons */}
           <div className="flex items-center justify-center gap-1.5 overflow-x-auto py-0.5 sm:gap-2.5">
             {selectedChar.abilities.map((ability) => {
@@ -660,7 +641,11 @@ export function SetupScreen({
                 >
                   <AbilityTileIcon ability={ability} />
                   <span className="mt-0.5 max-w-full truncate px-0.5 text-[7px] font-black tracking-tight text-slate-200 sm:px-1 sm:text-[9px]">
-                    {ability.badge}
+                    {ability.id.endsWith("_grenade")
+                      ? `× ${rules.startingGrenades}`
+                      : ability.id.endsWith("_jetpack") && rules.infiniteFuel
+                        ? "∞ FUEL"
+                        : ability.badge}
                   </span>
                   <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-sky-500 text-white shadow ring-2 ring-[#1c2331] sm:h-4 sm:w-4">
                     <Info className="h-2 w-2 stroke-[2.6] sm:h-2.5 sm:w-2.5" />
@@ -696,93 +681,15 @@ export function SetupScreen({
         </div>
       </footer>
 
-      {/* Owner-Only Map Selection Modal */}
-      {mapModalOpen && isHost && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
-          onClick={() => setMapModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-2xl border border-white/15 bg-slate-900 p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-black tracking-wider text-white uppercase">
-                  Select Arena Map
-                </h2>
-                <p className="text-xs text-slate-400">
-                  Room owner controls the battlefield.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMapModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
-                aria-label="Close map selector"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              {MAP_IDS.map((mapId) => {
-                const m = MAP_CATALOG[mapId];
-                const isSelected = state.settings.mapId === mapId;
-                return (
-                  <button
-                    key={mapId}
-                    type="button"
-                    onClick={() => {
-                      soundFx.playUiConfirm();
-                      onSelectMap(mapId);
-                      setMapModalOpen(false);
-                    }}
-                    className={`overflow-hidden rounded-xl border-2 text-left transition ${
-                      isSelected
-                        ? "border-sky-400 bg-sky-500/15"
-                        : "border-white/15 bg-slate-950/70 hover:border-white/35"
-                    }`}
-                  >
-                    <div className="relative h-24 w-full bg-gradient-to-tr from-emerald-950 via-teal-700 to-sky-400">
-                      {!thumbFailed && (
-                        <img
-                          src={m.assets.thumbnail}
-                          alt={m.name}
-                          onError={() => setThumbFailed(true)}
-                          className="h-full w-full object-cover"
-                        />
-                      )}
-                      {isSelected && (
-                        <span className="absolute top-2 right-2 rounded-full bg-sky-400 px-2 py-0.5 text-[10px] font-black text-slate-950 uppercase">
-                          Active
-                        </span>
-                      )}
-                    </div>
-                    <div className="p-2.5">
-                      <div className="text-sm font-black text-white">
-                        {m.name}
-                      </div>
-                      <p className="mt-0.5 text-[11px] text-slate-300">
-                        {m.tagline}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-
-              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-white/15 bg-slate-950/40 p-4 text-center">
-                <MapIcon className="mb-1.5 h-6 w-6 text-slate-600" />
-                <div className="text-xs font-bold text-slate-400">
-                  More Arenas Coming Soon
-                </div>
-                <p className="mt-0.5 text-[10px] text-slate-500">
-                  Built with modular map registry support.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
+      {rulesOpen && (
+        <MatchRules
+          key={String(isHost)}
+          rules={rules}
+          map={selectedMap}
+          isHost={isHost}
+          onSave={onSetRules}
+          onClose={() => setRulesOpen(false)}
+        />
       )}
     </div>
   );

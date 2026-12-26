@@ -1,10 +1,10 @@
+import { drawCascade, paintShelf } from "./CanopyArtwork";
 import { getPickupIconPath, pocketWarAssets } from "../../assets/AssetLoader";
 import type {
   DebugOverlayOptions,
   DestructibleBlockDef,
   MapDefinition,
   PickupPadDef,
-  PlatformRect,
   PocketWarPhysicsWorld,
 } from "../../types";
 
@@ -53,15 +53,15 @@ function drawParallaxLayer(
   cache?: Map<string, CachedParallaxCanvas>,
   cacheKey?: string,
 ): void {
-  const minScale = Math.min(1.08, Math.max(0.55, cam.viewH / 620));
+  const minScale = Math.min(1.08, Math.max(0.55, cam.viewH / 850));
   const scale = Math.max(
     cam.viewW / img.naturalWidth,
-    (cam.viewH * 1.32) / img.naturalHeight,
+    (cam.viewH * (cacheKey === "sky" ? 1.03 : 1.2)) / img.naturalHeight,
     minScale,
   );
   const drawW = Math.max(1, Math.round(img.naturalWidth * scale));
   const drawH = Math.max(1, Math.round(img.naturalHeight * scale));
-  const dpr = Math.max(1, cam.dpr ?? 1);
+  const dpr = Math.min(1.25, Math.max(1, cam.dpr ?? 1), 3072 / drawW);
   const cacheW = Math.max(1, Math.round(drawW * dpr));
   const cacheH = Math.max(1, Math.round(drawH * dpr));
 
@@ -96,7 +96,10 @@ function drawParallaxLayer(
     (cam.x - map.width * 0.5) * factorX * 0.12
   );
   const wrappedX = (((scrollX % drawW) + drawW) % drawW) - drawW;
-  const drawY = Math.round(-normY * overflowY * factorY);
+  const drawY = Math.round(
+    -normY * overflowY * factorY +
+      (cacheKey === "midJungle" ? -cam.viewH * 0.05 : 0),
+  );
 
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -114,7 +117,6 @@ export class WorldArtworkRenderer {
   private parallaxCache = new Map<string, CachedParallaxCanvas>();
   private terrainCache: {
     mapId: string;
-    hasTerrainImg: boolean;
     canvas: HTMLCanvasElement;
   } | null = null;
 
@@ -236,51 +238,16 @@ export class WorldArtworkRenderer {
 
   private getOrBakeTerrainCanvas(map: MapDefinition): HTMLCanvasElement | null {
     if (typeof document === "undefined") return null;
-    const terrainImg = pocketWarAssets.getLoadedImage(map.assets.terrain);
-    const hasTerrainImg = Boolean(terrainImg);
-
-    if (
-      this.terrainCache &&
-      this.terrainCache.mapId === map.id &&
-      this.terrainCache.hasTerrainImg === hasTerrainImg
-    ) {
-      return this.terrainCache.canvas;
-    }
-
+    if (this.terrainCache?.mapId === map.id) return this.terrainCache.canvas;
     const canvas = document.createElement("canvas");
     canvas.width = map.width;
     canvas.height = map.height;
     const tctx = canvas.getContext("2d");
     if (!tctx) return null;
 
-    if (terrainImg) {
-      tctx.drawImage(terrainImg, 0, 0, map.width, map.height);
-    } else {
-      for (const plat of map.platforms) {
-        if (plat.style === "bounds") continue;
-        this.drawProceduralPlatform(tctx, plat);
-      }
-      for (const slope of map.slopes) {
-        tctx.save();
-        tctx.strokeStyle = "#4D7C0F";
-        tctx.lineWidth = 10;
-        tctx.lineCap = "round";
-        tctx.beginPath();
-        tctx.moveTo(slope.x1, slope.y1);
-        tctx.lineTo(slope.x2, slope.y2);
-        tctx.stroke();
-
-        tctx.strokeStyle = "#84CC16";
-        tctx.lineWidth = 4;
-        tctx.beginPath();
-        tctx.moveTo(slope.x1, slope.y1 - 3);
-        tctx.lineTo(slope.x2, slope.y2 - 3);
-        tctx.stroke();
-        tctx.restore();
-      }
-    }
-
-    this.terrainCache = { mapId: map.id, hasTerrainImg, canvas };
+    for (const plat of map.platforms)
+      if (plat.style !== "bounds") paintShelf(tctx, plat);
+    this.terrainCache = { mapId: map.id, canvas };
     return canvas;
   }
 
@@ -300,6 +267,14 @@ export class WorldArtworkRenderer {
     const viewTop = cam.y - halfH;
     const viewBottom = cam.y + halfH;
 
+    for (const fall of map.waterfalls) {
+      if (
+        fall.x + fall.width + 60 >= viewLeft &&
+        fall.x - 60 <= viewRight &&
+        fall.topY <= viewBottom
+      )
+        drawCascade(ctx, fall, timeSec);
+    }
     const baked = this.getOrBakeTerrainCanvas(map);
     if (baked) {
       const sx = Math.max(0, Math.floor(viewLeft));
@@ -366,134 +341,6 @@ export class WorldArtworkRenderer {
     ctx.restore();
   }
 
-  private drawProceduralPlatform(
-    ctx: CanvasRenderingContext2D,
-    plat: PlatformRect,
-  ): void {
-    ctx.save();
-
-    if (plat.style === "log_bridge") {
-      const logGrad = ctx.createLinearGradient(
-        0,
-        plat.y,
-        0,
-        plat.y + plat.height,
-      );
-      logGrad.addColorStop(0, "#92400E");
-      logGrad.addColorStop(0.5, "#78350F");
-      logGrad.addColorStop(1, "#451A03");
-      ctx.fillStyle = logGrad;
-      drawRoundedRect(ctx, plat.x, plat.y, plat.width, plat.height + 6, 12);
-      ctx.fill();
-      ctx.strokeStyle = "#1C1917";
-      ctx.lineWidth = 3;
-      ctx.stroke();
-
-      ctx.strokeStyle = "rgba(28, 25, 23, 0.45)";
-      ctx.lineWidth = 2;
-      for (let x = plat.x + 28; x < plat.x + plat.width - 28; x += 62) {
-        ctx.beginPath();
-        ctx.moveTo(x, plat.y + 8);
-        ctx.lineTo(x + 34, plat.y + 16);
-        ctx.stroke();
-      }
-      ctx.fillStyle = "#65A30D";
-      for (let x = plat.x + 20; x < plat.x + plat.width - 40; x += 95) {
-        drawRoundedRect(ctx, x, plat.y - 3, 44, 8, 4);
-        ctx.fill();
-      }
-      ctx.restore();
-      return;
-    }
-
-    if (plat.style === "river_rock") {
-      ctx.fillStyle = "#57534E";
-      drawRoundedRect(ctx, plat.x, plat.y, plat.width, plat.height, 26);
-      ctx.fill();
-      ctx.strokeStyle = "#1C1917";
-      ctx.lineWidth = 3;
-      ctx.stroke();
-
-      ctx.fillStyle = "#78716C";
-      drawRoundedRect(
-        ctx,
-        plat.x + 8,
-        plat.y + 6,
-        plat.width - 16,
-        plat.height * 0.35,
-        14,
-      );
-      ctx.fill();
-      ctx.restore();
-      return;
-    }
-
-    const isArch = plat.style === "rock_arch";
-    const rockGrad = ctx.createLinearGradient(
-      0,
-      plat.y,
-      0,
-      plat.y + plat.height,
-    );
-    rockGrad.addColorStop(0, isArch ? "#64748B" : "#6B5B4D");
-    rockGrad.addColorStop(0.55, isArch ? "#475569" : "#4A3F35");
-    rockGrad.addColorStop(1, isArch ? "#1E293B" : "#29231E");
-
-    ctx.fillStyle = rockGrad;
-    ctx.beginPath();
-    ctx.moveTo(plat.x, plat.y + 12);
-    ctx.lineTo(plat.x + plat.width, plat.y + 12);
-    ctx.lineTo(plat.x + plat.width - 8, plat.y + plat.height * 0.72);
-    const notches = Math.max(3, Math.floor(plat.width / 88));
-    for (let i = notches; i >= 0; i--) {
-      const nx = plat.x + (plat.width * i) / notches;
-      const ny =
-        i % 2 === 0
-          ? plat.y + plat.height
-          : plat.y + plat.height - Math.min(28, plat.height * 0.22);
-      ctx.lineTo(nx, ny);
-    }
-    ctx.lineTo(plat.x + 8, plat.y + plat.height * 0.72);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = "#1C1917";
-    ctx.lineWidth = 3.2;
-    ctx.stroke();
-
-    ctx.fillStyle = "rgba(0, 0, 0, 0.18)";
-    ctx.fillRect(
-      plat.x + 14,
-      plat.y + 28,
-      Math.max(10, plat.width - 28),
-      Math.max(8, plat.height * 0.26),
-    );
-
-    const mossGrad = ctx.createLinearGradient(0, plat.y - 6, 0, plat.y + 24);
-    mossGrad.addColorStop(0, "#84CC16");
-    mossGrad.addColorStop(0.55, "#4D7C0F");
-    mossGrad.addColorStop(1, "#365314");
-
-    ctx.fillStyle = mossGrad;
-    drawRoundedRect(ctx, plat.x - 4, plat.y - 4, plat.width + 8, 22, 10);
-    ctx.fill();
-    ctx.strokeStyle = "#14532D";
-    ctx.lineWidth = 2.4;
-    ctx.stroke();
-
-    ctx.fillStyle = "#A3E635";
-    for (let gx = plat.x + 16; gx < plat.x + plat.width - 18; gx += 36) {
-      ctx.beginPath();
-      ctx.moveTo(gx, plat.y - 2);
-      ctx.lineTo(gx + 6, plat.y - 12);
-      ctx.lineTo(gx + 13, plat.y - 2);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    ctx.restore();
-  }
-
   private drawVines(
     ctx: CanvasRenderingContext2D,
     map: MapDefinition,
@@ -505,7 +352,7 @@ export class WorldArtworkRenderer {
     for (const v of map.vines) {
       if (v.x + 28 < viewLeft || v.x - 28 > viewRight) continue;
       const sway = Math.sin(timeSec * 1.65 + v.phase) * 14;
-      ctx.strokeStyle = "#365314";
+      ctx.strokeStyle = "#224a36";
       ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.moveTo(v.x, v.topY);
@@ -518,12 +365,13 @@ export class WorldArtworkRenderer {
       ctx.stroke();
 
       ctx.fillStyle = "#65A30D";
-      for (let t = 0.25; t <= 0.9; t += 0.25) {
-        const lx = v.x + sway * t * t;
+      for (let t = 0.05; t <= 0.99; t += 0.085) {
+        const lx = v.x + sway * t;
         const ly = v.topY + v.length * t;
         const dir = Math.round(t * 10) % 2 === 0 ? 1 : -1;
         ctx.beginPath();
-        ctx.ellipse(lx + dir * 6, ly, 6, 3, dir * 0.4, 0, Math.PI * 2);
+        ctx.ellipse(lx + dir * 4, ly, 6.5, 3, dir * 0.85, 0, Math.PI * 2);
+        ctx.fillStyle = dir > 0 ? "#4b8e36" : "#245833";
         ctx.fill();
       }
     }
@@ -571,6 +419,12 @@ export class WorldArtworkRenderer {
         block.y + block.height * 0.36 + 6,
       );
 
+      for (const dy of [3, 13, block.height - 13, block.height - 5]) {
+        ctx.fillStyle = "#23252b";
+        ctx.fillRect(block.x - 1, block.y + dy, block.width + 2, 4);
+        ctx.fillStyle = "#ffffff66";
+        ctx.fillRect(block.x + 1, block.y + dy, block.width - 2, 1);
+      }
       const glow = 0.25 + Math.sin(timeSec * 5 + block.x) * 0.12;
       ctx.strokeStyle = `rgba(251, 146, 60, ${glow})`;
       ctx.lineWidth = 2;
@@ -598,25 +452,41 @@ export class WorldArtworkRenderer {
       ctx.lineTo(block.x + block.width - 14, block.y + block.height - 16);
       ctx.stroke();
     } else {
-      ctx.fillStyle = "#B45309";
-      drawRoundedRect(ctx, block.x, block.y, block.width, block.height, 5);
-      ctx.fill();
-      ctx.strokeStyle = "#451A03";
-      ctx.lineWidth = 2.6;
-      ctx.stroke();
-
-      ctx.strokeStyle = "#78350F";
-      ctx.lineWidth = 3.2;
-      ctx.strokeRect(
-        block.x + 6,
-        block.y + 6,
-        Math.max(4, block.width - 12),
-        Math.max(4, block.height - 12),
-      );
+      const { x, y, width: w, height: h } = block;
+      ctx.translate(x, y);
+      ctx.fillStyle = "#4d3526";
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "#201d1d";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(0, 0, w, h);
+      for (let j = 0; j < 5; j++) {
+        ctx.fillStyle = j % 2 ? "#956440" : "#845639";
+        ctx.fillRect(4 + (j * (w - 8)) / 5, 3, (w - 8) / 5 - 1, h - 6);
+      }
       ctx.beginPath();
-      ctx.moveTo(block.x + 6, block.y + 6);
-      ctx.lineTo(block.x + block.width - 6, block.y + block.height - 6);
+      ctx.moveTo(5, 5);
+      ctx.lineTo(w - 5, h - 5);
+      ctx.moveTo(5, h - 5);
+      ctx.lineTo(w - 5, 5);
+      ctx.lineWidth = 9;
+      ctx.strokeStyle = "#43291e";
       ctx.stroke();
+      ctx.strokeStyle = "#c79054";
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      for (const dx of [0, w - 11])
+        for (const dy of [0, h - 10]) {
+          ctx.fillStyle = "#344048";
+          ctx.fillRect(dx, dy, 11, 10);
+          ctx.fillStyle = "#c6cbc1";
+          ctx.fillRect(dx + 4, dy + 3, 3, 3);
+        }
+      ctx.fillStyle = "#26272a";
+      ctx.fillRect(w / 2 - 9, h / 2 - 7, 18, 14);
+      ctx.fillStyle = "#ffc458";
+      ctx.fillRect(w / 2 - 5, h / 2 - 3, 10, 2);
+      ctx.fillRect(w / 2 - 5, h / 2 + 1, 10, 2);
     }
 
     ctx.restore();
@@ -681,7 +551,7 @@ export class WorldArtworkRenderer {
     ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
     ctx.strokeStyle = accent;
     ctx.lineWidth = 2.2;
-    drawRoundedRect(ctx, -22, -16, 44, 32, 9);
+    drawRoundedRect(ctx, -30, -16, 60, 32, 9);
     ctx.fill();
     ctx.stroke();
 
@@ -689,7 +559,8 @@ export class WorldArtworkRenderer {
     const iconImg = iconPath ? pocketWarAssets.getLoadedImage(iconPath) : null;
 
     if (iconImg) {
-      ctx.drawImage(iconImg, -16, -12, 32, 24);
+      const w = pad.kind === "grenade_pack" ? 24 : 52;
+      ctx.drawImage(iconImg, -w / 2, -12, w, 24);
     } else if (pad.kind === "medkit") {
       ctx.fillStyle = "#22C55E";
       ctx.fillRect(-3.5, -10, 7, 20);

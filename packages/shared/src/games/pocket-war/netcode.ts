@@ -44,6 +44,7 @@ export const EVENT_KIND_PLAYER_RESPAWN = 5;
 export const EVENT_KIND_MELEE = 6;
 export const EVENT_KIND_PICKUP = 7;
 export const EVENT_KIND_WATER_SPLASH = 8;
+export const EVENT_KIND_THROW = 9;
 
 const MATERIALS: readonly TerrainMaterial[] = [
   "mud",
@@ -176,6 +177,8 @@ export type SnapshotProjectileTuple = [
   number, // 4: vx
   number, // 5: vy
   number, // 6: killWeaponIdx
+  string, // 7: ownerId
+  number, // 8: originating input sequence
 ];
 
 export type SnapshotEventTuple = [
@@ -188,6 +191,7 @@ export type SnapshotEventTuple = [
   string, // 6: targetId (or "")
   number, // 7: vx (impulse)
   number, // 8: vy (impulse)
+  number?, // 9: input sequence for local shot effects
 ];
 
 export interface ServerSnapshotPacket {
@@ -195,6 +199,8 @@ export interface ServerSnapshotPacket {
   tick: number;
   st: number;
   acks: Record<string, number>;
+  /** Next packet already simulated in part, keyed by player. */
+  partial?: Record<string, [seq: number, steps: number]>;
   solo: number | null;
   p: SnapshotPlayerTuple[];
   pr: SnapshotProjectileTuple[];
@@ -280,7 +286,8 @@ export function decodeClientInput(bytes: Uint8Array): ClientInputPacket | null {
     if (!isPlainObject(raw) || raw.t !== PW_BIN_TYPE_INPUT) return null;
     if (
       typeof raw.seq !== "number" ||
-      !Number.isFinite(raw.seq) ||
+      !Number.isSafeInteger(raw.seq) ||
+      raw.seq < 1 ||
       typeof raw.mx !== "number" ||
       !Number.isFinite(raw.mx) ||
       typeof raw.fl !== "number" ||

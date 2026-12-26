@@ -1,0 +1,38 @@
+# Pocket War
+
+Pocket War runs in the existing Kridora room. Start the game with two to eight players, then open **Match rules** from the character screen. Only the room owner can change the rules during setup. Other players can inspect them. Applying changes clears confirmations and cancels the countdown. A rematch keeps the rules.
+
+| Setting            | Options               | Default     |
+| ------------------ | --------------------- | ----------- |
+| Lives per player   | 5–30 whole hearts     | 5           |
+| Respawn delay      | 1, 3 or 5 seconds     | 3 seconds   |
+| Spawn shield       | Off, 2.2 or 4 seconds | 2.2 seconds |
+| Grenades per spawn | 0–3                   | 3           |
+| Health recovery    | Off or on             | On          |
+| Jetpack fuel       | Normal or infinite    | Normal      |
+
+Starting grenades apply on every spawn. Ground pickups can still replenish grenades up to three. Attacking cancels spawn protection. The health bar shows damage in the current life. The heart count includes that life.
+
+## Network model
+
+- The Worker processes ordered MessagePack input packets in `apps/api/src/games/pocket-war.ts`. It owns movement, collision, weapon timing, inventories, hits, explosion damage, respawns and scoring. Clients send controls and an input sequence. The Worker derives the launch point from its own player position and the aim on that input.
+- At each 50 ms tick, the Worker advances the shared Planck simulation in 1/60 second steps. An action fires after its input's movement steps. A zero-step action can follow a movement packet. The input queue caps buffered movement at 12 steps. During a gap, movement can continue for up to six steps and attacks never repeat from stale input.
+- A snapshot acknowledges the last completed sequence for each player. An optional partial acknowledgement reports steps consumed within the next packet. The web client replays only outstanding steps. For hitscan shots the Worker limits position history lookup to four ticks.
+- `NetClient.ts` predicts the local soldier and buffers remote snapshots by server time. The remote player delay adapts between 75 and 150 ms. `ProjectilePrediction.ts` previews grenades and rockets in a separate world. It matches a projectile by shooter, sequence and kind, then smooths corrections or retires the preview on rejection or impact. Only server events trigger damage and explosions.
+
+## Arena and assets
+
+Canopy Rift retains the `emerald_falls` map key. Edit the platforms, spawn points, pickup pads and cover in `packages/shared/src/games/pocket-war/constants.ts`. Both Planck and the terrain painter use `platformOutline`. Log bridges support upward traversal and dropping through. Scenery and vines have no collision.
+
+The web renderer caches static shelves and parallax layers and animates waterfalls, characters and effects separately. Weapon and equipment artwork lives in `apps/web/public/assets/pocket-war/icons`. The map preview and registry screenshot are WebP captures of the game.
+
+## Verification
+
+Follow [USAGE.md](./USAGE.md) for the workspace setup. Run `node --test tools/pocket-war.test.mjs` from the repository root and the [standard CI checks](./CONTRIBUTING.md). The tests use the workspace's Vite loader and an in-memory transport. They require no Cloudflare credentials.
+
+For a release, test the Worker and Pages build together in a fresh room. The map, rules and projectile tuple fields changed together. Avoid changing builds during an active match.
+
+1. Join in two sessions. Confirm a guest can inspect rules and only the owner can save them. Set 30 hearts and verify the counter after respawn and rematch.
+2. Introduce network delay and jitter. Boost, throw, and immediately reverse aim. Verify one projectile leaves the current player, followed by one explosion. Repeat beside a wall.
+3. On a landscape phone, move, aim and throw with three fingers. Check weapon-specific zoom and touch target alignment.
+4. Test leaving, reconnecting, a final elimination and a simultaneous exit. Confirm a completed match pays out once.

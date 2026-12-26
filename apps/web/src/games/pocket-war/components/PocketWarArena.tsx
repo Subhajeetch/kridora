@@ -62,8 +62,10 @@ function buildInitialTelemetry(
     hp: me?.hp ?? charDef.maxHp,
     maxHp: me?.maxHp ?? charDef.maxHp,
     isAlive: me?.isAlive ?? true,
-    livesLeft: me?.livesLeft ?? POCKET_WAR_LIMITS.STARTING_LIVES,
-    maxLives: me?.maxLives ?? POCKET_WAR_LIMITS.STARTING_LIVES,
+    livesLeft:
+      me?.livesLeft ?? state.settings.lives ?? POCKET_WAR_LIMITS.STARTING_LIVES,
+    maxLives:
+      me?.maxLives ?? state.settings.lives ?? POCKET_WAR_LIMITS.STARTING_LIVES,
     respawnSecondsLeft: 0,
     isInvulnerable: false,
     jetpackFuel: me?.jetpackFuel ?? 100,
@@ -79,7 +81,8 @@ function buildInitialTelemetry(
     reserveAmmo: slot?.reserveAmmo ?? def.defaultReserveAmmo,
     isReloading: false,
     reloadProgress: 0,
-    bombsLeft: me?.bombsLeft ?? charDef.startingBombs,
+    bombsLeft:
+      me?.bombsLeft ?? state.settings.startingGrenades ?? charDef.startingBombs,
     maxBombs: POCKET_WAR_LIMITS.MAX_GRENADES,
     bombCooldownRatio: 1,
     isScoped: false,

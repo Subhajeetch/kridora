@@ -367,59 +367,63 @@ export const GAME_DEFINITIONS = {
     ],
     difficulty: "Fast-Paced & Tactical",
     overview: [
-      "Pocket War is an adrenaline-fueled 2D side-scrolling multiplayer shooter inspired by classic mobile combat games like Mini Militia.",
-      "Take flight with jetpacks, master dual-stick controls or mouse aiming, and scavenge for an arsenal of lethal firearms—from snipers and shotguns to rocket launchers and plasma rifles.",
-      "Fly through interconnected tunnels, hide in foliage, master vertical platforming, and out-maneuver your friends in intense Free-For-All deathmatches or tactical squad skirmishes.",
+      "Fight for the last life in Canopy Rift, a jungle arena for two to eight players.",
+      "Choose Rex or Nova, then use your jetpack to cross the falls and reach weapons on the upper ledges. Switch to a sidearm when your magazine runs dry.",
+      "The host sets the rules before everyone confirms. A longer respawn shield gives you time to escape, while unlimited fuel keeps the fight in the air.",
     ],
     howToPlay: [
       {
         step: 1,
-        title: "Master the Jetpack",
+        title: "Find a landing spot",
         description:
-          "Use your boost to hover, fly across gaps, and dodge incoming projectiles. Watch your fuel gauge!",
+          "Boost across gaps and release the jetpack to conserve fuel. Watch the blue gauge before committing to a long flight.",
       },
       {
         step: 2,
-        title: "Scavenge Weapons & Ammo",
+        title: "Pick up supplies",
         description:
-          "Pick up snipers, shotguns, rocket launchers, and grenades scattered across floating platforms and crates.",
+          "Look for rifles, shotguns, rocket launchers, medkits and grenades on the platforms. Move close and use Pick Up.",
       },
       {
         step: 3,
-        title: "Aim & Fire",
+        title: "Use the terrain",
         description:
-          "Use precision crosshair aiming and fire in bursts or throw timed grenades around corners.",
+          "Scope in for distant targets, bounce a grenade around cover or use a melee strike up close.",
       },
       {
         step: 4,
-        title: "Eliminate & Dominate",
+        title: "Keep your last heart",
         description:
-          "Outlast your rivals, rack up kills, and top the leaderboard before the match timer expires.",
+          "Each death costs one heart. Run out and you are eliminated. The last player with lives remaining wins.",
       },
     ],
     rulesSummary: [
-      "Jetpack fuel regenerates automatically when grounded or resting.",
-      "Players spawn with basic secondary sidearms; tier-2 and explosive weapons spawn at fixed arena drop points.",
-      "Direct rocket and grenade hits cause splash area damage and knockback.",
-      "Health regenerates slowly after breaking line of sight and avoiding damage for 5 seconds.",
+      "Each player starts with the same number of lives, from 5 to 30.",
+      "The host can change the respawn delay, shield duration and starting grenades.",
+      "Health regeneration and unlimited jetpack fuel are optional.",
+      "A change to the rules clears everyone’s confirmation.",
     ],
     controls: [
       { key: "W / Space / Up", action: "Engage Jetpack Boost" },
       { key: "A / D / Left / Right", action: "Move Left / Right" },
       { key: "Mouse Aim + Left Click", action: "Aim weapon & Shoot" },
       { key: "Right Click / G", action: "Throw Grenade" },
-      { key: "Q / E", action: "Switch Weapon / Melee Strike" },
+      { key: "Q / 1 / 2", action: "Switch weapon" },
+      { key: "E", action: "Melee strike" },
+      { key: "X", action: "Pick up supplies" },
+      { key: "R", action: "Reload" },
+      { key: "F / Shift", action: "Toggle scope" },
       {
         key: "Touch Screen (Mobile)",
-        action: "Left Virtual Stick: Move/Fly, Right Virtual Stick: Aim/Fire",
+        action:
+          "Use the left stick to move and fly, and the right stick to aim and fire",
       },
     ],
     screenshots: [
       {
         url: "/games/ss/pocket-war/gameplay.webp",
-        title: "Intense 2D Dogfights",
-        caption:
-          "Jetpack boost skirmishes, bullet tracers, and platform tactical combat.",
+        title: "Canopy Rift",
+        caption: "Take the high ground above the falls and fire from the air.",
       },
     ],
   },
