@@ -17,6 +17,15 @@ export const authClient = createAuthClient({
   plugins: [anonymousClient()],
 });
 
+/** Only explicitly registered sessions can start social queries or subscribe to chat. */
+export function useRegisteredSession() {
+  const { data, isPending } = authClient.useSession();
+  return {
+    userId: data?.user?.isAnonymous === false ? data.user.id : null,
+    isSessionPending: isPending,
+  };
+}
+
 export function notifySessionChanged(): void {
   authClient.$store.notify("$sessionSignal");
 }
@@ -101,7 +110,10 @@ export async function signInWithEmail(
 
   const body = (await res.json().catch(() => null)) as SignInErrorBody | null;
 
-  const code = body?.error?.code ?? body?.code;
+  const code =
+    body?.error?.details?.authCode === "INVALID_EMAIL_OR_PASSWORD"
+      ? "INVALID_EMAIL_OR_PASSWORD"
+      : (body?.error?.code ?? body?.code);
   const rawMessage = body?.error?.message ?? body?.message;
 
   if (res.status === 409 && code === "GUEST_ACCOUNT_CONFLICT") {

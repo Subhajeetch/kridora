@@ -177,12 +177,22 @@ Create your R2 buckets in the Cloudflare Dashboard (or via Wrangler CLI) and ens
 
 - `POST /api/uploads/image` (`apps/api/src/routes/api/uploads.ts`):
   - Accepts `multipart/form-data` with `file` and `kind` (`"avatar" | "banner" | "general"`).
+  - Only registered accounts can upload images. Guest uploads of any kind return HTTP 403 before the Worker parses the request body or writes to R2.
   - Validates magic bytes (`WebP`, `JPEG`, `PNG`, `AVIF`), file size limits, and pixel dimensions (`apps/api/src/lib/r2.ts`).
   - For `avatar` and `banner`, atomically updates `user.image` or `player_profiles.banner_image`, rolls back the new R2 object if the DB write fails, and deletes the previous R2 object once saved (external OAuth URLs like Google photos are left untouched in R2).
 - `DELETE /api/uploads/image`:
   - Accepts `{ kind: "avatar" | "banner" }` or `{ key }` / `{ url }`, verifies ownership (`avatars/<userId>/`, `banners/<userId>/`, `uploads/<userId>/`), clears any matching profile column, and removes the object from R2.
 - `GET /assets/*` (`apps/api/src/routes/api/assets.ts`):
   - Serves R2 objects by key for local development and fallback delivery.
+- `PATCH /api/me/profile` accepts a gallery `avatarUrl`, a six-digit hex `bannerColor`, and `removeBannerImage`. Set the avatar or color to `null` to reset it. Guests use this endpoint for profile customization. Better Auth rejects direct guest `image` updates. Older guest uploads stay hidden while the account is anonymous.
+
+#### Guest permissions
+
+- Guests can play games, share a room link, join by code and earn XP. Match rewards use the stored account type. Guests receive no new Rings, even for games with custom placement rewards. Creating a new account keeps their XP and game history. Registered users still need a verified email to earn more XP.
+- Friends, private and room chat, typing, reactions, status updates and direct invites require a registered account. The Chats tab stays visible and offers sign-up and login. Existing guest conversations and friendships are hidden while the account is anonymous.
+- Protected API routes return HTTP 401 (`UNAUTHENTICATED`) without a session and HTTP 403 (`ACCOUNT_REQUIRED`) for guests. A direct request to add, message or invite a guest returns HTTP 403 (`GUEST_TARGET`). WebSocket acknowledgements use the same error codes. Room chat broadcasts exclude guests.
+
+Run `node --test tools/guest-profile.test.mjs` to check guest permissions and rewards with an isolated local Worker, D1 database and R2 bucket.
 
 ### 4. Frontend Image Hooks (`apps/web/src/hooks/`)
 

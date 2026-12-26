@@ -14,7 +14,7 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useProfile } from "@/hooks/useProfile";
 import { subscribeSocialMutations } from "@/hooks/useSocial";
 import { playNotificationSound } from "@/lib/audio-settings";
-import { authClient } from "@/lib/auth-client";
+import { useRegisteredSession } from "@/lib/auth-client";
 import {
   fetchConversationMessagesApi,
   fetchConversationsApi,
@@ -795,17 +795,13 @@ export function sendTypingIndicator(
  * presence sync, and global bottom-right chat popups.
  */
 export function useChatsRealtimeSync() {
-  const { data: rawSession } = authClient.useSession();
+  const { userId } = useRegisteredSession();
   const { me } = useProfile();
 
-  const userId =
-    rawSession &&
-    typeof rawSession === "object" &&
-    "user" in rawSession &&
-    rawSession.user
-      ? rawSession.user.id
+  const myNumericId =
+    userId && me?.user.id === userId
+      ? me.user.numericId || me.profile.numericId || null
       : null;
-  const myNumericId = me?.user.numericId || me?.profile.numericId || null;
 
   const snapshot = useSyncExternalStore(
     subscribe,
@@ -1119,18 +1115,13 @@ export function useChatsRealtimeSync() {
 
 /** Primary hook for `/chats` page and chat thread components. */
 export function useChats(activeConversationId: string | null) {
-  const { data: rawSession, isPending: isSessionPending } =
-    authClient.useSession();
+  const { userId, isSessionPending } = useRegisteredSession();
   const { me } = useProfile();
 
-  const userId =
-    rawSession &&
-    typeof rawSession === "object" &&
-    "user" in rawSession &&
-    rawSession.user
-      ? rawSession.user.id
+  const myNumericId =
+    userId && me?.user.id === userId
+      ? me.user.numericId || me.profile.numericId || null
       : null;
-  const myNumericId = me?.user.numericId || me?.profile.numericId || null;
 
   const snapshot = useSyncExternalStore(
     subscribe,
@@ -1144,13 +1135,14 @@ export function useChats(activeConversationId: string | null) {
   }, [userId]);
 
   useEffect(() => {
+    if (!userId) return;
     setActiveConversationId(activeConversationId);
     return () => {
       if (store.activeConversationId === activeConversationId) {
         setActiveConversationId(null);
       }
     };
-  }, [activeConversationId]);
+  }, [activeConversationId, userId]);
 
   useEffect(() => {
     if (!userId || !activeConversationId) return;

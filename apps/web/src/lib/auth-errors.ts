@@ -68,6 +68,10 @@ export function formatAuthError(
     case "MISSING_OR_NULL_ORIGIN":
     case "FORBIDDEN":
       return "This request was blocked for security reasons. Please refresh the page and try again.";
+    case "ACCOUNT_REQUIRED":
+      return (
+        error.message || "Create an account or log in to use this feature."
+      );
     case "GUEST_CONFLICT_EXPIRED":
       return "Your sign-in confirmation expired. Please try signing in again.";
     case "GUEST_ACCOUNT_CONFLICT":

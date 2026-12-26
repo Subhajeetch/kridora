@@ -43,7 +43,6 @@ import {
   pickRandomMapId,
   pickupKindToIndex,
   pocketWarActionPayloadSchema,
-  sanitizeChatMessage,
   type ClientInputPacket,
   type DestructibleBlockState,
   type KillWeaponIconId,
@@ -1345,6 +1344,9 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     onlineUserIds: readonly string[],
     now: number,
   ): boolean {
+    // Older persisted rooms may contain messages from before chat moved out of game state.
+    state.chatMessages = [];
+    state.lastChatAtByUser = {};
     state.onlineUserIds = [...onlineUserIds];
     syncSoloWaitState(state, now);
     return true;
@@ -1857,26 +1859,7 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     const isHost = ctx.ownerId === ctx.user.id;
 
     if (act.type === "send_chat") {
-      const lastAt = state.lastChatAtByUser[ctx.user.id] ?? 0;
-      if (now - lastAt < POCKET_WAR_LIMITS.CHAT_RATE_LIMIT_MS) return state;
-      const cleanText = sanitizeChatMessage(act.text);
-      if (!cleanText) return state;
-
-      state.lastChatAtByUser[ctx.user.id] = now;
-      state.chatMessages.push({
-        id: makeId("msg"),
-        userId: ctx.user.id,
-        username: ctx.user.name,
-        text: cleanText,
-        timestamp: now,
-      });
-      if (state.chatMessages.length > POCKET_WAR_LIMITS.MAX_CHAT_MESSAGES) {
-        state.chatMessages = state.chatMessages.slice(
-          -POCKET_WAR_LIMITS.MAX_CHAT_MESSAGES,
-        );
-      }
-      ctx.setState(state);
-      ctx.broadcastState();
+      ctx.sendRoomChat(act.text);
       return state;
     }
 

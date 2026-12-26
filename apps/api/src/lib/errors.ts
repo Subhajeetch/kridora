@@ -13,6 +13,8 @@ import type { AppContext } from "../types";
 export const ERROR_CODE_TO_STATUS: Record<ErrorCode, ContentfulStatusCode> = {
   UNAUTHENTICATED: 401,
   FORBIDDEN: 403,
+  ACCOUNT_REQUIRED: 403,
+  GUEST_TARGET: 403,
   VALIDATION_ERROR: 400,
   RATE_LIMITED: 429,
   NOT_FOUND: 404,

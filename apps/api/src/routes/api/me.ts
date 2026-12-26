@@ -41,6 +41,7 @@ import {
 import {
   extractSessionToken,
   invalidateSessionCache,
+  requireAccount,
   requireAuth,
   sessionMiddleware,
 } from "../../middleware/security";
@@ -79,9 +80,11 @@ meRoutes.get("/me", requireAuth, async (c) => {
   const db = c.get("getDb")();
   const profile = await ensureProfile(db, user.id);
 
-  const isVerifiedAccount = !user.isAnonymous && user.emailVerified;
-  const xp = isVerifiedAccount ? profile.xp : null;
-  const level = isVerifiedAccount ? levelFromXp(profile.xp) : null;
+  const xp =
+    user.isAnonymous || user.emailVerified || profile.xp > 0
+      ? profile.xp
+      : null;
+  const level = xp !== null ? levelFromXp(xp) : null;
 
   const rawCreatedAt = user.createdAt ?? profile.createdAt;
   const createdAtDate =
@@ -105,7 +108,9 @@ meRoutes.get("/me", requireAuth, async (c) => {
     },
     profile: {
       numericId: profile.numericId,
-      bannerImage: sanitizePublicImageUrl(profile.bannerImage),
+      bannerImage: user.isAnonymous
+        ? null
+        : sanitizePublicImageUrl(profile.bannerImage),
       bannerColor: sanitizeBannerColor(profile.bannerColor),
       rings: profile.ringsBalance,
       xp,
@@ -199,7 +204,10 @@ meRoutes.patch("/me/profile", requireAuth, async (c) => {
     );
   }
 
-  const { avatarUrl, bannerColor, removeBannerImage } = parsed.data;
+  const { avatarUrl, bannerColor } = parsed.data;
+  const removeBannerImage =
+    parsed.data.removeBannerImage === true ||
+    (user.isAnonymous && bannerColor !== undefined);
   const db = c.get("getDb")();
   const requestUrl = c.req.url;
   const profile = await ensureProfile(db, user.id);
@@ -214,8 +222,9 @@ meRoutes.patch("/me/profile", requireAuth, async (c) => {
     previousAvatarUrl = userRow?.image ?? user.image ?? null;
   }
 
-  const previousBannerUrl =
-    removeBannerImage === true ? (profile.bannerImage ?? null) : null;
+  const previousBannerUrl = removeBannerImage
+    ? (profile.bannerImage ?? null)
+    : null;
 
   const now = new Date();
   let nextImage = sanitizePublicImageUrl(user.image);
@@ -229,10 +238,12 @@ meRoutes.patch("/me/profile", requireAuth, async (c) => {
     nextImage = avatarUrl;
   }
 
-  let nextBannerImage = sanitizePublicImageUrl(profile.bannerImage);
+  let nextBannerImage = user.isAnonymous
+    ? null
+    : sanitizePublicImageUrl(profile.bannerImage);
   let nextBannerColor = sanitizeBannerColor(profile.bannerColor);
 
-  if (bannerColor !== undefined || removeBannerImage === true) {
+  if (bannerColor !== undefined || removeBannerImage) {
     const profilePatch: {
       bannerColor?: string | null;
       bannerImage?: string | null;
@@ -243,7 +254,7 @@ meRoutes.patch("/me/profile", requireAuth, async (c) => {
       profilePatch.bannerColor = bannerColor;
       nextBannerColor = bannerColor;
     }
-    if (removeBannerImage === true) {
+    if (removeBannerImage) {
       profilePatch.bannerImage = null;
       nextBannerImage = null;
     }
@@ -257,7 +268,7 @@ meRoutes.patch("/me/profile", requireAuth, async (c) => {
   if (
     avatarUrl !== undefined ||
     bannerColor !== undefined ||
-    removeBannerImage === true
+    removeBannerImage
   ) {
     await broadcastUserProfileUpdate(
       db,
@@ -265,7 +276,7 @@ meRoutes.patch("/me/profile", requireAuth, async (c) => {
       user.id,
       {
         ...(avatarUrl !== undefined ? { image: nextImage } : {}),
-        ...(removeBannerImage === true ? { bannerImage: null } : {}),
+        ...(removeBannerImage ? { bannerImage: null } : {}),
         ...(bannerColor !== undefined ? { bannerColor: nextBannerColor } : {}),
       },
       getWaitUntilCtx(c),
@@ -300,7 +311,7 @@ meRoutes.patch("/me/profile", requireAuth, async (c) => {
 });
 
 /** GET /api/me/status — Returns current presence mode and active 24h custom status note. */
-meRoutes.get("/me/status", requireAuth, async (c) => {
+meRoutes.get("/me/status", requireAccount, async (c) => {
   const user = c.get("user")!;
   const db = c.get("getDb")();
 
@@ -329,7 +340,7 @@ meRoutes.get("/me/status", requireAuth, async (c) => {
 });
 
 /** PATCH /api/me/status — Updates presence mode and/or 24h custom note with targeted O(online_friends) fanout. */
-meRoutes.patch("/me/status", requireAuth, async (c) => {
+meRoutes.patch("/me/status", requireAccount, async (c) => {
   const user = c.get("user")!;
   statusUpdateRateLimiter.enforce(c, user.id);
 

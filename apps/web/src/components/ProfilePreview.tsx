@@ -167,10 +167,12 @@ export function ProfilePreview({
   const isBlockedEitherWay =
     profile?.relationship === "blocked" ||
     profile?.relationship === "restricted";
-  const effectivePresence = isBlockedEitherWay
+  const showPresence =
+    session?.user.isAnonymous === false && !isGuest && !isBlockedEitherWay;
+  const effectivePresence = !showPresence
     ? "offline"
     : (livePresenceOverride?.presence ?? profile?.presence ?? "offline");
-  const activeCustomStatus = isBlockedEitherWay
+  const activeCustomStatus = !showPresence
     ? null
     : getActiveCustomStatus(
         livePresenceOverride
@@ -195,10 +197,7 @@ export function ProfilePreview({
   const gamesWon = profile?.stats.gamesWon ?? 0;
   const winRate = profile?.stats.winRate ?? 0;
   const xpProgress =
-    profile &&
-    profile.isVerified &&
-    profile.stats.level !== null &&
-    profile.stats.xp !== null
+    profile && profile.stats.level !== null && profile.stats.xp !== null
       ? computeXpProgress(profile.stats.level, profile.stats.xp)
       : null;
 
@@ -338,7 +337,7 @@ export function ProfilePreview({
             )}
           </div>
 
-          {!isBlockedEitherWay && (
+          {showPresence && (
             <span
               title={presenceLabel}
               aria-label={presenceLabel}
@@ -536,6 +535,7 @@ export function ProfilePreview({
             )
           ) : (
             <RelationshipActions
+              targetIsGuest={profile.isAnonymous}
               targetNumericId={profile.numericId}
               targetName={profile.name}
               relationship={profile.relationship}

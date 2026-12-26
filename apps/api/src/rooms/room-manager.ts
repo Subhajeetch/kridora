@@ -23,6 +23,7 @@ import {
 import { getServerGameModule } from "../games/registry";
 import { generateSecureRoomCode, generateSecureToken } from "../lib/crypto";
 import { withDb } from "../lib/db";
+import { assertSocialTarget } from "../lib/account";
 import { ApiError } from "../lib/errors";
 import { sanitizePublicImageUrl } from "../lib/rate-limit";
 import type { Env } from "../types";
@@ -1092,6 +1093,7 @@ export class RoomManager {
       if (!found) {
         return { target: null, blockState: "none" as const };
       }
+      assertSocialTarget(found);
       const block = await getBlockState(db, sender.id, found.userId);
       return { target: found, blockState: block };
     });

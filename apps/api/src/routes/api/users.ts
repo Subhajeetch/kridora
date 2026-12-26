@@ -20,6 +20,7 @@ import { ApiError } from "../../lib/errors";
 import {
   applyPrivateNoStoreHeaders,
   createEndpointRateLimiter,
+  sanitizeProfileAvatar,
   sanitizePublicImageUrl,
 } from "../../lib/rate-limit";
 import { requireAuth, sessionMiddleware } from "../../middleware/security";
@@ -82,11 +83,12 @@ usersRoutes.get("/users/:id", async (c) => {
   }
 
   const isSelf = viewer.id === row.userId;
-  const relationship = await getRelationshipBetweenUsers(
-    db,
-    viewer.id,
-    row.userId,
-  );
+  const socialEnabled = !viewer.isAnonymous && !row.isAnonymous;
+  const relationship = socialEnabled
+    ? await getRelationshipBetweenUsers(db, viewer.id, row.userId)
+    : isSelf
+      ? "self"
+      : "none";
   const isBlockedEitherWay =
     relationship === "blocked" || relationship === "restricted";
 
@@ -95,7 +97,7 @@ usersRoutes.get("/users/:id", async (c) => {
   let mutualFriendsCount = 0;
   let mutualFriends: MutualFriendDTO[] = [];
 
-  if (!isBlockedEitherWay) {
+  if (socialEnabled && !isBlockedEitherWay) {
     const [status, onlineSet, mutual] = await Promise.all([
       getUserStatus(db, row.userId),
       queryOnlineUsersInHub(c.env, [row.userId]),
@@ -123,15 +125,15 @@ usersRoutes.get("/users/:id", async (c) => {
     mutualFriends = mutual.items.map((item) => ({
       numericId: item.numericId,
       name: item.name,
-      image: sanitizePublicImageUrl(item.image),
+      image: sanitizeProfileAvatar(item.image, item.isAnonymous),
       isAnonymous: item.isAnonymous,
       isVerified: item.isVerified,
     }));
   }
 
   const isVerified = !row.isAnonymous && row.emailVerified;
-  const xp = isVerified ? row.xp : null;
-  const level = isVerified && xp !== null ? levelFromXp(xp) : null;
+  const xp = row.isAnonymous || isVerified || row.xp > 0 ? row.xp : null;
+  const level = xp !== null ? levelFromXp(xp) : null;
   const gamesPlayed = row.gamesPlayed;
   const gamesWon = Math.min(row.gamesWon, gamesPlayed);
   const winRate =
@@ -148,8 +150,10 @@ usersRoutes.get("/users/:id", async (c) => {
     user: {
       numericId: row.numericId,
       name: row.name,
-      image: sanitizePublicImageUrl(row.image),
-      bannerImage: sanitizePublicImageUrl(row.bannerImage),
+      image: sanitizeProfileAvatar(row.image, row.isAnonymous),
+      bannerImage: row.isAnonymous
+        ? null
+        : sanitizePublicImageUrl(row.bannerImage),
       bannerColor: sanitizeBannerColor(row.bannerColor),
       isAnonymous: row.isAnonymous,
       isVerified,

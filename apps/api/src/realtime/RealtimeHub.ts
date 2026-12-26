@@ -32,6 +32,7 @@ import type {
   RealtimeTickContext,
 } from "../games/types";
 import { withDb } from "../lib/db";
+import { assertRegisteredAccount } from "../lib/account";
 import { ApiError, errAck, okAck, toErrorPayload } from "../lib/errors";
 import { RoomManager } from "../rooms/room-manager";
 import type { InternalRoom } from "../rooms/types";
@@ -229,6 +230,7 @@ export class RealtimeHub extends DurableObject<Env> {
     isConnected: boolean,
     referenceWs?: WebSocket,
   ): Promise<void> {
+    if (user.isAnonymous !== false) return;
     try {
       // Confirm socket state hasn't already flipped back while D1 query runs
       const isCurrentlyOnline = isConnected
@@ -823,6 +825,7 @@ export class RealtimeHub extends DurableObject<Env> {
       broadcastState: () => {
         this.broadcastGameState(room);
       },
+      sendRoomChat: (text) => this.sendRoomChat(user, { text }),
       broadcastEvent: (ev, data) => {
         this.broadcastToRoom(room, ev, data);
       },
@@ -963,6 +966,7 @@ export class RealtimeHub extends DurableObject<Env> {
     const action = event.slice(colonIdx + 1);
 
     if (prefix === "chat") {
+      assertRegisteredAccount(user);
       return this.handleChatAction(ws, user, action, rawPayload);
     }
 
@@ -1012,6 +1016,7 @@ export class RealtimeHub extends DurableObject<Env> {
       broadcastState: () => {
         this.broadcastGameState(room);
       },
+      sendRoomChat: (text) => this.sendRoomChat(user, { text }),
       broadcastEvent: (ev, data) => {
         this.broadcastToRoom(room, ev, data);
       },
@@ -1095,6 +1100,7 @@ export class RealtimeHub extends DurableObject<Env> {
         return this.roomManager.getInviteToken(user.id);
       }
       case "invite-user": {
+        assertRegisteredAccount(user);
         const input = inviteUserSchema.parse(rawPayload);
         return this.roomManager.inviteUserByNumericId(
           user,
@@ -1105,17 +1111,10 @@ export class RealtimeHub extends DurableObject<Env> {
         const input = changeGameSchema.parse(rawPayload);
         return this.roomManager.changeGame(user.id, input.gameSlug);
       }
-      case "chat-send": {
-        if (!this.roomChatLimiter.allow(user.id)) {
-          throw new ApiError(
-            "RATE_LIMITED",
-            "You're sending messages too fast. Please wait a moment.",
-          );
-        }
-        const input = roomChatSendSchema.parse(rawPayload);
-        return this.roomManager.sendRoomChatMessage(user, input.text);
-      }
+      case "chat-send":
+        return this.sendRoomChat(user, rawPayload);
       case "chat-history": {
+        assertRegisteredAccount(user);
         emptySchema.parse(rawPayload);
         return this.roomManager.getRoomChatHistory(user.id);
       }
@@ -1125,6 +1124,18 @@ export class RealtimeHub extends DurableObject<Env> {
           `Unknown room action "${action}".`,
         );
     }
+  }
+
+  private sendRoomChat(user: SocketUser, payload: unknown) {
+    assertRegisteredAccount(user);
+    if (!this.roomChatLimiter.allow(user.id)) {
+      throw new ApiError(
+        "RATE_LIMITED",
+        "You're sending messages too fast. Please wait a moment.",
+      );
+    }
+    const input = roomChatSendSchema.parse(payload);
+    return this.roomManager.sendRoomChatMessage(user, input.text);
   }
 
   private isSocketActive(ws: WebSocket): boolean {
@@ -1174,7 +1185,9 @@ export class RealtimeHub extends DurableObject<Env> {
     data: unknown,
   ): void {
     const encoded = JSON.stringify({ type: "event", event, data });
+    const membersOnly = event === "room:chat" || event === "ludo:emote";
     for (const p of room.players) {
+      if (membersOnly && p.isAnonymous !== false) continue;
       for (const ws of this.getOpenSockets(p.userId)) {
         try {
           ws.send(encoded);

@@ -3,7 +3,6 @@ import {
   BUSINESS_BAIL_COST,
   BUSINESS_BANKRUPT_LIMIT,
   BUSINESS_BOARD,
-  BUSINESS_CHAT_MAX_LENGTH,
   BUSINESS_PUCK_COLORS,
   BUSINESS_START_SALARY,
   businessActionSchema,
@@ -18,7 +17,6 @@ import {
   isPlayerActive,
   sortBusinessStandings,
   type BusinessActionPayload,
-  type BusinessChatMessage,
   type BusinessEventTone,
   type BusinessPlayer,
   type BusinessPropertyState,
@@ -32,8 +30,6 @@ const PURCHASABLE_TYPES = new Set(["city", "transit", "utility"]);
 const JAIL_TILE_INDEX = 14;
 const JAIL_SENTENCE_ROUNDS = 3;
 const MAX_UPGRADE_LEVEL = 3;
-const CHAT_WINDOW_MS = 4000;
-const CHAT_MAX_IN_WINDOW = 5;
 
 const PLACEMENT_REWARDS = [
   { xp: 120, rings: 25 },
@@ -41,8 +37,6 @@ const PLACEMENT_REWARDS = [
   { xp: 50, rings: 8 },
   { xp: 35, rings: 5 },
 ] as const;
-
-const chatRateBuckets = new Map<string, number[]>();
 
 const MYSTERY_EVENTS = [
   { label: "bank dividend", cashDelta: 200 },
@@ -124,40 +118,6 @@ function pushNotice(state: BusinessState, opts: NoticeOptions): void {
     timestamp: Date.now(),
   });
   state.statusMessage = fallbackText;
-}
-
-function sanitizeChatText(raw: string): string {
-  return raw
-    .replace(
-      /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g,
-      "",
-    )
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, BUSINESS_CHAT_MAX_LENGTH);
-}
-
-function allowChatMessage(roomCode: string, userId: string): boolean {
-  const key = `${roomCode}:${userId}`;
-  const now = Date.now();
-  const recent = (chatRateBuckets.get(key) ?? []).filter(
-    (ts) => now - ts < CHAT_WINDOW_MS,
-  );
-  if (recent.length >= CHAT_MAX_IN_WINDOW) {
-    chatRateBuckets.set(key, recent);
-    return false;
-  }
-  recent.push(now);
-  chatRateBuckets.set(key, recent);
-
-  if (chatRateBuckets.size > 400) {
-    for (const [k, timestamps] of chatRateBuckets) {
-      if (timestamps.every((ts) => now - ts >= CHAT_WINDOW_MS)) {
-        chatRateBuckets.delete(k);
-      }
-    }
-  }
-  return true;
 }
 
 function recalculateNetWorths(state: BusinessState): void {
@@ -534,20 +494,7 @@ async function handleGameAction(
   if (!sender) return false;
 
   if (action.type === "send-chat") {
-    const cleanText = sanitizeChatText(action.text);
-    if (!cleanText || !allowChatMessage(ctx.roomCode, userId)) {
-      return false;
-    }
-    const chatMessage: BusinessChatMessage = {
-      id: makeId("chat"),
-      userId: sender.userId,
-      username: sender.username,
-      avatarUrl: sender.avatarUrl ?? null,
-      color: sender.color,
-      text: cleanText,
-      timestamp: Date.now(),
-    };
-    ctx.broadcastEvent("business:chat", chatMessage);
+    ctx.sendRoomChat(action.text);
     return false;
   }
 

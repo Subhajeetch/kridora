@@ -46,6 +46,7 @@ import {
 import {
   applyPrivateNoStoreHeaders,
   createEndpointRateLimiter,
+  sanitizeProfileAvatar,
   sanitizePublicImageUrl,
 } from "../../lib/rate-limit";
 import {
@@ -348,7 +349,10 @@ authRoutes.get("/auth/get-session", async (c) => {
       expiresAt: nextExpiresAt,
       updatedAt: nextUpdatedAt,
     },
-    user: currentSession.user,
+    user: {
+      ...currentSession.user,
+      image: sanitizeProfileAvatar(currentSession.user.image, isGuest),
+    },
   });
 });
 

@@ -38,7 +38,7 @@ export interface PocketWarArenaProps {
   chatFocused: boolean;
   onToggleMute: () => void;
   onToggleFullscreen: () => void;
-  onOpenChat: () => void;
+  onOpenChat: (() => void) | undefined;
   onBackToRoom?: () => void;
   onLeaveMatch?: () => void;
   onKickPlayer?: (targetUserId: string) => Promise<void>;
@@ -161,7 +161,7 @@ export function PocketWarArena({
   const unbindMoveStickRef = useRef<(() => void) | null>(null);
   const unbindAimStickRef = useRef<(() => void) | null>(null);
   const initialStateRef = useRef<PocketWarState>(state);
-  const onOpenChatRef = useRef<() => void>(onOpenChat);
+  const onOpenChatRef = useRef(onOpenChat);
 
   const [phaserReady, setPhaserReady] = useState<boolean>(false);
   const [mountError, setMountError] = useState<string | null>(null);
@@ -341,7 +341,7 @@ export function PocketWarArena({
       },
       onTogglePause: handleTogglePause,
       onScoreboardToggle: setScoreboardOpen,
-      onOpenChat: () => onOpenChatRef.current(),
+      onOpenChat: () => onOpenChatRef.current?.(),
       onToggleDebug: handleToggleDebugCollisions,
       onDebugCoordPicked: (toast) => {
         if (!cancelled) setDebugCoordToast(toast);

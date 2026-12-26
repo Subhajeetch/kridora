@@ -215,30 +215,36 @@ export async function getConversationAccess(
     );
   }
 
+  // Ignore legacy DM memberships belonging to guest profiles.
   const members = await db
-    .select()
+    .select({ member: conversationMembers })
     .from(conversationMembers)
+    .innerJoin(
+      user,
+      and(eq(user.id, conversationMembers.userId), eq(user.isAnonymous, false)),
+    )
     .where(eq(conversationMembers.conversationId, conversationId));
 
-  const member = members.find((m) => m.userId === userId);
-  if (!member) {
+  const peerUserId =
+    conversation.dmUserLowId === userId
+      ? conversation.dmUserHighId
+      : conversation.dmUserLowId;
+  const member = members.find((m) => m.member.userId === userId)?.member;
+  const peerMember = members.find(
+    (m) => m.member.userId === peerUserId,
+  )?.member;
+  if (!member || !peerMember) {
     throw new ChatServiceError(
       "CONVERSATION_NOT_FOUND",
       "Conversation not found.",
     );
   }
 
-  const peerUserId =
-    conversation.dmUserLowId === userId
-      ? conversation.dmUserHighId
-      : conversation.dmUserLowId;
-  const peerMember = members.find((m) => m.userId === peerUserId);
-
   return {
     conversation,
     member,
     peerUserId,
-    isMutedForPeer: Boolean(peerMember?.isMuted),
+    isMutedForPeer: Boolean(peerMember.isMuted),
   };
 }
 
@@ -316,7 +322,7 @@ async function hydrateConversationsForUser(
       })
       .from(user)
       .innerJoin(playerProfiles, eq(playerProfiles.userId, user.id))
-      .where(inArray(user.id, allUserIds)),
+      .where(and(inArray(user.id, allUserIds), eq(user.isAnonymous, false))),
     getUsersStatusMap(db, peerIds),
     db
       .select({
@@ -1036,6 +1042,7 @@ export async function setConversationMuted(
   userId: string,
   muted: boolean,
 ): Promise<{ conversationId: string; isMuted: boolean }> {
+  await getConversationAccess(db, conversationId, userId);
   const updated = await db
     .update(conversationMembers)
     .set({ isMuted: muted })

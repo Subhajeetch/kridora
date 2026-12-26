@@ -1,12 +1,7 @@
-import { Button } from "@/components/ui/button";
 import { computeXpProgress } from "@/lib/profile-utils";
 import type { ProfileSectionContext } from "../profile-types";
 
-export function PlayerStatsSection({
-  identity,
-  me,
-  onOpenAuthDialog,
-}: ProfileSectionContext) {
+export function PlayerStatsSection({ identity, me }: ProfileSectionContext) {
   const rings = me?.profile.rings ?? 0;
   const gamesPlayed = me?.profile.gamesPlayed ?? 0;
   const gamesWon = me?.profile.gamesWon ?? 0;
@@ -14,14 +9,14 @@ export function PlayerStatsSection({
     gamesPlayed > 0 ? Math.round((gamesWon / gamesPlayed) * 100) : 0;
 
   const xpProgress =
-    identity.isVerified &&
-    typeof me?.profile.level === "number" &&
-    typeof me?.profile.xp === "number"
+    typeof me?.profile.level === "number" && typeof me?.profile.xp === "number"
       ? computeXpProgress(me.profile.level, me.profile.xp)
       : null;
 
   const summaryMetrics = [
-    { label: "Rings", value: rings.toLocaleString() },
+    identity.isGuest
+      ? { label: "XP", value: (me?.profile.xp ?? 0).toLocaleString() }
+      : { label: "Rings", value: rings.toLocaleString() },
     { label: "Games played", value: gamesPlayed.toLocaleString() },
     { label: "Victories", value: gamesWon.toLocaleString() },
     { label: "Win rate", value: `${winRate}%` },
@@ -63,23 +58,14 @@ export function PlayerStatsSection({
           <div className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-primary pl-3.5">
             <div>
               <h2 className="font-display text-sm font-bold text-foreground">
-                XP progression locked
+                {identity.isGuest ? "Level progress" : "XP progression locked"}
               </h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {identity.isGuest
-                  ? "Upgrade your guest session to a permanent account to unlock XP levels."
-                  : "Verify your email account to unlock XP level progression."}
+                  ? "Loading your XP…"
+                  : "Verify your email to start earning XP."}
               </p>
             </div>
-            {identity.isGuest && (
-              <Button
-                type="button"
-                size="xs"
-                onClick={() => onOpenAuthDialog("signup")}
-              >
-                Create account
-              </Button>
-            )}
           </div>
         )}
       </div>

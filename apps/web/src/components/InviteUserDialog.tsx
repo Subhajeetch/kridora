@@ -70,7 +70,7 @@ export function InviteUserDialog({
   const useMobileDrawer = !isTabletOrDesktop && !isCompactLandscape;
   const shouldReduceMotion = useReducedMotion();
 
-  const { friends, loading: friendsLoading, initialized } = useSocial();
+  const { userId, friends, loading: friendsLoading, initialized } = useSocial();
 
   const [view, setView] = useState<InviteView>("main");
   const [copyingLink, setCopyingLink] = useState(false);
@@ -228,36 +228,39 @@ export function InviteUserDialog({
         </div>
         <div className="min-w-0">
           <HeadingTitle className="font-display text-xl font-bold text-foreground">
-            Invite Friends
+            {userId ? "Invite friends" : "Share room"}
           </HeadingTitle>
           <HeadingDescription className="mt-0.5 text-xs text-muted-foreground">
-            Invite online friends in DMs or share your room link.
+            {userId
+              ? "Send an invite or share your room link."
+              : "Share this link to let others join your game."}
           </HeadingDescription>
         </div>
       </div>
 
-      {/* Top Grouped Action Box (Matches image.png layout) */}
       <div className="overflow-hidden rounded-[20px] border border-[#7c4e2e]/12 bg-[#fcf7f2] divide-y divide-[#7c4e2e]/[0.08]">
-        <button
-          type="button"
-          onClick={() => {
-            setMainError(null);
-            setByIdError(null);
-            setByIdSuccess(null);
-            setView("by-id");
-          }}
-          className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#f6ede3] active:bg-[#efe3d6] outline-none focus-visible:bg-[#f6ede3]"
-        >
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#fde5cf] text-primary">
-              <UserPlus className="size-4.5" />
+        {userId && (
+          <button
+            type="button"
+            onClick={() => {
+              setMainError(null);
+              setByIdError(null);
+              setByIdSuccess(null);
+              setView("by-id");
+            }}
+            className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#f6ede3] active:bg-[#efe3d6] outline-none focus-visible:bg-[#f6ede3]"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#fde5cf] text-primary">
+                <UserPlus className="size-4.5" />
+              </div>
+              <span className="truncate font-display text-[15px] font-semibold text-foreground">
+                Invite by ID
+              </span>
             </div>
-            <span className="truncate font-display text-[15px] font-semibold text-foreground">
-              Invite by ID
-            </span>
-          </div>
-          <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-        </button>
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+          </button>
+        )}
 
         <button
           type="button"
@@ -307,115 +310,116 @@ export function InviteUserDialog({
         </div>
       )}
 
-      {/* Online Friends Section (Matches image.png layout) */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between px-1">
-          <span className="text-xs font-semibold tracking-wide text-muted-foreground">
-            Online Friends
-            {onlineFriends.length > 0 ? ` (${onlineFriends.length})` : ""}
-          </span>
-        </div>
+      {userId && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-xs font-semibold tracking-wide text-muted-foreground">
+              Online Friends
+              {onlineFriends.length > 0 ? ` (${onlineFriends.length})` : ""}
+            </span>
+          </div>
 
-        <div className="overflow-hidden rounded-[20px] border border-[#7c4e2e]/12 bg-[#fcf7f2]">
-          {friendsLoading && !initialized ? (
-            <div className="divide-y divide-[#7c4e2e]/[0.07]">
-              {Array.from({ length: 3 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className="flex items-center justify-between gap-3 px-3.5 py-3"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="size-10 animate-pulse rounded-full bg-[#efe2d5]" />
-                    <div className="space-y-1.5">
-                      <div className="h-3.5 w-24 animate-pulse rounded-full bg-[#efe2d5]" />
-                      <div className="h-2.5 w-16 animate-pulse rounded-full bg-[#f5ebe0]" />
-                    </div>
-                  </div>
-                  <div className="h-8 w-16 animate-pulse rounded-full bg-[#efe2d5]" />
-                </div>
-              ))}
-            </div>
-          ) : onlineFriends.length === 0 ? (
-            <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
-              <div className="grid size-11 place-items-center rounded-2xl bg-[#f4eae1] text-[#8b7362]">
-                <Users className="size-5" />
-              </div>
-              <p className="mt-3 font-display text-sm font-bold text-foreground">
-                No online friends right now
-              </p>
-              <p className="mt-1 max-w-[240px] text-xs leading-relaxed text-muted-foreground">
-                Share the invite link above or use Invite by ID to pull someone
-                in.
-              </p>
-            </div>
-          ) : (
-            <ul className="max-h-[40dvh] divide-y divide-[#7c4e2e]/[0.08] overflow-y-auto overscroll-contain sm:max-h-[300px]">
-              {onlineFriends.map((friend) => {
-                const isInRoom = roomNumericIds.has(friend.numericId);
-                const isSending = Boolean(sendingFriendIds[friend.numericId]);
-                const isInvited = Boolean(invitedFriendIds[friend.numericId]);
-
-                return (
-                  <li
-                    key={friend.numericId}
-                    className="flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-[#f7efe6]/70"
+          <div className="overflow-hidden rounded-[20px] border border-[#7c4e2e]/12 bg-[#fcf7f2]">
+            {friendsLoading && !initialized ? (
+              <div className="divide-y divide-[#7c4e2e]/[0.07]">
+                {Array.from({ length: 3 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between gap-3 px-3.5 py-3"
                   >
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <PresenceAvatar
-                        name={friend.name}
-                        image={friend.image}
-                        presence={friend.presence}
-                        size="lg"
-                        badgeRingClassName="ring-[#fcf7f2]"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-foreground">
-                          {friend.name}
-                        </p>
-                        <p className="truncate font-mono text-xs text-muted-foreground">
-                          #{friend.numericId}
-                        </p>
+                    <div className="flex items-center gap-3">
+                      <div className="size-10 animate-pulse rounded-full bg-[#efe2d5]" />
+                      <div className="space-y-1.5">
+                        <div className="h-3.5 w-24 animate-pulse rounded-full bg-[#efe2d5]" />
+                        <div className="h-2.5 w-16 animate-pulse rounded-full bg-[#f5ebe0]" />
                       </div>
                     </div>
+                    <div className="h-8 w-16 animate-pulse rounded-full bg-[#efe2d5]" />
+                  </div>
+                ))}
+              </div>
+            ) : onlineFriends.length === 0 ? (
+              <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
+                <div className="grid size-11 place-items-center rounded-2xl bg-[#f4eae1] text-[#8b7362]">
+                  <Users className="size-5" />
+                </div>
+                <p className="mt-3 font-display text-sm font-bold text-foreground">
+                  No online friends right now
+                </p>
+                <p className="mt-1 max-w-[240px] text-xs leading-relaxed text-muted-foreground">
+                  Share the invite link above or use Invite by ID to pull
+                  someone in.
+                </p>
+              </div>
+            ) : (
+              <ul className="max-h-[40dvh] divide-y divide-[#7c4e2e]/[0.08] overflow-y-auto overscroll-contain sm:max-h-[300px]">
+                {onlineFriends.map((friend) => {
+                  const isInRoom = roomNumericIds.has(friend.numericId);
+                  const isSending = Boolean(sendingFriendIds[friend.numericId]);
+                  const isInvited = Boolean(invitedFriendIds[friend.numericId]);
 
-                    <div className="shrink-0">
-                      {isInRoom ? (
-                        <span className="inline-flex h-8 items-center rounded-full bg-[#efe4d9] px-3 text-xs font-semibold text-[#6e5d53]">
-                          In room
-                        </span>
-                      ) : isInvited ? (
-                        <span className="inline-flex h-8 items-center gap-1 rounded-full bg-[#dcf5e4] px-3 text-xs font-semibold text-[#1b6b3a]">
-                          <Check className="size-3.5" />
-                          <span>Invited</span>
-                        </span>
-                      ) : (
-                        <Button
-                          type="button"
-                          size="xs"
-                          disabled={isSending}
-                          onClick={() =>
-                            void handleInviteFriendDm(friend.numericId)
-                          }
-                          className="h-8 rounded-full px-3.5 text-xs font-semibold"
-                        >
-                          {isSending ? (
-                            <>
-                              <Loader2 className="size-3 animate-spin" />
-                              <span>Sending</span>
-                            </>
-                          ) : (
-                            <span>Invite</span>
-                          )}
-                        </Button>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                  return (
+                    <li
+                      key={friend.numericId}
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-[#f7efe6]/70"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <PresenceAvatar
+                          name={friend.name}
+                          image={friend.image}
+                          presence={friend.presence}
+                          size="lg"
+                          badgeRingClassName="ring-[#fcf7f2]"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-foreground">
+                            {friend.name}
+                          </p>
+                          <p className="truncate font-mono text-xs text-muted-foreground">
+                            #{friend.numericId}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0">
+                        {isInRoom ? (
+                          <span className="inline-flex h-8 items-center rounded-full bg-[#efe4d9] px-3 text-xs font-semibold text-[#6e5d53]">
+                            In room
+                          </span>
+                        ) : isInvited ? (
+                          <span className="inline-flex h-8 items-center gap-1 rounded-full bg-[#dcf5e4] px-3 text-xs font-semibold text-[#1b6b3a]">
+                            <Check className="size-3.5" />
+                            <span>Invited</span>
+                          </span>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="xs"
+                            disabled={isSending}
+                            onClick={() =>
+                              void handleInviteFriendDm(friend.numericId)
+                            }
+                            className="h-8 rounded-full px-3.5 text-xs font-semibold"
+                          >
+                            {isSending ? (
+                              <>
+                                <Loader2 className="size-3 animate-spin" />
+                                <span>Sending</span>
+                              </>
+                            ) : (
+                              <span>Invite</span>
+                            )}
+                          </Button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 
@@ -537,7 +541,7 @@ export function InviteUserDialog({
           transition={slideTransition}
           className="w-full"
         >
-          {view === "main" ? mainPanel : byIdPanel}
+          {!userId || view === "main" ? mainPanel : byIdPanel}
         </motion.div>
       </AnimatePresence>
     </div>

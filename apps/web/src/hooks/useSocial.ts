@@ -17,7 +17,7 @@ import {
   applyPublicProfileUpdate,
   invalidatePublicProfileCache,
 } from "@/hooks/usePublicProfile";
-import { authClient } from "@/lib/auth-client";
+import { useRegisteredSession } from "@/lib/auth-client";
 import {
   acceptFriendRequestApi,
   blockUserApi,
@@ -331,14 +331,7 @@ export async function unblockUserAction(
  * synchronized over Kridora's single WebSocket connection.
  */
 export function useSocialRealtimeSync() {
-  const { data: rawSession } = authClient.useSession();
-  const userId =
-    rawSession &&
-    typeof rawSession === "object" &&
-    "user" in rawSession &&
-    rawSession.user
-      ? rawSession.user.id
-      : null;
+  const { userId } = useRegisteredSession();
 
   const snapshot = useSyncExternalStore(
     subscribe,
@@ -491,14 +484,7 @@ export function useSocialRealtimeSync() {
 
 /** Hook for reading social state (friends, requests, blocked, status) in pages & modals. */
 export function useSocial() {
-  const { data: rawSession } = authClient.useSession();
-  const userId =
-    rawSession &&
-    typeof rawSession === "object" &&
-    "user" in rawSession &&
-    rawSession.user
-      ? rawSession.user.id
-      : null;
+  const { userId } = useRegisteredSession();
 
   const snapshot = useSyncExternalStore(
     subscribe,

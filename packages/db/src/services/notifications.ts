@@ -396,6 +396,7 @@ export async function getActorNotificationBroadcastTargets(
   actorUserId: string,
 ): Promise<{
   actorNumericId: string | null;
+  isAnonymous: boolean;
   name: string;
   image: string | null;
   recipientUserIds: string[];
@@ -410,6 +411,7 @@ export async function getActorNotificationBroadcastTargets(
         numericId: playerProfiles.numericId,
         name: user.name,
         image: user.image,
+        isAnonymous: user.isAnonymous,
       })
       .from(user)
       .leftJoin(playerProfiles, eq(playerProfiles.userId, user.id))
@@ -431,6 +433,7 @@ export async function getActorNotificationBroadcastTargets(
 
   return {
     actorNumericId: actor.numericId ?? null,
+    isAnonymous: actor.isAnonymous,
     name: actor.name,
     image: actor.image ?? null,
     recipientUserIds: recipientRows.map((r) => r.userId),

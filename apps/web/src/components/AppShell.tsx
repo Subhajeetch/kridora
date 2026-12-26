@@ -237,6 +237,7 @@ export function AppShell() {
   const isMobileActiveChat =
     !inGameMode &&
     !isTabletOrDesktop &&
+    session?.user.isAnonymous === false &&
     location.pathname.startsWith("/chats/") &&
     location.pathname.length > "/chats/".length;
 
@@ -1019,6 +1020,11 @@ export function AppShell() {
       <QuickStatusModal
         open={quickStatusOpen}
         onOpenChange={setQuickStatusOpen}
+        onCreateAccount={() => {
+          setQuickStatusOpen(false);
+          setAuthMode("signup");
+          setAuthOpen(true);
+        }}
       />
       {searchDialogMounted && (
         <Suspense fallback={null}>

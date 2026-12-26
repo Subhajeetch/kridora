@@ -19,6 +19,7 @@ import {
   type FriendsOverviewResponse,
 } from "@kridora/shared";
 import { Hono } from "hono";
+import { assertSocialTarget } from "../../lib/account";
 import type { WaitUntilContext } from "../../lib/db";
 import { ApiError } from "../../lib/errors";
 import { notifyUser } from "../../lib/notifications";
@@ -26,9 +27,9 @@ import {
   applyPrivateNoStoreHeaders,
   createEndpointRateLimiter,
   getWaitUntilCtx,
-  sanitizePublicImageUrl,
+  sanitizeProfileAvatar,
 } from "../../lib/rate-limit";
-import { requireAuth, sessionMiddleware } from "../../middleware/security";
+import { requireAccount, sessionMiddleware } from "../../middleware/security";
 import {
   invalidateChatPairInHub,
   pushMultiUserEventsInHub,
@@ -63,8 +64,7 @@ function scheduleBackground(
 
 export const friendsRoutes = new Hono<AppContext>();
 
-friendsRoutes.use("/friends", sessionMiddleware, requireAuth);
-friendsRoutes.use("/friends/*", sessionMiddleware, requireAuth);
+friendsRoutes.use("/friends/*", sessionMiddleware, requireAccount);
 
 /** GET /api/friends — Lists friends (with live presence & 24h status), requests, and blocked players. */
 friendsRoutes.get("/friends", async (c) => {
@@ -79,7 +79,7 @@ friendsRoutes.get("/friends", async (c) => {
     friends: overview.friends.map((f) => ({
       numericId: f.numericId,
       name: f.name,
-      image: sanitizePublicImageUrl(f.image),
+      image: sanitizeProfileAvatar(f.image, f.isAnonymous),
       isAnonymous: f.isAnonymous,
       isVerified: f.isVerified,
       friendsSince: f.friendsSince.toISOString(),
@@ -98,7 +98,7 @@ friendsRoutes.get("/friends", async (c) => {
       requestId: r.requestId,
       numericId: r.numericId,
       name: r.name,
-      image: sanitizePublicImageUrl(r.image),
+      image: sanitizeProfileAvatar(r.image, r.isAnonymous),
       isAnonymous: r.isAnonymous,
       isVerified: r.isVerified,
       createdAt: r.createdAt.toISOString(),
@@ -107,7 +107,7 @@ friendsRoutes.get("/friends", async (c) => {
       requestId: r.requestId,
       numericId: r.numericId,
       name: r.name,
-      image: sanitizePublicImageUrl(r.image),
+      image: sanitizeProfileAvatar(r.image, r.isAnonymous),
       isAnonymous: r.isAnonymous,
       isVerified: r.isVerified,
       createdAt: r.createdAt.toISOString(),
@@ -115,7 +115,7 @@ friendsRoutes.get("/friends", async (c) => {
     blocked: overview.blocked.map((b) => ({
       numericId: b.numericId,
       name: b.name,
-      image: sanitizePublicImageUrl(b.image),
+      image: sanitizeProfileAvatar(b.image, b.isAnonymous),
       isAnonymous: b.isAnonymous,
       isVerified: b.isVerified,
       blockedAt: b.blockedAt.toISOString(),
@@ -149,6 +149,7 @@ friendsRoutes.post("/friends/requests", async (c) => {
     );
   }
 
+  assertSocialTarget(target);
   const result = await sendFriendRequest(db, user.id, target.userId);
   const senderNumericId = await getOrCreateNumericId(db, user.id);
   const waitUntilCtx = getWaitUntilCtx(c);
@@ -324,6 +325,7 @@ friendsRoutes.post("/friends/requests/:numericId/accept", async (c) => {
     );
   }
 
+  assertSocialTarget(target);
   const result = await acceptFriendRequest(db, user.id, target.userId);
   const selfNumericId = await getOrCreateNumericId(db, user.id);
   const waitUntilCtx = getWaitUntilCtx(c);

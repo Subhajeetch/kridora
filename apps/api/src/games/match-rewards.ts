@@ -48,7 +48,6 @@ export async function recordMatchRewards(
 
       const placement = custom?.placement ?? (isWinner ? 1 : 2);
       const xpReward = custom?.xpReward ?? (isWinner ? 120 : 40);
-      const ringsReward = custom?.ringsReward ?? (isWinner ? 25 : 5);
 
       await db
         .update(schema.playerProfiles)
@@ -62,6 +61,11 @@ export async function recordMatchRewards(
 
       const xpRes = await grantXp(db, player.userId, xpReward);
 
+      // The persisted account type governs rewards, including per-game overrides.
+      const ringsReward = xpRes.isAnonymous
+        ? 0
+        : (custom?.ringsReward ?? (isWinner ? 25 : 5));
+      const xpEarned = xpRes.awarded ? xpReward : 0;
       if (ringsReward > 0) {
         await grantRings(db, {
           userId: player.userId,
@@ -80,7 +84,7 @@ export async function recordMatchRewards(
         .update(schema.matchPlayers)
         .set({
           placement,
-          xpEarned: xpRes.awarded ? xpReward : 0,
+          xpEarned,
           ringsEarned: ringsReward,
         })
         .where(
@@ -92,19 +96,27 @@ export async function recordMatchRewards(
 
       try {
         const gameName = GAME_DEFINITIONS[gameSlug]?.name ?? gameSlug;
-        const xpNote = xpRes.awarded
-          ? ` and +${xpReward} XP`
-          : " (verify an account to also earn XP)";
+        const rewards = [
+          ringsReward > 0 && `+${ringsReward} Rings`,
+          xpEarned > 0 && `+${xpEarned} XP`,
+        ]
+          .filter(Boolean)
+          .join(" and ");
+        const summary = rewards ? `You earned ${rewards}.` : "Match complete.";
+        const verification =
+          !xpRes.isAnonymous && !xpRes.awarded && xpReward > 0
+            ? " Verify your email to earn XP."
+            : "";
         await notifyUser(db, env, {
           userId: player.userId,
           category: isWinner ? "reward" : "match",
-          icon: isWinner ? "trophy" : "coins",
+          icon: isWinner || xpRes.isAnonymous ? "trophy" : "coins",
           badgeText: isWinner ? "Victory" : "Match",
           title: isWinner
             ? `You won ${gameName}!`
             : `${gameName} match finished`,
-          message: `You earned +${ringsReward} Rings${xpNote}.`,
-          moreInfo: `Match summary for ${gameName}:\n\n• Placement: #${placement}\n• Rings earned: +${ringsReward}\n• XP earned: ${xpRes.awarded ? `+${xpReward} XP` : "0 XP (guest/unverified account)"}`,
+          message: summary + verification,
+          moreInfo: `You placed #${placement} in ${gameName}. ${summary}${verification}`,
           followupLink: "/profile",
           idempotencyKey: `match-reward:${matchId}:user:${player.userId}`,
           referenceType: "match",
