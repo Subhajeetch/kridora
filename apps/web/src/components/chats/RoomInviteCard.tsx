@@ -120,7 +120,6 @@ export function RoomInviteCard({
           image: owner?.image ?? null,
         },
         status: activeRoom.status,
-        visibility: activeRoom.visibility,
         playerCount: activeRoom.players.length,
         minPlayers: activeRoom.minPlayers,
         maxPlayers: activeRoom.maxPlayers,

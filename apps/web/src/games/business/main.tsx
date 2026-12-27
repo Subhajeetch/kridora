@@ -1519,7 +1519,11 @@ export default function BusinessGame({ userId }: GameComponentProps) {
   return (
     <div className={`${styles.arenaBg} ${styles.arena} select-none text-white`}>
       <header className={styles.header}>
-        <button type="button" onClick={onBackToRoom} aria-label="Back to room">
+        <button
+          type="button"
+          onClick={onBackToRoom}
+          aria-label={room.matchmade ? "Leave match" : "Back to room"}
+        >
           <ArrowLeft />
         </button>
         <div className="flex items-center gap-2">

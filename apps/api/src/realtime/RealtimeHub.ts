@@ -1,4 +1,7 @@
 import {
+  and,
+  eq,
+  schema,
   canUserTypeInConversation,
   getOrCreateNumericId,
   getUserFriendIds,
@@ -11,12 +14,13 @@ import {
   createRoomSchema,
   emptySchema,
   inviteUserSchema,
-  joinPublicSchema,
+  matchmakingJoinSchema,
+  matchmakingCancelSchema,
+  matchmakingUpdateSchema,
   joinRoomSchema,
   presenceModeSchema,
   roomChatSendSchema,
   setReadySchema,
-  setVisibilitySchema,
   targetPlayerSchema,
   type ChatTypingEventPayload,
   type PresenceUpdateEventPayload,
@@ -34,6 +38,7 @@ import type {
 import { withDb } from "../lib/db";
 import { assertRegisteredAccount } from "../lib/account";
 import { ApiError, errAck, okAck, toErrorPayload } from "../lib/errors";
+import { Matchmaking, type Search } from "../rooms/matchmaking";
 import { RoomManager } from "../rooms/room-manager";
 import type { InternalRoom } from "../rooms/types";
 import type { Env } from "../types";
@@ -57,6 +62,8 @@ interface CachedChatPairAuth {
 
 export class RealtimeHub extends DurableObject<Env> {
   private readonly roomManager: RoomManager;
+  private readonly matchmaking: Matchmaking;
+  private readonly searchLimiter = new SlidingWindowLimiter(10_000, 8);
   private readonly usedTicketNonces = new Map<string, number>();
   private readonly wsLimiter = new SlidingWindowLimiter(5_000, 35);
   /** Dedicated high-frequency limiter for unpersisted binary game input packets (75/sec). */
@@ -77,6 +84,26 @@ export class RealtimeHub extends DurableObject<Env> {
     super(ctx, env);
 
     this.roomManager = new RoomManager(env, {
+      completeMatch: (room, outcome) =>
+        this.ctx.waitUntil(
+          this.createMatchLifecycle(room).completeMatch(outcome),
+        ),
+      abandonMatch: (id) =>
+        this.ctx.waitUntil(
+          withDb(this.env, async (db) => {
+            await db
+              .update(schema.matches)
+              .set({ status: "abandoned", endedAt: new Date() })
+              .where(
+                and(
+                  eq(schema.matches.id, id),
+                  eq(schema.matches.status, "in_progress"),
+                ),
+              );
+          }).catch((err) =>
+            console.error("[matchmaking] Failed to close match", err),
+          ),
+        ),
       broadcastToRoom: (room, event, data) =>
         this.broadcastToRoom(room, event, data),
       broadcastGameState: (room) => this.broadcastGameState(room),
@@ -85,19 +112,39 @@ export class RealtimeHub extends DurableObject<Env> {
       isUserOnline: (userId) => this.getActiveSockets(userId).length > 0,
     });
 
+    this.matchmaking = new Matchmaking({
+      environment: this.roomManager.appEnv,
+      onlineUser: (id) => {
+        const socket = this.getActiveSockets(id)[0];
+        return (socket?.deserializeAttachment() as SocketAttachment | null)
+          ?.user;
+      },
+      inRoom: (id) => this.roomManager.userToRoom.has(id),
+      state: (id, state) =>
+        this.sendEventToUser(id, "matchmaking:state", state),
+      error: (id, error) =>
+        this.sendEventToUser(id, "matchmaking:error", error),
+      start: (slug, users) => this.roomManager.startMatchedGame(slug, users),
+    });
+
     this.ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair("ping", "pong"),
     );
 
     this.ctx.blockConcurrencyWhile(async () => {
-      const saved =
-        await this.ctx.storage.get<Record<string, InternalRoom>>("rooms");
+      const [saved, searches] = await Promise.all([
+        this.ctx.storage.get<Record<string, InternalRoom>>("rooms"),
+        this.ctx.storage.get<Search[]>("matchmaking"),
+      ]);
       const activeUserIds = new Set<string>();
       for (const ws of this.ctx.getWebSockets()) {
         const att = ws.deserializeAttachment() as SocketAttachment | null;
         if (att?.user?.id) activeUserIds.add(att.user.id);
       }
       this.roomManager.hydrate(saved, activeUserIds);
+      this.matchmaking.hydrate(searches ?? []);
+      if (searches?.length || this.roomManager.getNextAlarmTimestamp() !== null)
+        await this.persistAndSchedule();
       this.syncRealtimeLoop();
     });
   }
@@ -179,8 +226,18 @@ export class RealtimeHub extends DurableObject<Env> {
   }
 
   private async persistAndSchedule(): Promise<void> {
-    await this.ctx.storage.put("rooms", this.roomManager.serialize());
-    const nextAlarm = this.roomManager.getNextAlarmTimestamp();
+    await this.ctx.storage.put({
+      rooms: this.roomManager.serialize(),
+      matchmaking: this.matchmaking.serialize(),
+    });
+    const roomDeadline = this.roomManager.getNextAlarmTimestamp();
+    const searchDeadline = this.matchmaking.nextDeadline();
+    const nextAlarm =
+      roomDeadline === null
+        ? searchDeadline
+        : searchDeadline === null
+          ? roomDeadline
+          : Math.min(roomDeadline, searchDeadline);
     if (nextAlarm !== null) {
       const scheduled = Math.max(Date.now() + 250, nextAlarm);
       if (
@@ -317,20 +374,12 @@ export class RealtimeHub extends DurableObject<Env> {
     this.rtLimiter.prune();
     this.typingLimiter.prune();
     this.roomChatLimiter.prune();
+    this.searchLimiter.prune();
     this.pruneChatPairCache(now);
 
-    const changed = this.roomManager.processAlarms(now);
-    if (changed) {
-      await this.persistAndSchedule();
-    } else {
-      const nextAlarm = this.roomManager.getNextAlarmTimestamp();
-      if (nextAlarm !== null) {
-        const scheduled = Math.max(Date.now() + 250, nextAlarm);
-        this.scheduledAlarmTimestamp = scheduled;
-        await this.ctx.storage.setAlarm(scheduled);
-      }
-      this.syncRealtimeLoop();
-    }
+    this.matchmaking.expire(now);
+    this.roomManager.processAlarms(now);
+    await this.persistAndSchedule();
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -541,6 +590,7 @@ export class RealtimeHub extends DurableObject<Env> {
         }
       }
 
+      this.matchmaking.disconnect(userId);
       this.roomManager.leaveRoom(userId);
       await this.persistAndSchedule();
 
@@ -648,6 +698,11 @@ export class RealtimeHub extends DurableObject<Env> {
       this.ctx.acceptWebSocket(server, [user.id]);
       server.serializeAttachment(attachment);
 
+      this.sendEventToSocket(
+        server,
+        "matchmaking:state",
+        this.matchmaking.snapshot(user.id),
+      );
       const rejoinedRoom = this.roomManager.onUserConnected(user);
       if (rejoinedRoom) {
         this.sendEventToSocket(
@@ -816,6 +871,7 @@ export class RealtimeHub extends DurableObject<Env> {
     const ctx: GameActionContext<unknown> = {
       env: this.env,
       user,
+      matchmade: room.matchmade ?? false,
       roomCode: room.code,
       ownerId: room.ownerId,
       matchId: room.matchId,
@@ -872,7 +928,8 @@ export class RealtimeHub extends DurableObject<Env> {
     const remaining = this.getActiveSockets(userId, ws);
     if (remaining.length > 0) return;
 
-    if (this.roomManager.onUserLastSocketDisconnected(userId)) {
+    const wasQueued = this.matchmaking.disconnect(userId);
+    if (this.roomManager.onUserLastSocketDisconnected(userId) || wasQueued) {
       await this.persistAndSchedule();
     }
 
@@ -972,9 +1029,69 @@ export class RealtimeHub extends DurableObject<Env> {
       return this.handleChatAction(ws, user, action, rawPayload);
     }
 
+    if (prefix === "matchmaking") {
+      if (action !== "cancel" && !this.searchLimiter.allow(user.id)) {
+        throw new ApiError(
+          "RATE_LIMITED",
+          "Too many search changes. Please wait a few seconds.",
+        );
+      }
+      const expired = this.matchmaking.expire(Date.now());
+      try {
+        switch (action) {
+          case "join": {
+            const input = matchmakingJoinSchema.parse(rawPayload);
+            await this.matchmaking.join(
+              user.id,
+              input.gameSlug,
+              input.allowMinimum,
+            );
+            break;
+          }
+          case "update": {
+            const input = matchmakingUpdateSchema.parse(rawPayload);
+            await this.matchmaking.update(
+              user.id,
+              input.searchId,
+              input.allowMinimum,
+            );
+            break;
+          }
+          case "cancel": {
+            const input = matchmakingCancelSchema.parse(rawPayload);
+            this.matchmaking.cancel(user.id, input.searchId);
+            break;
+          }
+          default:
+            throw new ApiError(
+              "VALIDATION_ERROR",
+              "Unknown matchmaking action.",
+            );
+        }
+      } catch (err) {
+        if (expired) await this.persistAndSchedule();
+        throw err;
+      }
+      await this.persistAndSchedule();
+      return null;
+    }
+
     if (prefix === "room") {
       if (action === "chat-send" || action === "chat-history") {
         return this.handleRoomAction(user, action, rawPayload);
+      }
+      if (action === "join" || action === "create")
+        this.matchmaking.assertAvailable(user.id);
+      const currentCode = this.roomManager.userToRoom.get(user.id);
+      if (
+        action !== "leave" &&
+        currentCode &&
+        this.roomManager.rooms.get(currentCode)?.matchmade
+      ) {
+        throw new ApiError(
+          "MATCH_RESTRICTED",
+          "Room controls and invitations are unavailable in a matched game.",
+        );
       }
       const result = await this.handleRoomAction(user, action, rawPayload);
       await this.persistAndSchedule();
@@ -1006,6 +1123,7 @@ export class RealtimeHub extends DurableObject<Env> {
     const ctx: GameActionContext<unknown> = {
       env: this.env,
       user,
+      matchmade: room.matchmade ?? false,
       roomCode: room.code,
       ownerId: room.ownerId,
       matchId: room.matchId,
@@ -1051,27 +1169,15 @@ export class RealtimeHub extends DurableObject<Env> {
     switch (action) {
       case "create": {
         const input = createRoomSchema.parse(rawPayload);
-        return this.roomManager.createRoom(
-          user,
-          input.gameSlug,
-          input.visibility,
-        );
+        return this.roomManager.createRoom(user, input.gameSlug);
       }
       case "join": {
         const input = joinRoomSchema.parse(rawPayload);
         return this.roomManager.joinRoom(user, input.code);
       }
-      case "join-public": {
-        const input = joinPublicSchema.parse(rawPayload);
-        return this.roomManager.joinPublicRoom(user, input.gameSlug);
-      }
       case "leave": {
         emptySchema.parse(rawPayload);
         return this.roomManager.leaveRoom(user.id);
-      }
-      case "set-visibility": {
-        const input = setVisibilitySchema.parse(rawPayload);
-        return this.roomManager.setVisibility(user.id, input.visibility);
       }
       case "set-ready": {
         const input = setReadySchema.parse(rawPayload);
@@ -1155,6 +1261,7 @@ export class RealtimeHub extends DurableObject<Env> {
   }
 
   private broadcastGameState(room: InternalRoom): void {
+    if (this.roomManager.rooms.get(room.code) !== room) return;
     const gameModule = getServerGameModule(room.gameSlug);
     if (gameModule.serializeStateForPlayer) {
       for (const p of room.players) {

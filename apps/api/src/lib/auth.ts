@@ -362,7 +362,7 @@ export function createAuth(
                   message:
                     "Your profile is ready. Share your Player User ID with friends or jump into a game room anytime.",
                   moreInfo:
-                    "Welcome aboard! Here is how to get started on Kridora:\n\n• Browse games from the Games tab and create a private or public room in one click.\n• Copy your 6-digit Player User ID from your Profile so friends can invite you straight into rooms.\n• Earn Rings and XP after every completed match!",
+                    "Welcome aboard! Here is how to get started on Kridora:\n\n• Pick a game and press Play to find opponents, or create a private room with friends.\n• Copy your 6-digit Player User ID from your Profile so friends can invite you straight into rooms.\n• Earn Rings and XP after every completed match!",
                   actionButtons: [
                     {
                       id: "browse-games",

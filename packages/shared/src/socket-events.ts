@@ -1,7 +1,9 @@
 import { z } from "zod";
-import type { AckFn } from "./errors";
+import type { AckFn, ErrorPayload } from "./errors";
 import type { NotificationDTO } from "./notifications";
 import type {
+  MatchmakingState,
+  MatchEndedEvent,
   RoomChatMessage,
   RoomChatSendPayload,
   RoomSnapshot,
@@ -34,12 +36,16 @@ import type { BowlingState } from "./games/bowling";
 
 export const createRoomSchema = z.object({
   gameSlug: z.string().min(1).max(40),
-  visibility: z.enum(["private", "public"]).default("private"),
 });
 
 export const joinRoomSchema = z.object({ code: roomCodeSchema });
-export const joinPublicSchema = z.object({
+export const matchmakingJoinSchema = z.strictObject({
   gameSlug: z.string().min(1).max(40),
+  allowMinimum: z.boolean().default(false),
+});
+export const matchmakingCancelSchema = z.strictObject({ searchId: z.uuid() });
+export const matchmakingUpdateSchema = matchmakingCancelSchema.extend({
+  allowMinimum: z.boolean(),
 });
 export const emptySchema = z.object({});
 export const bowlingRollSchema = z.object({
@@ -49,9 +55,6 @@ export const bowlingRollSchema = z.object({
   curve: z.number().finite().min(-1).max(1),
 });
 export type BowlingRollPayload = z.input<typeof bowlingRollSchema>;
-export const setVisibilitySchema = z.object({
-  visibility: z.enum(["private", "public"]),
-});
 export const setReadySchema = z.object({ ready: z.boolean() });
 export const targetPlayerSchema = z.object({
   userId: z.string().min(1).max(128),
@@ -175,8 +178,6 @@ export const businessActionSchema = z.discriminatedUnion("type", [
 
 export type CreateRoomPayload = z.input<typeof createRoomSchema>;
 export type JoinRoomPayload = z.input<typeof joinRoomSchema>;
-export type JoinPublicPayload = z.input<typeof joinPublicSchema>;
-export type SetVisibilityPayload = z.input<typeof setVisibilitySchema>;
 export type SetReadyPayload = z.input<typeof setReadySchema>;
 export type TargetPlayerPayload = z.input<typeof targetPlayerSchema>;
 export type LudoMovePayload = z.input<typeof ludoMoveSchema>;
@@ -209,15 +210,19 @@ export interface ClientToServerEvents {
   ) => void;
   "room:create": (payload: CreateRoomPayload, ack: AckFn<RoomSnapshot>) => void;
   "room:join": (payload: JoinRoomPayload, ack: AckFn<RoomSnapshot>) => void;
-  "room:join-public": (
-    payload: JoinPublicPayload,
-    ack: AckFn<RoomSnapshot>,
+  "matchmaking:join": (
+    payload: z.input<typeof matchmakingJoinSchema>,
+    ack: AckFn<null>,
+  ) => void;
+  "matchmaking:update": (
+    payload: z.input<typeof matchmakingUpdateSchema>,
+    ack: AckFn<null>,
+  ) => void;
+  "matchmaking:cancel": (
+    payload: z.input<typeof matchmakingCancelSchema>,
+    ack: AckFn<null>,
   ) => void;
   "room:leave": (payload: EmptyPayload, ack: AckFn<null>) => void;
-  "room:set-visibility": (
-    payload: SetVisibilityPayload,
-    ack: AckFn<RoomSnapshot>,
-  ) => void;
   "room:set-ready": (
     payload: SetReadyPayload,
     ack: AckFn<RoomSnapshot>,
@@ -327,6 +332,9 @@ export type ClientToServerEventName = keyof ClientToServerEvents;
 
 export interface ServerToClientEvents {
   "bowling:state": (state: BowlingState) => void;
+  "matchmaking:state": (state: MatchmakingState | null) => void;
+  "matchmaking:error": (error: ErrorPayload) => void;
+  "matchmaking:ended": (data: MatchEndedEvent) => void;
   /** Full room state. Sent after every change and when a socket (re)connects while the user is in a room. */
   "room:state": (room: RoomSnapshot) => void;
   /** Ephemeral room chat message broadcast to every member of the current room (lobby + in-game). */

@@ -10,6 +10,7 @@ export interface OfflineWaitModalProps {
   offlinePlayers: readonly RoomPlayer[];
   totalRoomPlayers: number;
   isRoomOwner: boolean;
+  matchmade?: boolean;
   mapName: string;
   onDismissToBanner: () => void;
   onExpandFromBanner: () => void;
@@ -35,6 +36,7 @@ export function OfflineWaitModal({
   offlinePlayers,
   totalRoomPlayers,
   isRoomOwner,
+  matchmade = false,
   mapName,
   onDismissToBanner,
   onExpandFromBanner,
@@ -137,7 +139,8 @@ export function OfflineWaitModal({
                 : "Last Player in Match"}
           </h2>
           <p className="mt-1 text-[11px] font-bold tracking-wider text-amber-300 uppercase">
-            {mapName} • Return to Room Without Leaving Room
+            {mapName} •{" "}
+            {matchmade ? "Matchmaking" : "Return to Room Without Leaving Room"}
           </p>
 
           {primaryOffline && (
@@ -198,8 +201,8 @@ export function OfflineWaitModal({
 
             <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
               {primaryOffline
-                ? "Waiting for disconnected player(s) to reconnect. You can wait in the arena or leave the match to return cleanly to the room lobby."
-                : "No opponents remain in this match. You can stay in the arena or leave the match to return cleanly to the room lobby."}
+                ? "Waiting for disconnected player(s) to reconnect. You can wait in the arena or leave the match."
+                : "No opponents remain in this match. You can stay in the arena or leave the match."}
             </p>
           </div>
 

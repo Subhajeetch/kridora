@@ -39,6 +39,7 @@ export interface PocketWarMainProps {
   state: PocketWarState;
   currentUserId: string;
   isHost: boolean;
+  matchmade?: boolean;
   roomCode: string;
   roomPlayers?: readonly RoomPlayer[];
   request: (
@@ -109,6 +110,7 @@ export function PocketWarMain({
   state,
   currentUserId,
   isHost,
+  matchmade = false,
   roomCode,
   roomPlayers = [],
   request,
@@ -216,10 +218,14 @@ export function PocketWarMain({
 
   const handleOpenLeaveDialog = useCallback(() => {
     if (!onLeaveMatch) return;
+    if (matchmade) {
+      handleSafeBackToRoom();
+      return;
+    }
     soundInstance.unlock();
     soundInstance.playUiClick();
     setLeaveDialogOpen(true);
-  }, [onLeaveMatch, soundInstance]);
+  }, [onLeaveMatch, soundInstance, matchmade, handleSafeBackToRoom]);
 
   const handleConfirmLeaveMatch = useCallback(async () => {
     if (!onLeaveMatch || isLeavingMatch) return;
@@ -588,6 +594,7 @@ export function PocketWarMain({
           roomPlayers={roomPlayers}
           chatMessages={chatMessages}
           isRoomOwner={isHost}
+          matchmade={matchmade}
           soundFx={soundInstance}
           muted={muted}
           isMobile={isMobile}
@@ -698,7 +705,7 @@ export function PocketWarMain({
               className="mt-5 inline-flex items-center gap-1.5 text-xs font-bold text-slate-400 hover:text-white"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Back to Room</span>
+              <span>{matchmade ? "Leave match" : "Back to Room"}</span>
             </button>
           )}
         </div>
@@ -710,7 +717,8 @@ export function PocketWarMain({
 export default function PocketWarGame({ room, userId }: GameComponentProps) {
   const { roomCode, owner, onBackToRoom } = useInGameRoom();
   const { setActiveRoom } = useRealtime();
-  const isHost = room.ownerId === userId || owner?.userId === userId;
+  const isHost =
+    !room.matchmade && (room.ownerId === userId || owner?.userId === userId);
 
   const [state, setState] = useState<PocketWarState | null>(null);
   const leavingMatchRef = useRef(false);
@@ -804,7 +812,7 @@ export default function PocketWarGame({ room, userId }: GameComponentProps) {
                 onClick={onBackToRoom}
                 className="cursor-pointer p-2 text-sm text-slate-300"
               >
-                Back to room
+                {room.matchmade ? "Leave match" : "Back to room"}
               </button>
             </>
           ) : (
@@ -825,12 +833,13 @@ export default function PocketWarGame({ room, userId }: GameComponentProps) {
       state={state}
       currentUserId={userId}
       isHost={isHost}
+      matchmade={room.matchmade}
       roomCode={roomCode}
       roomPlayers={room.players}
       request={handleAction}
       onRefreshState={refreshState}
       onBackToRoom={onBackToRoom}
-      onLeaveMatch={handleLeaveMatch}
+      onLeaveMatch={room.matchmade ? onBackToRoom : handleLeaveMatch}
       onKickPlayer={handleKickOfflinePlayer}
     />
   );

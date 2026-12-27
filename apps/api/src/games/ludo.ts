@@ -166,6 +166,12 @@ export const ludoGameModule: ServerGameModule<LudoGameState> = {
     const { state, user } = ctx;
     ensureNormalizedState(state);
 
+    if (ctx.matchmade && action.startsWith("debug-")) {
+      throw new ApiError(
+        "MATCH_RESTRICTED",
+        "Debug controls are disabled in matchmaking.",
+      );
+    }
     switch (action) {
       case "get-state": {
         emptySchema.parse(rawPayload);

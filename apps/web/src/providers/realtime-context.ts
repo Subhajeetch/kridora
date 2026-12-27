@@ -1,4 +1,4 @@
-import type { RoomSnapshot } from "@kridora/shared";
+import type { RoomSnapshot, MatchmakingState } from "@kridora/shared";
 import { createContext, useContext } from "react";
 import type { AppSocket, SocketConnectionStatus } from "@/lib/socket";
 
@@ -8,6 +8,7 @@ export interface RealtimeContextValue {
   socket: AppSocket;
   connection: ConnectionState;
   activeRoom: RoomSnapshot | null;
+  matchmaking: MatchmakingState | null;
   setActiveRoom: (room: RoomSnapshot | null) => void;
   clockOffset: number;
   notice: string | null;

@@ -1,8 +1,4 @@
-import {
-  getGameDefinition,
-  type GameSlug,
-  type RoomSnapshot,
-} from "@kridora/shared";
+import { getGameDefinition, type GameSlug } from "@kridora/shared";
 import {
   AlertCircle,
   ArrowLeft,
@@ -13,7 +9,7 @@ import {
   Clock,
   Gamepad2,
   Gauge,
-  Hash,
+  Play,
   Keyboard,
   ListChecks,
   Loader2,
@@ -33,13 +29,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { AuthDialog } from "@/components/AuthDialog";
 import { BetaBadge } from "@/components/games/BetaBadge";
 import { GameCard, GameViewToggle } from "@/components/games/GameCard";
 import { GameGallery } from "@/components/games/GameGallery";
 import { GameThumbnail } from "@/components/games/GameThumbnail";
-import { JoinRoomDialog } from "@/components/JoinRoomDialog";
+import { preloadGame } from "@/games/registry";
 import {
   Accordion,
   AccordionContent,
@@ -86,9 +82,6 @@ export default function GameLobbyPage() {
 function GameEntrance({ slug }: { slug: GameSlug }) {
   const game = getGameDefinition(slug);
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const queryCode = searchParams.get("room") || searchParams.get("join") || "";
-
   const { data: rawSession } = authClient.useSession();
   const session =
     rawSession &&
@@ -98,16 +91,16 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
       ? rawSession
       : null;
 
-  const { activeRoom, connection, setActiveRoom } = useRealtime();
+  const { activeRoom, matchmaking, connection, setActiveRoom } = useRealtime();
   const [viewMode, setViewMode] = useGameViewMode();
 
-  const [busy, setBusy] = useState<"create" | "public" | "leave" | null>(null);
+  const [busy, setBusy] = useState<"create" | "play" | "leave" | null>(null);
   const [error, setError] = useState<RequestError | Error | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
-  const [pendingAction, setPendingAction] = useState<
-    "create" | "public" | null
-  >(null);
-  const [userOpenedJoin, setUserOpenedJoin] = useState(false);
+  const [pendingAction, setPendingAction] = useState<"create" | "play" | null>(
+    null,
+  );
+
   const [activeTab, setActiveTab] = useState<InfoTabValue>("overview");
   const [failedUrls, setFailedUrls] = useState<Set<string>>(() => new Set());
   const [shareState, setShareState] = useState<"idle" | "copied" | "failed">(
@@ -154,8 +147,6 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
   const heroImageUrl = explicitBannerUrl ?? fallbackScreenshotUrl;
   const isExplicitBanner = Boolean(explicitBannerUrl);
 
-  const joinOpen = Boolean(queryCode) || userOpenedJoin;
-  const initialJoinCode = queryCode || "";
   const connected = connection === "connected";
 
   // Detect active room conflicts proactively (from RealtimeContext) and reactively (from server error)
@@ -186,9 +177,6 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
     const matched = findEnabledGame(conflictGameSlug);
     return matched ? getGameDefinition(matched).name : conflictGameSlug;
   }, [conflictGameSlug]);
-
-  const isNoPublicRoomError =
-    error instanceof RequestError && error.code === "NO_PUBLIC_ROOM";
 
   const hasOverview = Boolean(game.overview && game.overview.length > 0);
   const hasHowToPlay = Boolean(game.howToPlay && game.howToPlay.length > 0);
@@ -227,6 +215,11 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
   const faqItems = useMemo(() => {
     const items = [
       {
+        id: "play",
+        question: "How does Play work?",
+        answer: `We'll look for ${game.maxPlayers} players for ${game.name} for up to four minutes. You can browse while you wait. ${game.minPlayers < game.maxPlayers ? `Select the early start option to play with as few as ${game.minPlayers} players who chose it too. ` : ""}Your game starts automatically when everyone is ready.`,
+      },
+      {
         id: "play-with-friends",
         question: `How do I play ${game.name} with friends?`,
         answer:
@@ -262,17 +255,20 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
     return items;
   }, [game]);
 
-  async function enter(
-    kind: "create" | "public",
-    action: () => Promise<RoomSnapshot>,
-  ) {
-    if (busy) return;
+  async function enter(kind: "create" | "play") {
+    if (busy || matchmaking) return;
     setBusy(kind);
     setError(null);
     try {
-      const room = await action();
-      setActiveRoom(room);
-      void navigate(`/${room.gameSlug}/room`);
+      await waitForSocketConnected();
+      if (kind === "play") {
+        void preloadGame(slug).catch(() => undefined);
+        await request("matchmaking:join", { gameSlug: slug });
+      } else {
+        const room = await request("room:create", { gameSlug: slug });
+        setActiveRoom(room);
+        void navigate(`/${room.gameSlug}/room`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err : new Error(describeError(err)));
     } finally {
@@ -280,51 +276,18 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
     }
   }
 
-  function handleCreateRoom() {
-    if (isInThisGameRoom && activeRoom) {
-      void navigate(`/${activeRoom.gameSlug}/room`);
-      return;
-    }
+  function handleAction(kind: "create" | "play") {
     if (!session) {
-      setPendingAction("create");
+      setPendingAction(kind);
       setAuthOpen(true);
       return;
     }
-    void enter("create", async () => {
-      await waitForSocketConnected();
-      return request("room:create", { gameSlug: slug, visibility: "private" });
-    });
-  }
-
-  function handleJoinPublic() {
-    if (!session) {
-      setPendingAction("public");
-      setAuthOpen(true);
-      return;
-    }
-    void enter("public", async () => {
-      await waitForSocketConnected();
-      return request("room:join-public", { gameSlug: slug });
-    });
+    void enter(kind);
   }
 
   function handleAuthSuccess() {
-    const action = pendingAction;
+    if (pendingAction) void enter(pendingAction);
     setPendingAction(null);
-    if (action === "create") {
-      void enter("create", async () => {
-        await waitForSocketConnected();
-        return request("room:create", {
-          gameSlug: slug,
-          visibility: "private",
-        });
-      });
-    } else if (action === "public") {
-      void enter("public", async () => {
-        await waitForSocketConnected();
-        return request("room:join-public", { gameSlug: slug });
-      });
-    }
   }
 
   async function leaveCurrentRoom() {
@@ -339,23 +302,6 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
       setError(err instanceof Error ? err : new Error(describeError(err)));
     } finally {
       setBusy(null);
-    }
-  }
-
-  function handleJoinOpenChange(open: boolean) {
-    if (!open) {
-      setUserOpenedJoin(false);
-      if (
-        (searchParams.has("room") || searchParams.has("join")) &&
-        window.location.pathname.endsWith(`/${slug}`)
-      ) {
-        const next = new URLSearchParams(searchParams);
-        next.delete("room");
-        next.delete("join");
-        setSearchParams(next, { replace: true });
-      }
-    } else {
-      setUserOpenedJoin(true);
     }
   }
 
@@ -379,7 +325,56 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
     tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  const actionsDisabled = busy !== null || (Boolean(session) && !connected);
+  const actionsDisabled =
+    busy !== null ||
+    Boolean(matchmaking) ||
+    hasVisibleConflictBanner ||
+    (Boolean(session) && !connected);
+  const searching = matchmaking?.gameSlug === slug;
+  const actions = (
+    <>
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-1">
+        <Button
+          type="button"
+          size="lg"
+          disabled={actionsDisabled}
+          onClick={() => handleAction("play")}
+          className="min-w-0 gap-1.5 px-2 font-display text-base"
+        >
+          {busy === "play" || searching ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <Play className="size-4.5 fill-current" />
+          )}
+          {searching ? "Searching" : busy === "play" ? "Starting…" : "Play"}
+        </Button>
+        <Button
+          type="button"
+          size="lg"
+          variant="outline"
+          disabled={actionsDisabled}
+          onClick={() => handleAction("create")}
+          className="min-w-0 gap-1.5 px-1 text-sm"
+        >
+          {busy === "create" ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <Plus className="size-4 text-primary" />
+          )}
+          {busy === "create" ? "Creating…" : "Create room"}
+        </Button>
+      </div>
+      {error && !existingRoomError && (
+        <div
+          role="alert"
+          className="mt-3 flex items-start gap-2 rounded-2xl bg-rose-50 p-3 text-xs text-rose-700"
+        >
+          <AlertCircle className="size-4 shrink-0" />
+          {error.message}
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div className="w-full">
@@ -614,69 +609,7 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
 
         {/* Mobile / Tablet Primary Actions Card (hidden on desktop where sticky rail holds it) */}
         <div className="cozy-card rounded-[28px] p-4 sm:p-5 lg:hidden">
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-            <Button
-              type="button"
-              size="lg"
-              disabled={actionsDisabled && !isInThisGameRoom}
-              onClick={handleCreateRoom}
-              className="w-full sm:flex-1"
-            >
-              {busy === "create" ? (
-                <Loader2 className="size-4.5 animate-spin" />
-              ) : isInThisGameRoom ? (
-                <Radio className="size-4.5" />
-              ) : (
-                <Plus className="size-4.5" />
-              )}
-              <span>
-                {busy === "create"
-                  ? "Creating..."
-                  : isInThisGameRoom
-                    ? "Return to room"
-                    : "Create room"}
-              </span>
-            </Button>
-
-            <div className="grid grid-cols-2 gap-2.5 sm:flex sm:shrink-0">
-              <Button
-                type="button"
-                variant="outline"
-                size="lg"
-                disabled={actionsDisabled || isInThisGameRoom}
-                onClick={handleJoinPublic}
-                className="px-4"
-              >
-                {busy === "public" ? (
-                  <Loader2 className="size-4 animate-spin text-primary" />
-                ) : (
-                  <Users className="size-4 text-primary" />
-                )}
-                <span>{busy === "public" ? "Finding..." : "Join public"}</span>
-              </Button>
-
-              <Button
-                type="button"
-                variant="secondary"
-                size="lg"
-                onClick={() => setUserOpenedJoin(true)}
-                className="px-4"
-              >
-                <Hash className="size-4 text-[#7d7068]" />
-                <span>Enter code</span>
-              </Button>
-            </div>
-          </div>
-
-          {error && (!existingRoomError || !hasVisibleConflictBanner) && (
-            <ErrorNotice
-              error={error}
-              isNoPublicRoom={isNoPublicRoomError}
-              busy={busy !== null}
-              onCreateInstead={handleCreateRoom}
-              className="mt-3"
-            />
-          )}
+          {actions}
         </div>
 
         {/* Main 2-Column Editorial Layout */}
@@ -968,74 +901,12 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
                     {game.name}
                   </p>
                   <p className="mt-0.5 text-xs font-medium text-muted-foreground">
-                    Join public rooms or create yours
+                    Find opponents or invite friends
                   </p>
                 </div>
               </div>
 
-              <div className="mt-5 space-y-2.5">
-                <Button
-                  type="button"
-                  size="lg"
-                  disabled={actionsDisabled && !isInThisGameRoom}
-                  onClick={handleCreateRoom}
-                  className="w-full"
-                >
-                  {busy === "create" ? (
-                    <Loader2 className="size-4.5 animate-spin" />
-                  ) : isInThisGameRoom ? (
-                    <Radio className="size-4.5" />
-                  ) : (
-                    <Plus className="size-4.5" />
-                  )}
-                  <span>
-                    {busy === "create"
-                      ? "Creating room..."
-                      : isInThisGameRoom
-                        ? "Return to room"
-                        : "Create room"}
-                  </span>
-                </Button>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="default"
-                    disabled={actionsDisabled || isInThisGameRoom}
-                    onClick={handleJoinPublic}
-                    className="h-11"
-                  >
-                    {busy === "public" ? (
-                      <Loader2 className="size-4 animate-spin text-primary" />
-                    ) : (
-                      <Users className="size-4 text-primary" />
-                    )}
-                    <span>{busy === "public" ? "Finding..." : "Public"}</span>
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="default"
-                    onClick={() => setUserOpenedJoin(true)}
-                    className="h-11"
-                  >
-                    <Hash className="size-4 text-[#7d7068]" />
-                    <span>Enter code</span>
-                  </Button>
-                </div>
-              </div>
-
-              {error && (!existingRoomError || !hasVisibleConflictBanner) && (
-                <ErrorNotice
-                  error={error}
-                  isNoPublicRoom={isNoPublicRoomError}
-                  busy={busy !== null}
-                  onCreateInstead={handleCreateRoom}
-                  className="mt-3"
-                />
-              )}
+              <div className="mt-5">{actions}</div>
 
               <Separator className="my-4" />
 
@@ -1209,13 +1080,6 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
         }}
         onSuccess={handleAuthSuccess}
       />
-
-      <JoinRoomDialog
-        open={joinOpen}
-        onOpenChange={handleJoinOpenChange}
-        defaultCode={initialJoinCode}
-        defaultGameSlug={slug}
-      />
     </div>
   );
 }
@@ -1262,50 +1126,6 @@ function DetailRow({
       <dd className="text-right text-xs font-semibold text-foreground sm:text-[13px]">
         {value}
       </dd>
-    </div>
-  );
-}
-
-function ErrorNotice({
-  error,
-  isNoPublicRoom,
-  busy,
-  onCreateInstead,
-  className,
-}: {
-  error: Error;
-  isNoPublicRoom: boolean;
-  busy: boolean;
-  onCreateInstead: () => void;
-  className?: string;
-}) {
-  return (
-    <div
-      role="alert"
-      className={cn(
-        "rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700",
-        className,
-      )}
-    >
-      <div className="flex items-start gap-2">
-        <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-        <p className="leading-relaxed">
-          {error.message}
-          {isNoPublicRoom &&
-            " create a room and switch it to Public so others can join."}
-        </p>
-      </div>
-      {isNoPublicRoom && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onCreateInstead}
-          className="mt-2 inline-flex cursor-pointer items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200 transition hover:bg-rose-100 disabled:opacity-50"
-        >
-          <Plus className="size-3" />
-          <span>Create a room instead</span>
-        </button>
-      )}
     </div>
   );
 }

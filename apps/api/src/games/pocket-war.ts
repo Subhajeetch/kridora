@@ -1,3 +1,4 @@
+import { ApiError } from "../lib/errors";
 import type { RoomPlayer } from "@kridora/shared";
 import {
   CHARACTER_CATALOG,
@@ -1287,7 +1288,10 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
   tickIntervalMs: POCKET_WAR_LIMITS.SERVER_TICK_MS,
   soloWaitGraceMs: POCKET_WAR_LIMITS.SOLO_WAIT_GRACE_MS,
 
-  createInitialState(members: readonly RoomPlayer[]): PocketWarState {
+  createInitialState(
+    members: readonly RoomPlayer[],
+    matchedRoomCode,
+  ): PocketWarState {
     const initialMapId = pickRandomMapId();
     const players: Record<string, PocketWarPlayer> = {};
     members.slice(0, POCKET_WAR_LIMITS.MAX_PLAYERS).forEach((member, index) => {
@@ -1298,7 +1302,7 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       );
     });
 
-    return {
+    const state: PocketWarState = {
       phase: "setup",
       settings: {
         ...DEFAULT_POCKET_WAR_SETTINGS,
@@ -1320,6 +1324,8 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       recentSpawns: {},
       lastChatAtByUser: {},
     };
+    if (matchedRoomCode) launchMatch(matchedRoomCode, state, Date.now());
+    return state;
   },
 
   isMatchEnded(state: PocketWarState): boolean {
@@ -1867,6 +1873,11 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     if (!player) return state;
 
     if (act.type === "leave_match") {
+      if (ctx.matchmade)
+        throw new ApiError(
+          "MATCH_RESTRICTED",
+          "Use Leave match to exit matchmaking.",
+        );
       if (!player.leftMatch) {
         player.leftMatch = true;
         if (state.phase === "setup") {

@@ -4,7 +4,6 @@ import type {
   RoomBannedPlayer,
   RoomPlayer,
   RoomStatus,
-  RoomVisibility,
 } from "@kridora/shared";
 
 export interface InternalRoom {
@@ -12,7 +11,7 @@ export interface InternalRoom {
   inviteToken: string;
   gameSlug: GameSlug;
   ownerId: string;
-  visibility: RoomVisibility;
+  matchmade?: boolean;
   status: RoomStatus;
   /** Explicit lifecycle of the match inside this room (`idle` | `playing` | `ended`). */
   gameStatus: GameStatus;

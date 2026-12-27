@@ -351,6 +351,7 @@ async function connect(t, account) {
   ws.accept();
   t.after(() => ws.close());
   ws.addEventListener("message", (e) => {
+    if (typeof e.data !== "string") return;
     const frame = JSON.parse(e.data);
     if (frame.type === "event") events.push(frame);
   });
@@ -362,6 +363,7 @@ async function connect(t, account) {
         4000,
       );
       function listen(e) {
+        if (typeof e.data !== "string") return;
         const frame = JSON.parse(e.data);
         if (frame.type !== "ack" || frame.id !== id) return;
         clearTimeout(timeout);
@@ -428,6 +430,88 @@ test("guest sockets can play but cannot use typing, invitations, room history or
     assert.equal(ack.error?.code, "ACCOUNT_REQUIRED", event);
     await visitor.send("room:leave");
     await host.send("room:leave");
+  }
+});
+
+test("matched games bypass room setup, restrict host powers and keep registered chat", async (t) => {
+  const host = await connect(t, member);
+  const visitor = await connect(t, guest);
+  const last = (socket, event) =>
+    socket.events.findLast((frame) => frame.event === event)?.data;
+  const join = (socket, gameSlug) =>
+    socket.send("matchmaking:join", { gameSlug, allowMinimum: true });
+  assert.equal(
+    (
+      await host.send("matchmaking:join", {
+        gameSlug: "ludo",
+        userId: guest.user.id,
+      })
+    ).error.code,
+    "VALIDATION_ERROR",
+  );
+  assert.equal((await join(host, "ludo")).ok, true);
+  const search = last(host, "matchmaking:state");
+  assert.equal(search.playerCount, 1);
+  assert.equal(
+    (await host.send("room:create", { gameSlug: "ludo" })).error.code,
+    "ALREADY_QUEUED",
+  );
+  assert.equal(
+    (await visitor.send("matchmaking:cancel", { searchId: search.searchId }))
+      .error.code,
+    "SEARCH_NOT_FOUND",
+  );
+  assert.equal((await join(visitor, "ludo")).ok, true);
+  await host.send("ludo:get-state");
+  const room = last(host, "room:state");
+  assert.equal(room.matchmade, true);
+  assert.ok(room.matchId);
+  assert.equal(room.status, "in_progress");
+  assert.equal(last(visitor, "room:state").matchId, room.matchId);
+  assert.ok(
+    host.events
+      .filter((e) => e.event === "room:state")
+      .every((e) => e.data.status === "in_progress"),
+  );
+  for (const event of [
+    "room:kick",
+    "room:end-game",
+    "room:transfer-owner",
+    "room:change-game",
+    "room:get-invite-token",
+    "ludo:debug-enable",
+  ]) {
+    assert.equal(
+      (await host.send(event, { userId: guest.user.id, enabled: true })).error
+        .code,
+      "MATCH_RESTRICTED",
+      event,
+    );
+  }
+  assert.equal(
+    (await host.send("room:chat-send", { text: "Good game" })).ok,
+    true,
+  );
+  assert.equal(
+    (await visitor.send("room:chat-history")).error.code,
+    "ACCOUNT_REQUIRED",
+  );
+  assert.equal(last(visitor, "room:chat"), undefined);
+  assert.equal(
+    (await host.send("room:chat-history")).data.at(-1).text,
+    "Good game",
+  );
+  await visitor.send("room:leave");
+  assert.equal((await host.send("ludo:get-state")).error.code, "NOT_IN_ROOM");
+  assert.equal(last(host, "matchmaking:ended").reason, "abandoned");
+  assert.equal(last(visitor, "matchmaking:ended").reason, "left");
+  for (const game of ["business", "pocket-war", "bowling"]) {
+    assert.ok((await join(host, game)).ok);
+    assert.ok((await join(visitor, game)).ok);
+    const response = await host.send(game + ":get-state");
+    assert.equal(response.data?.phase, "playing", game);
+    assert.equal((await host.send("room:chat-history")).data.length, 0);
+    await visitor.send("room:leave");
   }
 });
 
