@@ -1,4 +1,4 @@
-import { isPlayerActive, type BusinessPlayer } from "@kridora/shared";
+import type { BusinessPlayer } from "@kridora/shared";
 import { motion, useReducedMotion } from "framer-motion";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import styles from "../business.module.css";
@@ -118,7 +118,8 @@ export function BoardTokenLayer({
   const visiblePlayers = useMemo(
     () =>
       players.filter(
-        (p) => isPlayerActive(p) || p.userId === animatingRollerId,
+        (p) =>
+          (p.isConnected && !p.isBankrupt) || p.userId === animatingRollerId,
       ),
     [players, animatingRollerId],
   );
@@ -344,8 +345,15 @@ export function BoardTokenLayer({
                       }
                     : { duration: 0.14 }
                 }
-                style={{ transformOrigin: "50% 88%" }}
-                className={`${styles.tokenPuck} h-4 w-4 sm:h-5 sm:w-5 md:h-6 md:w-6`}
+                style={{
+                  transformOrigin: "50% 88%",
+                  width: Math.min(
+                    26,
+                    cellMin * ((entry?.total ?? 1) > 1 ? 0.31 : 0.35),
+                  ),
+                  aspectRatio: 1,
+                }}
+                className={styles.tokenPuck}
               >
                 <div
                   style={{ backgroundColor: player.color }}

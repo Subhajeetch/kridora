@@ -1,3 +1,4 @@
+import { DIE_IMPACTS_MS, DIE_SETTLE_MS, DIE_ANIMATION_MS } from "../roll";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -7,9 +8,6 @@ export interface CenterDiceRollTrigger {
   value: number; // 1..6
   fromSide: "left" | "right";
   rollerName: string;
-  rollerColor: string;
-  isBonus: boolean;
-  sentToJail: boolean;
 }
 
 interface CenterWebGLDiceProps {
@@ -108,24 +106,22 @@ function createDiceFaceCanvas(value: number): HTMLCanvasElement {
 }
 
 function getTargetQuaternion(value: number): THREE.Quaternion {
-  const eulerMap: Record<number, [number, number, number]> = {
-    1: [Math.PI / 2 - 0.14, 0.08, -0.06],
-    2: [-0.14, 0.12, -0.04],
-    3: [-0.12, Math.PI / 2 + 0.12, -0.04],
-    4: [-0.12, -Math.PI / 2 + 0.12, -0.04],
-    5: [-0.14, Math.PI + 0.12, -0.04],
-    6: [-Math.PI / 2 - 0.14, 0.08, -0.06],
-  };
-  const [rx, ry, rz] = eulerMap[value] ?? eulerMap[1]!;
+  // Material order is +X, -X, +Y, -Y, +Z, -Z. Align the selected
+  // face normal exactly with the camera and leave the pips upright.
+  const quarter = Math.PI / 2;
+  const turns = [
+    [1, 0],
+    [0, 0],
+    [0, 1],
+    [0, -1],
+    [0, 2],
+    [-1, 0],
+  ];
+  const [x, y] = turns[value - 1]!;
   return new THREE.Quaternion().setFromEuler(
-    new THREE.Euler(rx, ry, rz, "YXZ"),
+    new THREE.Euler(x! * quarter, y! * quarter, 0),
   );
 }
-
-const FLIGHT_MS = 740;
-const HOLD_MS = 440;
-const EXIT_MS = 220;
-const TOTAL_MS = FLIGHT_MS + HOLD_MS + EXIT_MS;
 
 export function CenterWebGLDice({ trigger }: CenterWebGLDiceProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -141,6 +137,7 @@ export function CenterWebGLDice({ trigger }: CenterWebGLDiceProps) {
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
 
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
@@ -152,12 +149,13 @@ export function CenterWebGLDice({ trigger }: CenterWebGLDiceProps) {
     } catch {
       return;
     }
+    container.dataset.webgl = "true";
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setClearColor(0x000000, 0);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 50);
-    camera.position.set(0, 1.05, 6.8);
+    camera.position.set(0, 0, 6.8);
     camera.lookAt(0, 0, 0);
 
     let rafId: number | null = null;
@@ -198,8 +196,7 @@ export function CenterWebGLDice({ trigger }: CenterWebGLDiceProps) {
       });
     });
 
-    // Sleek compact die geometry (~38% smaller than before!)
-    const geometry = new RoundedBoxGeometry(0.86, 0.86, 0.86, 4, 0.16);
+    const geometry = new RoundedBoxGeometry(1.12, 1.12, 1.12, 5, 0.16);
     const mesh = new THREE.Mesh(geometry, materials);
     mesh.visible = false;
     scene.add(mesh);
@@ -224,7 +221,7 @@ export function CenterWebGLDice({ trigger }: CenterWebGLDiceProps) {
       depthWrite: false,
     });
     const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
-    shadowMesh.rotation.x = -Math.PI / 2;
+    shadowMesh.rotation.x = -1.22;
     shadowMesh.position.y = -0.52;
     shadowMesh.visible = false;
     scene.add(shadowMesh);
@@ -242,74 +239,37 @@ export function CenterWebGLDice({ trigger }: CenterWebGLDiceProps) {
     const startAnim = (t: CenterDiceRollTrigger) => {
       stopAnim();
 
-      const startX = t.fromSide === "left" ? -3.4 : 3.4;
-      const exitX = t.fromSide === "left" ? -3.1 : 3.1;
-      const targetQuat = getTargetQuaternion(t.value);
-      const startEuler = new THREE.Euler(
-        (t.fromSide === "left" ? 1 : -1) * 5.0,
-        (t.fromSide === "left" ? -1 : 1) * 6.2,
-        2.6,
-      );
+      const sign = t.fromSide === "left" ? -1 : 1;
+      const target = getTargetQuaternion(t.value);
+      const spinAxis = new THREE.Vector3(0.76, -sign, 0.42 * sign).normalize();
       const startTime = performance.now();
-
       mesh.visible = true;
       shadowMesh.visible = true;
 
       const tick = (now: number) => {
-        const elapsed = now - startTime;
-        if (elapsed >= TOTAL_MS) {
+        const elapsed = Math.max(0, now - startTime);
+        if (elapsed >= DIE_ANIMATION_MS) {
           stopAnim();
           return;
         }
-
-        if (elapsed <= FLIGHT_MS) {
-          const p = elapsed / FLIGHT_MS;
-          const easeOutCubic = 1 - Math.pow(1 - p, 3);
-
-          const x = THREE.MathUtils.lerp(startX, 0, easeOutCubic);
-          const bounceHeight =
-            Math.abs(Math.sin(p * Math.PI * 2.5)) * Math.exp(-p * 3.1) * 1.0;
-          const z = Math.sin(p * Math.PI) * 0.4;
-
-          mesh.position.set(x, bounceHeight, z);
-          mesh.scale.setScalar(THREE.MathUtils.lerp(0.58, 0.96, easeOutCubic));
-
-          const spinDecay = Math.pow(1 - p, 2.2);
-          const spinQuat = new THREE.Quaternion().setFromEuler(
-            new THREE.Euler(
-              startEuler.x * spinDecay,
-              startEuler.y * spinDecay,
-              startEuler.z * spinDecay,
-            ),
-          );
-          mesh.quaternion.copy(targetQuat).multiply(spinQuat);
-
-          shadowMesh.position.set(x, -0.54, z);
-          shadowMesh.scale.setScalar(
-            Math.max(0.45, 0.98 - bounceHeight * 0.35),
-          );
-          shadowMat.opacity = Math.max(0.18, 0.85 - bounceHeight * 0.45);
-        } else if (elapsed <= FLIGHT_MS + HOLD_MS) {
-          const hp = (elapsed - FLIGHT_MS) / HOLD_MS;
-          const pop = 0.96 + Math.sin(Math.min(1, hp * 3.5) * Math.PI) * 0.06;
-          mesh.position.set(0, 0, 0.08);
-          mesh.scale.setScalar(pop);
-          mesh.quaternion.copy(targetQuat);
-
-          shadowMesh.position.set(0, -0.54, 0.08);
-          shadowMesh.scale.setScalar(0.98);
-          shadowMat.opacity = 0.82;
-        } else {
-          const ep = (elapsed - FLIGHT_MS - HOLD_MS) / EXIT_MS;
-          const easeIn = ep * ep;
-          const x = THREE.MathUtils.lerp(0, exitX, easeIn);
-          mesh.position.set(x, easeIn * 0.2, 0.08);
-          mesh.scale.setScalar(Math.max(0.01, 0.96 * (1 - easeIn * 0.78)));
-          mesh.quaternion.copy(targetQuat);
-
-          shadowMesh.position.set(x, -0.54, 0.08);
-          shadowMat.opacity = Math.max(0, 0.82 * (1 - ep));
+        const remaining = Math.max(0, 1 - elapsed / DIE_SETTLE_MS);
+        const impact = DIE_IMPACTS_MS.findIndex((ms) => ms > elapsed);
+        let height = 0;
+        if (impact > 0) {
+          const start = DIE_IMPACTS_MS[impact - 1]!;
+          const end = DIE_IMPACTS_MS[impact]!;
+          height = (elapsed - start) * (end - elapsed) * 0.000032;
         }
+        const x = sign * 2.45 * remaining ** 2;
+        const fade = Math.max(0, (elapsed - DIE_ANIMATION_MS + 130) / 130);
+        mesh.quaternion
+          .setFromAxisAngle(spinAxis, remaining ** 1.65 * Math.PI * 4.3)
+          .multiply(target);
+        mesh.position.set(x, height, 0);
+        mesh.scale.setScalar(1 - 0.25 * remaining - fade ** 2);
+        shadowMesh.position.set(x, -0.58, -0.24);
+        shadowMesh.scale.setScalar(1.3 - height * 0.35);
+        shadowMat.opacity = (0.88 - height * 0.65) * (1 - fade);
 
         renderer.render(scene, camera);
         rafId = requestAnimationFrame(tick);
@@ -331,6 +291,7 @@ export function CenterWebGLDice({ trigger }: CenterWebGLDiceProps) {
         m.map?.dispose();
         m.dispose();
       });
+      delete container.dataset.webgl;
       renderer.dispose();
       engineRef.current = null;
     };
@@ -349,35 +310,46 @@ export function CenterWebGLDice({ trigger }: CenterWebGLDiceProps) {
   return (
     <div
       ref={containerRef}
-      className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center overflow-hidden"
+      className="group pointer-events-none absolute inset-0 z-50 grid place-items-center overflow-hidden"
     >
       <canvas
         ref={canvasRef}
-        className={`h-full w-full ${trigger ? "opacity-100" : "opacity-0"}`}
+        className="absolute inset-0 size-full"
+        aria-hidden="true"
       />
-
       {trigger && (
-        <div
-          key={trigger.rollId}
-          className="animate-in fade-in zoom-in-95 duration-200 absolute bottom-2.5 flex items-center gap-1.5 rounded-full border border-white/85 bg-white/96 px-3 py-1 text-[11px] font-black text-slate-800 shadow-lg sm:bottom-4 sm:px-3.5 sm:py-1.5 sm:text-xs"
-        >
-          <span
-            style={{ backgroundColor: trigger.rollerColor }}
-            className="h-2.5 w-2.5 shrink-0 rounded-full"
-          />
-          <span className="max-w-[85px] truncate">{trigger.rollerName}</span>
-          <span className="text-slate-400">•</span>
-          <span className="text-[#1885f2]">Rolled {trigger.value}</span>
-          {trigger.sentToJail ? (
-            <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[9px] font-black text-rose-600">
-              3×6 JAIL!
-            </span>
-          ) : trigger.isBonus ? (
-            <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-black text-amber-700">
-              BONUS!
-            </span>
-          ) : null}
-        </div>
+        <>
+          <span role="status" className="sr-only">
+            {trigger.rollerName} rolled {trigger.value}
+          </span>
+          <svg
+            className="w-[26%] drop-shadow-lg group-data-[webgl=true]:hidden"
+            aria-hidden="true"
+            viewBox="0 0 60 60"
+            fill="#19334c"
+          >
+            <rect width="60" height="60" rx="10" fill="white" />
+            {trigger.value % 2 === 1 && <circle cx="30" cy="30" r="5" />}
+            {trigger.value >= 2 && (
+              <>
+                <circle cx="15" cy="15" r="5" />
+                <circle cx="45" cy="45" r="5" />
+              </>
+            )}
+            {trigger.value >= 4 && (
+              <>
+                <circle cx="45" cy="15" r="5" />
+                <circle cx="15" cy="45" r="5" />
+              </>
+            )}
+            {trigger.value === 6 && (
+              <>
+                <circle cx="15" cy="30" r="5" />
+                <circle cx="45" cy="30" r="5" />
+              </>
+            )}
+          </svg>
+        </>
       )}
     </div>
   );

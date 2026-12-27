@@ -68,8 +68,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "RIO",
     type: "city",
     colorGroup: "lime",
-    topBgHex: "#b5d96c",
-    bottomBgHex: "#8ec138",
+    topBgHex: "#dafa93",
+    bottomBgHex: "#aff043",
     cost: 100,
     rent: [20, 50, 130, 260],
     monopolyBaseRent: 30,
@@ -80,8 +80,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "DELHI",
     type: "city",
     colorGroup: "lime",
-    topBgHex: "#b5d96c",
-    bottomBgHex: "#8ec138",
+    topBgHex: "#dafa93",
+    bottomBgHex: "#aff043",
     cost: 110,
     rent: [20, 60, 150, 290],
     monopolyBaseRent: 30,
@@ -92,8 +92,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "BANGKOK",
     type: "city",
     colorGroup: "sky",
-    topBgHex: "#89cff8",
-    bottomBgHex: "#48a6eb",
+    topBgHex: "#a0e9ff",
+    bottomBgHex: "#53caff",
     cost: 130,
     rent: [20, 80, 180, 340],
     monopolyBaseRent: 40,
@@ -104,8 +104,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "HARBOR",
     type: "transit",
     colorGroup: "slate",
-    topBgHex: "#64748b",
-    bottomBgHex: "#334155",
+    topBgHex: "#233854",
+    bottomBgHex: "#152840",
     cost: 180,
     rent: [50, 110, 220, 360],
   },
@@ -114,8 +114,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "CAIRO",
     type: "city",
     colorGroup: "sky",
-    topBgHex: "#89cff8",
-    bottomBgHex: "#48a6eb",
+    topBgHex: "#a0e9ff",
+    bottomBgHex: "#53caff",
     cost: 150,
     rent: [30, 90, 200, 380],
     monopolyBaseRent: 40,
@@ -126,8 +126,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "MADRID",
     type: "city",
     colorGroup: "sky",
-    topBgHex: "#89cff8",
-    bottomBgHex: "#48a6eb",
+    topBgHex: "#a0e9ff",
+    bottomBgHex: "#53caff",
     cost: 160,
     rent: [30, 100, 220, 420],
     monopolyBaseRent: 50,
@@ -142,8 +142,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "JAKARTA",
     type: "city",
     colorGroup: "crimson",
-    topBgHex: "#de618c",
-    bottomBgHex: "#bd366d",
+    topBgHex: "#ffb8da",
+    bottomBgHex: "#ff72ad",
     cost: 180,
     rent: [30, 110, 250, 480],
     monopolyBaseRent: 50,
@@ -154,8 +154,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "BERLIN",
     type: "city",
     colorGroup: "crimson",
-    topBgHex: "#de618c",
-    bottomBgHex: "#bd366d",
+    topBgHex: "#ffb8da",
+    bottomBgHex: "#ff72ad",
     cost: 190,
     rent: [40, 120, 270, 520],
     monopolyBaseRent: 60,
@@ -166,8 +166,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "MOSCOW",
     type: "city",
     colorGroup: "orange",
-    topBgHex: "#f9c65c",
-    bottomBgHex: "#f29a11",
+    topBgHex: "#ffe9a0",
+    bottomBgHex: "#ffc32d",
     cost: 210,
     rent: [40, 130, 290, 560],
     monopolyBaseRent: 60,
@@ -178,8 +178,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "RAILWAY",
     type: "transit",
     colorGroup: "slate",
-    topBgHex: "#64748b",
-    bottomBgHex: "#334155",
+    topBgHex: "#233854",
+    bottomBgHex: "#152840",
     cost: 180,
     rent: [50, 110, 220, 360],
   },
@@ -188,8 +188,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "TORONTO",
     type: "city",
     colorGroup: "orange",
-    topBgHex: "#f9c65c",
-    bottomBgHex: "#f29a11",
+    topBgHex: "#ffe9a0",
+    bottomBgHex: "#ffc32d",
     cost: 220,
     rent: [40, 140, 310, 600],
     monopolyBaseRent: 60,
@@ -200,8 +200,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "SEOUL",
     type: "city",
     colorGroup: "orange",
-    topBgHex: "#f9c65c",
-    bottomBgHex: "#f29a11",
+    topBgHex: "#ffe9a0",
+    bottomBgHex: "#ffc32d",
     cost: 240,
     rent: [50, 160, 340, 650],
     monopolyBaseRent: 70,
@@ -216,8 +216,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "ZURICH",
     type: "city",
     colorGroup: "emerald",
-    topBgHex: "#66c99b",
-    bottomBgHex: "#1c8a5a",
+    topBgHex: "#97f8cc",
+    bottomBgHex: "#37e1a5",
     cost: 260,
     rent: [50, 170, 380, 720],
     monopolyBaseRent: 80,
@@ -228,8 +228,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "RIYADH",
     type: "city",
     colorGroup: "emerald",
-    topBgHex: "#66c99b",
-    bottomBgHex: "#1c8a5a",
+    topBgHex: "#97f8cc",
+    bottomBgHex: "#37e1a5",
     cost: 280,
     rent: [60, 190, 410, 780],
     monopolyBaseRent: 80,
@@ -240,8 +240,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "SYDNEY",
     type: "city",
     colorGroup: "brown",
-    topBgHex: "#c99a67",
-    bottomBgHex: "#8d5b28",
+    topBgHex: "#ffd3a1",
+    bottomBgHex: "#f2a361",
     cost: 300,
     rent: [60, 200, 430, 820],
     monopolyBaseRent: 90,
@@ -252,8 +252,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "ELECTRICITY",
     type: "utility",
     colorGroup: "slate",
-    topBgHex: "#64748b",
-    bottomBgHex: "#334155",
+    topBgHex: "#233854",
+    bottomBgHex: "#152840",
     cost: 160,
     rent: [50, 110, 220, 360],
   },
@@ -262,8 +262,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "BEIJING",
     type: "city",
     colorGroup: "brown",
-    topBgHex: "#c99a67",
-    bottomBgHex: "#8d5b28",
+    topBgHex: "#ffd3a1",
+    bottomBgHex: "#f2a361",
     cost: 310,
     rent: [60, 210, 450, 860],
     monopolyBaseRent: 90,
@@ -274,8 +274,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "DUBAI",
     type: "city",
     colorGroup: "brown",
-    topBgHex: "#c99a67",
-    bottomBgHex: "#8d5b28",
+    topBgHex: "#ffd3a1",
+    bottomBgHex: "#f2a361",
     cost: 330,
     rent: [70, 220, 490, 920],
     monopolyBaseRent: 100,
@@ -290,8 +290,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "PARIS",
     type: "city",
     colorGroup: "purple",
-    topBgHex: "#9b87f5",
-    bottomBgHex: "#624da8",
+    topBgHex: "#d6c2ff",
+    bottomBgHex: "#b198ff",
     cost: 360,
     rent: [70, 240, 540, 1020],
     monopolyBaseRent: 110,
@@ -302,8 +302,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "HONG KONG",
     type: "city",
     colorGroup: "purple",
-    topBgHex: "#9b87f5",
-    bottomBgHex: "#624da8",
+    topBgHex: "#d6c2ff",
+    bottomBgHex: "#b198ff",
     cost: 380,
     rent: [80, 260, 580, 1100],
     monopolyBaseRent: 120,
@@ -314,8 +314,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "LONDON",
     type: "city",
     colorGroup: "coral",
-    topBgHex: "#f78e69",
-    bottomBgHex: "#e65132",
+    topBgHex: "#ffbaa7",
+    bottomBgHex: "#ff825f",
     cost: 420,
     rent: [90, 290, 630, 1200],
     monopolyBaseRent: 130,
@@ -326,8 +326,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "AIRPORT",
     type: "transit",
     colorGroup: "slate",
-    topBgHex: "#64748b",
-    bottomBgHex: "#334155",
+    topBgHex: "#233854",
+    bottomBgHex: "#152840",
     cost: 180,
     rent: [50, 110, 220, 360],
   },
@@ -336,8 +336,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "TOKYO",
     type: "city",
     colorGroup: "coral",
-    topBgHex: "#f78e69",
-    bottomBgHex: "#e65132",
+    topBgHex: "#ffbaa7",
+    bottomBgHex: "#ff825f",
     cost: 440,
     rent: [90, 310, 670, 1280],
     monopolyBaseRent: 140,
@@ -348,8 +348,8 @@ export const BUSINESS_BOARD: readonly BusinessTileDefinition[] = [
     name: "NEW YORK",
     type: "city",
     colorGroup: "coral",
-    topBgHex: "#f78e69",
-    bottomBgHex: "#e65132",
+    topBgHex: "#ffbaa7",
+    bottomBgHex: "#ff825f",
     cost: 480,
     rent: [100, 340, 750, 1450],
     monopolyBaseRent: 150,
@@ -382,7 +382,8 @@ export interface BusinessPlayer {
   isBankrupt: boolean;
   /** Monotonic order of bankruptcy (higher = survived longer) */
   bankruptOrder: number | null;
-  /** 1 = 1st place, 2 = 2nd place, 3 = 3rd place once target net worth is reached */
+  hasCalledAuction: boolean;
+  /** Assigned to all players when the match ends. */
   finishRank: number | null;
   isConnected: boolean;
 }
@@ -402,7 +403,8 @@ export interface BusinessDieRoll {
   toTile: number;
   passedStart: boolean;
   sentToJail: boolean;
-  isBonusRoll: boolean;
+  /** First stop before a Mystery transfer to toTile. */
+  viaMystery?: number;
 }
 
 export type BusinessEventTone = "info" | "cash" | "danger" | "jail" | "trade";
@@ -420,15 +422,6 @@ export interface BusinessEventNotice {
   timestamp: number;
 }
 
-export interface BusinessFinisherEvent {
-  eventId: string;
-  userId: string;
-  username: string;
-  rank: number;
-  color: BusinessPuckColor;
-  timestamp: number;
-}
-
 export interface BusinessTradeOffer {
   offerId: string;
   fromUserId: string;
@@ -438,6 +431,9 @@ export interface BusinessTradeOffer {
 }
 
 export interface BusinessAuctionTrade {
+  /** Changes whenever the host lists a different property. */
+  listingId: string;
+  custom: boolean;
   hostUserId: string;
   hostTileIndex: number;
   offers: BusinessTradeOffer[];
@@ -446,7 +442,7 @@ export interface BusinessAuctionTrade {
 
 export interface BusinessPendingDebt {
   amount: number;
-  creditorId: string | "bank";
+  creditorId: string | "bank" | "everyone";
   reason: string;
 }
 
@@ -480,15 +476,15 @@ export interface BusinessState {
   turnNumber: number;
   consecutiveSixes: number;
   bonusRollPending: boolean;
-  /** Server-only shuffle bag stripped in serializeStateForPlayer */
+  /** Both bags and the cooldown are server-only. Never include them in player views. */
   diceBag?: number[];
+  mysteryBag?: ("receive" | "pay" | "travel" | "everyone" | "jail")[];
+  mysteryJailCooldown?: number;
   properties: Record<number, BusinessPropertyState>;
   lastRoll: BusinessDieRoll | null;
   auctionTrade: BusinessAuctionTrade | null;
   pendingDebt: BusinessPendingDebt | null;
   lastTransaction: BusinessRentTransaction | null;
-  /** Triggered whenever a player reaches target net worth (fires win sound & confetti even mid-match) */
-  latestFinisher: BusinessFinisherEvent | null;
   turnNotices: BusinessEventNotice[];
   statusMessage: string;
   winnerUserId: string | null;
@@ -504,11 +500,16 @@ export type BusinessActionPayload =
   | { type: "upgrade-property"; tileIndex?: number }
   | { type: "skip-upgrade" }
   | { type: "sell-property"; tileIndex: number }
-  | { type: "auction-select-tile"; tileIndex: number }
-  | { type: "auction-propose-offer"; offeredTileIndex: number }
-  | { type: "auction-decline" }
-  | { type: "auction-accept-offer"; offerId: string }
-  | { type: "auction-skip" }
+  | { type: "call-auction"; tileIndex: number }
+  | { type: "auction-select-tile"; listingId: string; tileIndex: number }
+  | {
+      type: "auction-propose-offer";
+      listingId: string;
+      offeredTileIndex: number;
+    }
+  | { type: "auction-decline"; listingId: string }
+  | { type: "auction-accept-offer"; listingId: string; offerId: string }
+  | { type: "auction-skip"; listingId: string }
   | { type: "pay-debt" }
   | { type: "declare-bankruptcy" }
   | { type: "send-chat"; text: string };
@@ -519,9 +520,9 @@ export interface BusinessUpdateSettingsPayload {
 }
 
 export function isPlayerActive(
-  player: Pick<BusinessPlayer, "isBankrupt" | "finishRank">,
+  player: Pick<BusinessPlayer, "isBankrupt" | "finishRank" | "isConnected">,
 ): boolean {
-  return !player.isBankrupt && player.finishRank === null;
+  return player.isConnected && !player.isBankrupt && player.finishRank === null;
 }
 
 /** True if paying `amount` keeps cash strictly above the -$600 bankruptcy threshold. */
@@ -544,23 +545,50 @@ export function formatOrdinalRank(rank: number): string {
   return `${rank}th`;
 }
 
-/** Authoritative final podium sorting: Finished (1st..3rd) -> Solvent by Net Worth -> Bankrupt (latest first). */
+/** Equal net worth keeps the original seat order. Departed players forfeit. */
 export function sortBusinessStandings(
   players: readonly BusinessPlayer[],
 ): BusinessPlayer[] {
   return [...players].sort((a, b) => {
-    const aFinished = a.finishRank !== null;
-    const bFinished = b.finishRank !== null;
-    if (aFinished !== bFinished) return aFinished ? -1 : 1;
-    if (aFinished && bFinished) return a.finishRank! - b.finishRank!;
-
+    if (a.isConnected !== b.isConnected) return a.isConnected ? -1 : 1;
     if (a.isBankrupt !== b.isBankrupt) return a.isBankrupt ? 1 : -1;
-    if (a.isBankrupt && b.isBankrupt) {
-      return (b.bankruptOrder ?? 0) - (a.bankruptOrder ?? 0);
-    }
-
-    return b.netWorth - a.netWorth;
+    return (
+      b.netWorth - a.netWorth || (b.bankruptOrder ?? 0) - (a.bankruptOrder ?? 0)
+    );
   });
+}
+
+export function canCallBusinessAuction(
+  state: BusinessState,
+  player: BusinessPlayer,
+): boolean {
+  return (
+    state.phase === "playing" &&
+    state.turnSubPhase === "awaiting_roll" &&
+    state.players[state.turnIndex]?.userId === player.userId &&
+    isPlayerActive(player) &&
+    !player.inJail &&
+    !player.hasCalledAuction &&
+    hasBusinessTradePartner(state, player.userId)
+  );
+}
+
+export function hasBusinessTradePartner(
+  state: BusinessState,
+  userId: string,
+): boolean {
+  const owners = new Set(
+    Object.values(state.properties).map((prop) => prop.ownerId),
+  );
+  return (
+    owners.has(userId) &&
+    state.players.some(
+      (player) =>
+        player.userId !== userId &&
+        isPlayerActive(player) &&
+        owners.has(player.userId),
+    )
+  );
 }
 
 export function getColorGroupTiles(
@@ -621,13 +649,39 @@ export function computeBusinessTileRent(
   return 0;
 }
 
+export function businessPropertyValue(
+  tile: BusinessTileDefinition,
+  level: number,
+): number {
+  return (tile.cost ?? 0) + level * (tile.upgradeCost ?? 0);
+}
+
+export function canSellBusinessProperty(
+  state: BusinessState,
+  userId: string,
+  tileIndex: number,
+): boolean {
+  const player = state.players[state.turnIndex];
+  return (
+    state.phase === "playing" &&
+    player?.userId === userId &&
+    isPlayerActive(player) &&
+    state.properties[tileIndex]?.ownerId === userId &&
+    ["awaiting_roll", "debt_resolution", "buy_or_pass"].includes(
+      state.turnSubPhase,
+    )
+  );
+}
+
 export function computePropertySellRefund(
   tile: BusinessTileDefinition,
   level: number,
 ): number {
-  const base = tile.cost ?? 0;
-  const upgrades = level > 0 && tile.upgradeCost ? level * tile.upgradeCost : 0;
-  return Math.round(((base + upgrades) * BUSINESS_SELL_REFUND_RATE) / 10) * 10;
+  return (
+    Math.round(
+      (businessPropertyValue(tile, level) * BUSINESS_SELL_REFUND_RATE) / 10,
+    ) * 10
+  );
 }
 
 export function formatBusinessNotice(

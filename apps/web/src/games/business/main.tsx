@@ -1,14 +1,12 @@
 import {
-  BUSINESS_AUCTION_BONUS,
+  canCallBusinessAuction,
   BUSINESS_BOARD,
   BUSINESS_START_SALARY,
   computeBusinessTileRent,
   formatBusinessCash,
-  formatOrdinalRank,
   getColorGroupProgress,
   getColorGroupTiles,
   isPlayerActive,
-  sortBusinessStandings,
   type BusinessActionPayload,
   type BusinessColorGroup,
   type BusinessEventNotice,
@@ -21,7 +19,9 @@ import {
   ArrowLeft,
   ArrowUp,
   Crown,
-  MoreVertical,
+  Dices,
+  Gavel,
+  Building2,
   Trophy,
   Volume2,
   VolumeX,
@@ -31,6 +31,7 @@ import { useInGameRoom, useRoomChat } from "@/games/hooks";
 import { request, socket } from "@/lib/socket";
 import { useGameAudio } from "../in-game-context";
 import type { GameComponentProps } from "../types";
+import { DIE_ANIMATION_MS } from "./roll";
 import { businessAudio } from "./audio";
 import styles from "./business.module.css";
 import { SpecialTileArtwork } from "./components/BoardArtwork";
@@ -38,10 +39,11 @@ import {
   BoardTokenLayer,
   type TokenHopState,
 } from "./components/BoardTokenLayer";
+import { Standings } from "./components/Standings";
 import { BusinessChatBar } from "./components/BusinessChatBar";
 import {
   CenterBoardConsole,
-  type AuctionPickMode,
+  type PropertySheet,
 } from "./components/CenterBoardConsole";
 import {
   CenterWebGLDice,
@@ -68,35 +70,6 @@ function getGridCoords(index: number): { gridRow: number; gridColumn: number } {
   return { gridRow: 8, gridColumn: 29 - index };
 }
 
-function arrangeSeats(players: readonly BusinessPlayer[], userId: string) {
-  const mePlayer =
-    players.find((p) => p.userId === userId) ?? players[0] ?? null;
-  const opponents = players.filter((p) => p.userId !== mePlayer?.userId);
-
-  if (opponents.length <= 1) {
-    return {
-      topLeft: null as BusinessPlayer | null,
-      topRight: null as BusinessPlayer | null,
-      bottomLeft: opponents[0] ?? null,
-      bottomRight: mePlayer,
-    };
-  }
-  if (opponents.length === 2) {
-    return {
-      topLeft: opponents[1] ?? null,
-      topRight: null as BusinessPlayer | null,
-      bottomLeft: opponents[0] ?? null,
-      bottomRight: mePlayer,
-    };
-  }
-  return {
-    topLeft: opponents[1] ?? null,
-    topRight: opponents[2] ?? null,
-    bottomLeft: opponents[0] ?? null,
-    bottomRight: mePlayer,
-  };
-}
-
 function isSameBusinessState(a: BusinessState, b: BusinessState): boolean {
   if (
     a.phase !== b.phase ||
@@ -112,7 +85,7 @@ function isSameBusinessState(a: BusinessState, b: BusinessState): boolean {
     a.settings.startingCash !== b.settings.startingCash ||
     a.lastRoll?.rollId !== b.lastRoll?.rollId ||
     a.lastTransaction?.timestamp !== b.lastTransaction?.timestamp ||
-    a.latestFinisher?.eventId !== b.latestFinisher?.eventId ||
+    a.auctionTrade?.listingId !== b.auctionTrade?.listingId ||
     a.turnNotices.length !== b.turnNotices.length ||
     (a.turnNotices[a.turnNotices.length - 1]?.id ?? null) !==
       (b.turnNotices[b.turnNotices.length - 1]?.id ?? null)
@@ -175,6 +148,7 @@ function isSameBusinessState(a: BusinessState, b: BusinessState): boolean {
       ap.jailTurns !== bp.jailTurns ||
       ap.isBankrupt !== bp.isBankrupt ||
       ap.finishRank !== bp.finishRank ||
+      ap.hasCalledAuction !== bp.hasCalledAuction ||
       ap.isConnected !== bp.isConnected
     ) {
       return false;
@@ -195,20 +169,20 @@ function isSameBusinessState(a: BusinessState, b: BusinessState): boolean {
 const GAME_OVER_MODAL_DELAY_MS = 1200;
 
 export default function BusinessGame({ userId }: GameComponentProps) {
-  const { onBackToRoom, onLeaveRoom, isLeaving, roomCode } = useInGameRoom();
+  const { onBackToRoom, onLeaveRoom, isLeaving, roomCode, room } =
+    useInGameRoom();
   const { isMuted, toggleMute } = useGameAudio();
 
   const [state, setState] = useState<BusinessState | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [selectedTileIndex, setSelectedTileIndex] = useState<number | null>(
     null,
   );
-  const [upgradeModalTileIndex, setUpgradeModalTileIndex] = useState<
-    number | null
-  >(null);
-  const [auctionPickMode, setAuctionPickMode] = useState<AuctionPickMode>(null);
+  const [sheet, setSheet] = useState<PropertySheet>(null);
+  const openSheet = useCallback((next: PropertySheet) => {
+    setSheet(next);
+    setSelectedTileIndex(null);
+  }, []);
 
-  // Smooth animation states
   const [visualPositions, setVisualPositions] = useState<
     Record<string, number>
   >({});
@@ -242,7 +216,6 @@ export default function BusinessGame({ userId }: GameComponentProps) {
   const effectSeqRef = useRef(0);
   const lastRollIdRef = useRef<string | null>(null);
   const lastNoticeIdRef = useRef<string | null>(null);
-  const lastFinisherEventIdRef = useRef<string | null>(null);
   const lastTxTimestampRef = useRef<number | null>(null);
   const isAnimatingTurnRef = useRef(false);
   const isMutedRef = useRef(isMuted);
@@ -488,15 +461,6 @@ export default function BusinessGame({ userId }: GameComponentProps) {
     animTimeoutsRef.current.push(id);
   }, []);
 
-  const triggerCelebration = useCallback((big: boolean) => {
-    businessAudio.playWin(isMutedRef.current);
-    void confetti({
-      particleCount: big ? 105 : 70,
-      spread: big ? 80 : 62,
-      origin: { y: 0.58 },
-    });
-  }, []);
-
   const playNoticeSequence = useCallback(
     (notices: readonly BusinessEventNotice[]) => {
       if (notices.length === 0) return;
@@ -511,33 +475,28 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         }, idx * 1450);
         noticeTimeoutsRef.current.push(id);
       });
+      noticeTimeoutsRef.current.push(
+        window.setTimeout(
+          () => setActiveNotice(null),
+          (notices.length - 1) * 1450 + 3200,
+        ),
+      );
     },
     [clearNoticeTimers],
   );
 
-  const checkCelebrations = useCallback(
-    (next: BusinessState) => {
-      const fin = next.latestFinisher;
-      const hasNewFinisher = Boolean(
-        fin && fin.eventId !== lastFinisherEventIdRef.current,
-      );
-
-      if (hasNewFinisher && fin) {
-        lastFinisherEventIdRef.current = fin.eventId;
-        if (next.phase === "game_over") {
-          celebratedGameOverRef.current = true;
-        }
-        triggerCelebration(next.phase === "game_over" || fin.rank === 1);
-        return;
-      }
-
-      if (next.phase === "game_over" && !celebratedGameOverRef.current) {
-        celebratedGameOverRef.current = true;
-        triggerCelebration(true);
-      }
-    },
-    [triggerCelebration],
-  );
+  const checkCelebrations = useCallback((next: BusinessState) => {
+    if (next.phase === "game_over" && !celebratedGameOverRef.current) {
+      celebratedGameOverRef.current = true;
+      businessAudio.playWin(isMutedRef.current);
+      void confetti({
+        particleCount: 90,
+        spread: 80,
+        origin: { y: 0.58 },
+        disableForReducedMotion: true,
+      });
+    }
+  }, []);
 
   const applyIncomingState = useCallback(
     (next: BusinessState, isInitialFetch: boolean) => {
@@ -547,6 +506,16 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         return;
       }
       serverStateRef.current = next;
+      if (
+        prev?.turnNumber !== next.turnNumber ||
+        prev?.turnSubPhase !== next.turnSubPhase ||
+        prev?.auctionTrade?.listingId !== next.auctionTrade?.listingId ||
+        prev?.phase !== next.phase ||
+        prev?.players.some(
+          (p, i) => p.isConnected !== next.players[i]?.isConnected,
+        )
+      )
+        openSheet(null);
 
       if (next.phase === "setup") {
         clearTurnAnimationTimers();
@@ -555,7 +524,6 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         clearGameOverTimer();
         lastRollIdRef.current = null;
         lastNoticeIdRef.current = null;
-        lastFinisherEventIdRef.current = null;
         lastTxTimestampRef.current = null;
         isAnimatingTurnRef.current = false;
         celebratedGameOverRef.current = false;
@@ -567,8 +535,7 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         setIsAnimatingTurn(false);
         setAnimatingRollerId(null);
         setActiveNotice(null);
-        setAuctionPickMode(null);
-        setUpgradeModalTileIndex(null);
+        openSheet(null);
         setCashPopupsByPlayer({});
         setTileBuyEffects({});
         setJailEffects({});
@@ -580,9 +547,6 @@ export default function BusinessGame({ userId }: GameComponentProps) {
 
       if (isInitialFetch) {
         if (roll) lastRollIdRef.current = roll.rollId;
-        if (next.latestFinisher) {
-          lastFinisherEventIdRef.current = next.latestFinisher.eventId;
-        }
         if (next.lastTransaction) {
           lastTxTimestampRef.current = next.lastTransaction.timestamp;
         }
@@ -595,8 +559,7 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         }
         const lastN = next.turnNotices[next.turnNotices.length - 1] ?? null;
         if (lastN) {
-          lastNoticeIdRef.current = lastN.id;
-          setActiveNotice(lastN);
+          playNoticeSequence([lastN]);
         }
         const snapped: Record<string, number> = {};
         for (const p of next.players) {
@@ -619,7 +582,7 @@ export default function BusinessGame({ userId }: GameComponentProps) {
           let changed = false;
           const updated = { ...curr };
           for (const p of next.players) {
-            if (updated[p.userId] === undefined) {
+            if (updated[p.userId] !== p.position) {
               updated[p.userId] = p.position;
               changed = true;
             }
@@ -708,6 +671,24 @@ export default function BusinessGame({ userId }: GameComponentProps) {
             next.turnSubPhase !== "auction_trade" &&
             next.auctionTrade === null;
 
+          if (next.auctionTrade?.custom && !prev.auctionTrade)
+            businessAudio.playAuction(isMutedRef.current);
+          if (
+            prev.pendingDebt?.creditorId === "everyone" &&
+            !next.pendingDebt
+          ) {
+            for (const player of next.players) {
+              const before = prev.players.find(
+                (p) => p.userId === player.userId,
+              );
+              if (before && player.cash > before.cash) {
+                pushCashPopup(player.userId, player.cash - before.cash);
+                playedCashSound = true;
+              }
+            }
+            if (playedCashSound) businessAudio.playCashGain(isMutedRef.current);
+          }
+
           if (boughtTiles.length > 0) {
             for (const buy of boughtTiles) {
               pushTileBuyEffect(buy.tileIndex, buy.buyer, buy.cost);
@@ -755,24 +736,6 @@ export default function BusinessGame({ userId }: GameComponentProps) {
               ) {
                 traderIds.add(prevProp.ownerId);
                 traderIds.add(nextProp.ownerId);
-              }
-            }
-
-            // Fallback if both traders hit Target Net Worth on the bonus and released all deeds
-            if (traderIds.size === 0) {
-              const dualFinishers = next.players.filter((np) => {
-                const pp = prev.players.find((p) => p.userId === np.userId);
-                return (
-                  pp &&
-                  pp.finishRank === null &&
-                  np.finishRank !== null &&
-                  np.cash - pp.cash === BUSINESS_AUCTION_BONUS
-                );
-              });
-              if (dualFinishers.length >= 2) {
-                for (const fin of dualFinishers) {
-                  traderIds.add(fin.userId);
-                }
               }
             }
 
@@ -891,9 +854,7 @@ export default function BusinessGame({ userId }: GameComponentProps) {
       lastRollIdRef.current = roll.rollId;
       clearTurnAnimationTimers();
       clearNoticeTimers();
-      setSelectedTileIndex(null);
-      setUpgradeModalTileIndex(null);
-      setAuctionPickMode(null);
+      openSheet(null);
       setActiveNotice(null);
 
       // Keep displayState frozen at pre-roll baseline (cash, netWorth, finishRank, inJail, turnIndex, and game_over all wait for landing)
@@ -922,12 +883,10 @@ export default function BusinessGame({ userId }: GameComponentProps) {
       });
 
       const roller = next.players.find((p) => p.userId === roll.rollerId);
-      const seats = arrangeSeats(next.players, userId);
-      const fromSide: "left" | "right" =
-        seats.bottomRight?.userId === roll.rollerId ||
-        seats.topRight?.userId === roll.rollerId
-          ? "right"
-          : "left";
+      const fromSide =
+        next.players.findIndex((p) => p.userId === roll.rollerId) % 2 === 0
+          ? "left"
+          : "right";
 
       isAnimatingTurnRef.current = true;
       setIsAnimatingTurn(true);
@@ -939,9 +898,6 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         fromSide,
         rollerName:
           roll.rollerId === userId ? "You" : (roller?.username ?? "Player"),
-        rollerColor: roller?.color ?? "#1885f2",
-        isBonus: roll.isBonusRoll,
-        sentToJail: roll.sentToJail,
       });
       businessAudio.playDieRoll(isMutedRef.current);
 
@@ -997,6 +953,14 @@ export default function BusinessGame({ userId }: GameComponentProps) {
             businessAudio.playJail(isMutedRef.current);
           }
         } else if (landedTile?.type === "chance") {
+          for (const player of next.players) {
+            const before = animationBaseline?.players.find(
+              (p) => p.userId === player.userId,
+            );
+            if (before && player !== roller && player.cash > before.cash) {
+              pushCashPopup(player.userId, player.cash - before.cash);
+            }
+          }
           if (rollerBankDelta > 0) {
             pushCashPopup(roll.rollerId, rollerBankDelta);
             businessAudio.playCashGain(isMutedRef.current);
@@ -1015,45 +979,39 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         }
       };
 
-      const HOP_MS = 265;
-      const JAIL_LEAP_MS = 620;
-
-      // Begin smooth parabolic hopping right as die finishes its readable hold; clear roll pill so START notice has space
+      const reduced = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+      const HOP_MS = reduced ? 100 : 225;
+      const leap = (fromTile: number) => {
+        const durationMs = reduced ? 110 : 580;
+        setVisualPositions((prevPos) => ({
+          ...prevPos,
+          [roll.rollerId]: roll.toTile,
+        }));
+        setHoppingState({
+          playerId: roll.rollerId,
+          stepSeq: 8,
+          fromTile,
+          toTile: roll.toTile,
+          durationMs,
+          isJailLeap: true,
+        });
+        scheduleTimeout(
+          () => businessAudio.playHop(isMutedRef.current, 0),
+          Math.round(durationMs * 0.86),
+        );
+        scheduleTimeout(finishTurnAnimation, durationMs + 100);
+      };
       scheduleTimeout(() => {
-        setDiceTrigger((curr) => (curr?.rollId === roll.rollId ? null : curr));
-
-        if (roll.fromTile === roll.toTile) {
-          scheduleTimeout(finishTurnAnimation, 260);
+        setDiceTrigger(null);
+        if (roll.sentToJail && roll.viaMystery === undefined) {
+          leap(roll.fromTile);
           return;
         }
-
-        // High sweeping parabolic arc straight across the board on 3×6 Jail penalty
-        if (roll.sentToJail) {
-          setVisualPositions((prevPos) => ({
-            ...prevPos,
-            [roll.rollerId]: roll.toTile,
-          }));
-          setHoppingState({
-            playerId: roll.rollerId,
-            stepSeq: 1,
-            fromTile: roll.fromTile,
-            toTile: roll.toTile,
-            durationMs: JAIL_LEAP_MS,
-            isJailLeap: true,
-          });
-          scheduleTimeout(
-            () => {
-              businessAudio.playHop(isMutedRef.current, 0);
-            },
-            Math.round(JAIL_LEAP_MS * 0.82),
-          );
-          scheduleTimeout(finishTurnAnimation, JAIL_LEAP_MS + 140);
-          return;
-        }
-
         const path: number[] = [];
         let curr = roll.fromTile;
-        while (curr !== roll.toTile) {
+        while (curr !== (roll.viaMystery ?? roll.toTile)) {
           curr = (curr + 1) % BUSINESS_BOARD.length;
           path.push(curr);
         }
@@ -1105,15 +1063,17 @@ export default function BusinessGame({ userId }: GameComponentProps) {
                     ),
                   };
                 });
-                setActiveNotice({
-                  id: `start_${roll.rollId}`,
-                  text: `${roller?.username ?? "Player"} got $${BUSINESS_START_SALARY}`,
-                  template: `{actor} got $${BUSINESS_START_SALARY}`,
-                  actorId: roll.rollerId,
-                  tone: "cash",
-                  playerColor: roller?.color,
-                  timestamp: Date.now(),
-                });
+                playNoticeSequence([
+                  {
+                    id: `start_${roll.rollId}`,
+                    text: `${roller?.username ?? "Player"} got $${BUSINESS_START_SALARY}`,
+                    template: `{actor} got $${BUSINESS_START_SALARY}`,
+                    actorId: roll.rollerId,
+                    tone: "cash",
+                    playerColor: roller?.color,
+                    timestamp: Date.now(),
+                  },
+                ]);
               },
               Math.round(HOP_MS * 0.8),
             );
@@ -1134,18 +1094,33 @@ export default function BusinessGame({ userId }: GameComponentProps) {
             Math.round(HOP_MS * 0.82),
           );
 
-          if (isLastStep) {
-            scheduleTimeout(finishTurnAnimation, HOP_MS + 140);
+          const via = roll.viaMystery;
+          if (isLastStep && via !== undefined) {
+            scheduleTimeout(() => {
+              businessAudio.playMystery(isMutedRef.current);
+              playNoticeSequence([
+                {
+                  id: roll.rollId,
+                  text: `Mystery · ${BUSINESS_BOARD[roll.toTile]!.name}`,
+                  tone: "info",
+                  timestamp: Date.now(),
+                },
+              ]);
+            }, HOP_MS);
+            scheduleTimeout(() => leap(via), HOP_MS + 620);
+          } else if (isLastStep) {
+            scheduleTimeout(finishTurnAnimation, HOP_MS + 100);
           } else {
             scheduleTimeout(() => runStep(idx + 1), HOP_MS + 15);
           }
         };
 
         runStep(0);
-      }, 1150);
+      }, DIE_ANIMATION_MS);
     },
     [
       checkCelebrations,
+      openSheet,
       clearEffectTimers,
       clearGameOverTimer,
       clearNoticeTimers,
@@ -1228,12 +1203,7 @@ export default function BusinessGame({ userId }: GameComponentProps) {
     [state, userId],
   );
 
-  const effectiveAuctionPickMode: AuctionPickMode =
-    state?.phase === "playing" &&
-    state.turnSubPhase === "auction_trade" &&
-    !isAnimatingTurn
-      ? auctionPickMode
-      : null;
+  const picking = sheet !== null && sheet !== "portfolio";
 
   const upgradeableTileSet = useMemo(() => {
     const eligible = new Set<number>();
@@ -1244,7 +1214,7 @@ export default function BusinessGame({ userId }: GameComponentProps) {
       isAnimatingTurn ||
       !me ||
       !isPlayerActive(me) ||
-      effectiveAuctionPickMode !== null
+      picking
     ) {
       return eligible;
     }
@@ -1270,14 +1240,7 @@ export default function BusinessGame({ userId }: GameComponentProps) {
       }
     }
     return eligible;
-  }, [state, isMyTurn, isAnimatingTurn, me, userId, effectiveAuctionPickMode]);
-
-  const effectiveUpgradeTileIndex =
-    state?.turnSubPhase === "awaiting_roll" &&
-    upgradeModalTileIndex !== null &&
-    upgradeableTileSet.has(upgradeModalTileIndex)
-      ? upgradeModalTileIndex
-      : null;
+  }, [state, isMyTurn, isAnimatingTurn, me, userId, picking]);
 
   const canRollNow =
     state?.phase === "playing" &&
@@ -1285,6 +1248,8 @@ export default function BusinessGame({ userId }: GameComponentProps) {
     !isAnimatingTurn &&
     Boolean(activePlayer && isPlayerActive(activePlayer)) &&
     !activePlayer?.inJail &&
+    !sheet &&
+    selectedTileIndex === null &&
     state.turnSubPhase === "awaiting_roll";
 
   const handleRollDie = useCallback(() => {
@@ -1294,11 +1259,16 @@ export default function BusinessGame({ userId }: GameComponentProps) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || !canRollNow) return;
+      if (e.key === "Escape") {
+        openSheet(null);
+        return;
+      }
+      if (e.code !== "Space" || !canRollNow || e.repeat) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
         (target.tagName === "INPUT" ||
+          target.tagName === "BUTTON" ||
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
           target.isContentEditable)
@@ -1310,19 +1280,7 @@ export default function BusinessGame({ userId }: GameComponentProps) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [canRollNow, handleRollDie]);
-
-  const seats = useMemo(() => {
-    if (!state) {
-      return {
-        topLeft: null,
-        topRight: null,
-        bottomLeft: null,
-        bottomRight: null,
-      };
-    }
-    return arrangeSeats(state.players, userId);
-  }, [state, userId]);
+  }, [canRollNow, handleRollDie, openSheet]);
 
   if (!state) {
     return (
@@ -1336,9 +1294,9 @@ export default function BusinessGame({ userId }: GameComponentProps) {
 
   // SETUP SCREEN (Host configures; Guests see clean Host PFP waiting card)
   if (state.phase === "setup") {
-    const isHost = state.hostUserId === userId;
+    const isHost = room.ownerId === userId;
     const hostPlayer =
-      state.players.find((p) => p.userId === state.hostUserId) ??
+      state.players.find((p) => p.userId === room.ownerId) ??
       state.players[0] ??
       null;
     const hostAvatar = isSafeAvatarUrl(hostPlayer?.avatarUrl)
@@ -1548,492 +1506,332 @@ export default function BusinessGame({ userId }: GameComponentProps) {
   }
 
   // ACTIVE GAMEPLAY ARENA
-  const hasTopPlayers = Boolean(seats.topLeft || seats.topRight);
-  const isDecidingJailChoice = (playerId: string) =>
-    state.turnSubPhase === "jail_choice" && activePlayer?.userId === playerId;
-  const rankedStandings =
-    state.phase === "game_over" ? sortBusinessStandings(state.players) : [];
-
+  const canCall = Boolean(
+    !isAnimatingTurn && me && canCallBusinessAuction(state, me),
+  );
+  const canInspect = !isAnimatingTurn && state.phase === "playing";
+  const ownedCount = Object.values(state.properties).filter(
+    (prop) => prop.ownerId === userId,
+  ).length;
+  const auctionHint = me?.hasCalledAuction
+    ? "You’ve used your call"
+    : "Call once before rolling when you and another player own a place";
   return (
-    <div
-      className={`${styles.arenaBg} flex h-dvh w-screen select-none flex-col justify-between overflow-hidden text-white`}
-    >
-      {/* Top Bar */}
-      <header className="relative z-30 mx-auto flex w-full max-w-2xl shrink-0 items-center justify-between px-3 pt-2.5 pb-1 sm:px-4 sm:pt-3">
+    <div className={`${styles.arenaBg} ${styles.arena} select-none text-white`}>
+      <header className={styles.header}>
+        <button type="button" onClick={onBackToRoom} aria-label="Back to room">
+          <ArrowLeft />
+        </button>
+        <div className="flex items-center gap-2">
+          <Trophy className="size-4 text-amber-300" />
+          <strong className="text-[#93f4c6]">
+            {formatBusinessCash(state.settings.targetNetWorth)}
+          </strong>
+          <span>net worth</span>
+          <span className="border-l border-white/25 pl-2 text-slate-300">
+            Turn {state.turnNumber}
+          </span>
+        </div>
         <button
           type="button"
-          onClick={onBackToRoom}
-          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-black/30 text-white transition hover:bg-black/45 active:scale-95"
-          title="Back to Room"
-          aria-label="Back to Room"
+          onClick={toggleMute}
+          aria-label={isMuted ? "Unmute sounds" : "Mute sounds"}
         >
-          <ArrowLeft className="h-4 w-4" />
+          {isMuted ? <VolumeX /> : <Volume2 />}
         </button>
-
-        <div className="px-2 text-center text-xs font-bold leading-snug text-white sm:text-sm">
-          <span className="font-black text-[#8ee04e]">
-            ${state.settings.targetNetWorth.toLocaleString()}
-          </span>{" "}
-          net worth to win.{" "}
-          <span className="text-slate-300">Turn {state.turnNumber}</span>
-        </div>
-
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setMenuOpen((o) => !o)}
-            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-black/30 text-white transition hover:bg-black/45 active:scale-95"
-            title="Menu"
-            aria-label="Game menu"
-          >
-            <MoreVertical className="h-4 w-4" />
-          </button>
-
-          {menuOpen && (
-            <div className="animate-in fade-in zoom-in-95 duration-150 absolute right-0 z-50 mt-2 w-40 overflow-hidden rounded-2xl border border-white/15 bg-[#23212b] p-1.5 shadow-2xl">
-              <button
-                type="button"
-                onClick={() => {
-                  toggleMute();
-                  setMenuOpen(false);
-                }}
-                className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-white transition hover:bg-white/10"
-              >
-                {isMuted ? (
-                  <VolumeX className="h-4 w-4 text-slate-400" />
-                ) : (
-                  <Volume2 className="h-4 w-4 text-[#8ee04e]" />
-                )}
-                <span>{isMuted ? "Unmute SFX" : "Mute SFX"}</span>
-              </button>
-            </div>
-          )}
-        </div>
       </header>
-
-      {/* Center Stage */}
-      <main className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col items-center justify-center gap-2 px-1 py-1 sm:gap-3 sm:px-2">
-        {hasTopPlayers && (
-          <div className="flex w-full items-center justify-around px-2">
-            {seats.topLeft && (
-              <PlayerSeatCard
-                player={seats.topLeft}
-                isMe={seats.topLeft.userId === userId}
-                isTurn={activePlayer?.userId === seats.topLeft.userId}
-                isHost={seats.topLeft.userId === state.hostUserId}
-                puckSide="left"
-                compact
-                popupDirection="down"
-                cashPopups={cashPopupsByPlayer[seats.topLeft.userId]}
-                hideJailBadge={isDecidingJailChoice(seats.topLeft.userId)}
-              />
-            )}
-            {seats.topRight && (
-              <PlayerSeatCard
-                player={seats.topRight}
-                isMe={seats.topRight.userId === userId}
-                isTurn={activePlayer?.userId === seats.topRight.userId}
-                isHost={seats.topRight.userId === state.hostUserId}
-                puckSide="right"
-                compact
-                popupDirection="down"
-                cashPopups={cashPopupsByPlayer[seats.topRight.userId]}
-                hideJailBadge={isDecidingJailChoice(seats.topRight.userId)}
-              />
-            )}
-          </div>
-        )}
-
-        {/* 8x8 Perimeter Game Board */}
-        <div
-          className={`${styles.boardFrame} ${
-            hasTopPlayers ? styles.boardFrameWithTopPlayers : ""
-          }`}
-        >
-          {BUSINESS_BOARD.map((tile) => {
-            const coords = getGridCoords(tile.index);
-            const prop = state.properties[tile.index];
-            const owner = prop?.ownerId
-              ? state.players.find((p) => p.userId === prop.ownerId)
-              : null;
-
-            const isBought = Boolean(owner);
-            const displayPrice = isBought
-              ? computeBusinessTileRent(state.properties, tile.index)
-              : (tile.cost ?? 0);
-
-            const isOwnedByMe = prop?.ownerId === userId;
-            const isAuctionPickTarget =
-              effectiveAuctionPickMode !== null && isOwnedByMe;
-            const isDimmedForAuctionPick =
-              effectiveAuctionPickMode !== null && !isOwnedByMe;
-            const isUpgradeable = upgradeableTileSet.has(tile.index);
-            const tileBuyEffect = tileBuyEffects[tile.index] ?? null;
-            const jailEffect = jailEffects[tile.index] ?? null;
-            const setCompleteSeq = setCompleteEffects[tile.index] ?? null;
-            const isInfraTile =
-              tile.type === "transit" || tile.type === "utility";
-
-            const handleTileClick = () => {
-              if (effectiveAuctionPickMode !== null) {
-                if (!isOwnedByMe) return;
-                if (effectiveAuctionPickMode === "rival-offer") {
-                  sendAction({
-                    type: "auction-propose-offer",
-                    offeredTileIndex: tile.index,
-                  });
-                } else {
-                  sendAction({
-                    type: "auction-select-tile",
-                    tileIndex: tile.index,
-                  });
-                }
-                setAuctionPickMode(null);
-                return;
+      <main className={styles.stage}>
+        <div className={styles.seats}>
+          {state.players.map((p) => (
+            <PlayerSeatCard
+              key={p.userId}
+              player={p}
+              isMe={p.userId === userId}
+              isTurn={activePlayer?.userId === p.userId}
+              cashPopups={cashPopupsByPlayer[p.userId]}
+              hideJailBadge={
+                state.turnSubPhase === "jail_choice" &&
+                activePlayer?.userId === p.userId
               }
+            />
+          ))}
+        </div>
+        <div className={styles.boardSlot}>
+          {/* 8x8 Perimeter Game Board */}
+          <div className={styles.boardFrame}>
+            {BUSINESS_BOARD.map((tile) => {
+              const coords = getGridCoords(tile.index);
+              const prop = state.properties[tile.index];
+              const owner = prop?.ownerId
+                ? state.players.find((p) => p.userId === prop.ownerId)
+                : null;
 
-              if (isUpgradeable && state.turnSubPhase === "awaiting_roll") {
-                setSelectedTileIndex(null);
-                setUpgradeModalTileIndex(tile.index);
-                return;
-              }
+              const isBought = Boolean(owner);
+              const displayPrice = isBought
+                ? computeBusinessTileRent(state.properties, tile.index)
+                : (tile.cost ?? 0);
 
-              if (prop) {
-                setUpgradeModalTileIndex(null);
-                setSelectedTileIndex(tile.index);
-              }
-            };
+              const isOwnedByMe = prop?.ownerId === userId;
+              const isAuctionPickTarget = picking && isOwnedByMe;
+              const isDimmedForAuctionPick = picking && !isOwnedByMe;
 
-            return (
-              <div
-                key={tile.index}
-                style={{
-                  gridRow: coords.gridRow,
-                  gridColumn: coords.gridColumn,
-                }}
-                onClick={handleTileClick}
-                className={`relative flex flex-col overflow-visible rounded-[7px] transition duration-200 ${
-                  tileBuyEffect || jailEffect
-                    ? "z-50"
-                    : setCompleteSeq !== null
-                      ? "z-40"
-                      : isAuctionPickTarget
-                        ? `${styles.selectableTilePump} cursor-pointer`
-                        : isDimmedForAuctionPick
-                          ? "opacity-45"
-                          : prop
-                            ? "cursor-pointer hover:brightness-105 active:scale-95"
-                            : ""
-                }`}
-              >
-                <div
-                  key={
-                    setCompleteSeq !== null
-                      ? `set_${setCompleteSeq}`
-                      : tileBuyEffect
-                        ? `buy_${tileBuyEffect.id}`
-                        : "rest"
+              const tileBuyEffect = tileBuyEffects[tile.index] ?? null;
+              const jailEffect = jailEffects[tile.index] ?? null;
+              const setCompleteSeq = setCompleteEffects[tile.index] ?? null;
+              const isInfraTile =
+                tile.type === "transit" || tile.type === "utility";
+
+              const handleTileClick = () => {
+                setSelectedTileIndex(
+                  selectedTileIndex === tile.index ? null : tile.index,
+                );
+              };
+
+              return (
+                <button
+                  type="button"
+                  aria-label={`${tile.name}${prop ? `, ${owner ? "rent" : "price"} ${formatBusinessCash(displayPrice)}` : ""}`}
+                  disabled={
+                    !canInspect ||
+                    !prop ||
+                    isDimmedForAuctionPick ||
+                    (sheet === "host" &&
+                      state.auctionTrade?.hostTileIndex === tile.index)
                   }
-                  className={`flex h-full w-full flex-col overflow-hidden rounded-[7px] ${
-                    setCompleteSeq !== null
-                      ? styles.setCompletePopShake
-                      : tileBuyEffect
-                        ? styles.tileBuyStamp
-                        : ""
+                  data-occupied={state.players.some(
+                    (p) =>
+                      p.isConnected &&
+                      !p.isBankrupt &&
+                      (visualPositions[p.userId] ?? p.position) === tile.index,
+                  )}
+                  key={tile.index}
+                  style={{
+                    gridRow: coords.gridRow,
+                    gridColumn: coords.gridColumn,
+                  }}
+                  onClick={handleTileClick}
+                  className={`${styles.tile} relative flex flex-col overflow-visible rounded-[7px] transition duration-200 ${
+                    tileBuyEffect || jailEffect
+                      ? "z-50"
+                      : setCompleteSeq !== null
+                        ? "z-40"
+                        : isAuctionPickTarget
+                          ? `${styles.selectableTilePump} cursor-pointer`
+                          : isDimmedForAuctionPick
+                            ? "opacity-45"
+                            : prop
+                              ? "cursor-pointer hover:brightness-105 active:scale-95"
+                              : ""
                   }`}
                 >
-                  {tile.type === "city" ? (
-                    <>
-                      <div
-                        style={{ backgroundColor: tile.topBgHex }}
-                        className="flex h-[37%] w-full items-center justify-center"
-                      >
-                        <TilePriceTag
-                          price={displayPrice}
-                          ownerColor={isBought && owner ? owner.color : null}
-                        />
-                      </div>
-                      <div
-                        style={{ backgroundColor: tile.bottomBgHex }}
-                        className="flex h-[63%] min-h-0 w-full flex-col items-center justify-center overflow-hidden px-0.5 text-center"
-                      >
-                        <span className="line-clamp-2 max-w-full break-words text-[7px] font-black uppercase leading-[1.05] tracking-tight text-white sm:text-[9.5px] md:text-[10.5px]">
-                          {tile.name}
-                        </span>
-                        {prop && prop.level > 0 && (
-                          <span className="mt-[1px] shrink-0 text-[6.5px] font-black leading-none text-amber-200 sm:mt-0.5 sm:text-[9px]">
-                            {"★".repeat(prop.level)}
-                          </span>
-                        )}
-                      </div>
-                    </>
-                  ) : isInfraTile ? (
-                    <>
-                      <div
-                        style={{ backgroundColor: tile.topBgHex ?? "#64748b" }}
-                        className="flex h-[32%] w-full shrink-0 items-center justify-center"
-                      >
-                        <TilePriceTag
-                          price={displayPrice}
-                          ownerColor={isBought && owner ? owner.color : null}
-                          isInfra
-                        />
-                      </div>
-                      <div className="min-h-0 flex-1 overflow-hidden">
-                        <SpecialTileArtwork
-                          tileIndex={tile.index}
-                          name={tile.name}
-                        />
-                      </div>
-                    </>
-                  ) : (
-                    <SpecialTileArtwork
-                      tileIndex={tile.index}
-                      name={tile.name}
-                    />
-                  )}
-                </div>
-              </div>
-            );
-          })}
-
-          {/* Dedicated Upgrade Badge Layer (above ALL tiles, rent tags, center well, and tile animations) */}
-          {upgradeableTileSet.size > 0 && (
-            <div aria-hidden="true" className={styles.upgradeBadgeLayer}>
-              {BUSINESS_BOARD.map((tile) => {
-                if (!upgradeableTileSet.has(tile.index)) return null;
-                const coords = getGridCoords(tile.index);
-                return (
                   <div
-                    key={`upg-badge-${tile.index}`}
-                    style={{
-                      gridRow: coords.gridRow,
-                      gridColumn: coords.gridColumn,
-                    }}
-                    className="relative overflow-visible"
+                    key={
+                      setCompleteSeq !== null
+                        ? `set_${setCompleteSeq}`
+                        : tileBuyEffect
+                          ? `buy_${tileBuyEffect.id}`
+                          : "rest"
+                    }
+                    className={`flex h-full w-full flex-col overflow-hidden rounded-[7px] ${
+                      setCompleteSeq !== null
+                        ? styles.setCompletePopShake
+                        : tileBuyEffect
+                          ? styles.tileBuyStamp
+                          : ""
+                    }`}
                   >
-                    <span
-                      className={`${styles.upgradeBadgePump} absolute -top-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white sm:h-5 sm:w-5`}
-                    >
-                      <ArrowUp className="h-2.5 w-2.5 stroke-[3] sm:h-3 sm:w-3" />
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Dedicated Tile Popup Layer (buy/upgrade/jail PFP bursts always render above upgrade badges) */}
-          {(Object.keys(tileBuyEffects).length > 0 ||
-            Object.keys(jailEffects).length > 0) && (
-            <div className={styles.tilePopupLayer}>
-              {BUSINESS_BOARD.map((tile) => {
-                const tileBuyEffect = tileBuyEffects[tile.index] ?? null;
-                const jailEffect = jailEffects[tile.index] ?? null;
-                if (!tileBuyEffect && !jailEffect) return null;
-                const coords = getGridCoords(tile.index);
-                return (
-                  <div
-                    key={`popup-cell-${tile.index}`}
-                    style={{
-                      gridRow: coords.gridRow,
-                      gridColumn: coords.gridColumn,
-                    }}
-                    className="relative overflow-visible"
-                  >
-                    {tileBuyEffect && (
-                      <TileBuyPopup
-                        key={tileBuyEffect.id}
-                        effect={tileBuyEffect}
+                    {tile.type === "city" ? (
+                      <>
+                        <div
+                          style={{ backgroundColor: tile.topBgHex }}
+                          className="flex h-[37%] w-full items-center justify-center"
+                        >
+                          <TilePriceTag
+                            price={displayPrice}
+                            ownerColor={isBought && owner ? owner.color : null}
+                          />
+                        </div>
+                        <div
+                          style={{ backgroundColor: tile.bottomBgHex }}
+                          className="flex h-[63%] min-h-0 w-full flex-col items-center justify-center overflow-hidden px-0.5 text-center"
+                        >
+                          <span className={styles.cityName}>{tile.name}</span>
+                          {prop && prop.level > 0 && (
+                            <span className="mt-[1px] shrink-0 text-[1.65cqw] font-black leading-none text-[#102738]">
+                              {"★".repeat(prop.level)}
+                            </span>
+                          )}
+                        </div>
+                      </>
+                    ) : isInfraTile ? (
+                      <>
+                        <div
+                          style={{
+                            backgroundColor: tile.topBgHex ?? "#64748b",
+                          }}
+                          className="flex h-[32%] w-full shrink-0 items-center justify-center"
+                        >
+                          <TilePriceTag
+                            price={displayPrice}
+                            ownerColor={isBought && owner ? owner.color : null}
+                            isInfra
+                          />
+                        </div>
+                        <div className="min-h-0 flex-1 overflow-hidden">
+                          <SpecialTileArtwork
+                            tileIndex={tile.index}
+                            name={tile.name}
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <SpecialTileArtwork
+                        tileIndex={tile.index}
+                        name={tile.name}
                       />
                     )}
-                    {jailEffect && (
-                      <JailTrapPopup key={jailEffect.id} effect={jailEffect} />
-                    )}
                   </div>
-                );
-              })}
-            </div>
-          )}
+                </button>
+              );
+            })}
 
-          {/* Persistent Framer Motion Token Layer (smooth parabolic hops & slot gliding) */}
-          <BoardTokenLayer
-            players={state.players}
-            visualPositions={visualPositions}
-            hoppingState={hoppingState}
-            animatingRollerId={isAnimatingTurn ? animatingRollerId : null}
-          />
+            {/* Dedicated Upgrade Badge Layer (above ALL tiles, rent tags, center well, and tile animations) */}
+            {upgradeableTileSet.size > 0 && (
+              <div aria-hidden="true" className={styles.upgradeBadgeLayer}>
+                {BUSINESS_BOARD.map((tile) => {
+                  if (!upgradeableTileSet.has(tile.index)) return null;
+                  const coords = getGridCoords(tile.index);
+                  return (
+                    <div
+                      key={`upg-badge-${tile.index}`}
+                      style={{
+                        gridRow: coords.gridRow,
+                        gridColumn: coords.gridColumn,
+                      }}
+                      className="relative overflow-visible"
+                    >
+                      <span
+                        className={`${styles.upgradeBadgePump} absolute -top-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white sm:h-5 sm:w-5`}
+                      >
+                        <ArrowUp className="h-2.5 w-2.5 stroke-[3] sm:h-3 sm:w-3" />
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
-          {/* CENTER WELL */}
-          <div className={styles.centerWell}>
-            <CenterBoardConsole
-              state={state}
-              userId={userId}
-              isAnimatingTurn={isAnimatingTurn}
-              isDiceRolling={diceTrigger !== null}
-              activeNotice={activeNotice}
-              activePlayer={activePlayer}
-              isMyTurn={isMyTurn}
-              me={me}
-              selectedTileIndex={selectedTileIndex}
-              upgradeTileIndex={effectiveUpgradeTileIndex}
-              auctionPickMode={effectiveAuctionPickMode}
-              onSelectTile={setSelectedTileIndex}
-              onCloseUpgradeModal={() => setUpgradeModalTileIndex(null)}
-              onSetAuctionPickMode={setAuctionPickMode}
-              onBuy={() => sendAction({ type: "buy-property" })}
-              onPass={() => sendAction({ type: "pass-property" })}
-              onUpgrade={(tileIndex) =>
-                sendAction(
-                  tileIndex !== undefined
-                    ? { type: "upgrade-property", tileIndex }
-                    : { type: "upgrade-property" },
-                )
-              }
-              onSkipUpgrade={() => sendAction({ type: "skip-upgrade" })}
-              onPayBail={() => sendAction({ type: "pay-bail" })}
-              onPassJailTurn={() => sendAction({ type: "pass-jail-turn" })}
-              onPayDebt={() => sendAction({ type: "pay-debt" })}
-              onDeclareBankruptcy={() =>
-                sendAction({ type: "declare-bankruptcy" })
-              }
-              onSellProperty={(tileIndex) =>
-                sendAction({ type: "sell-property", tileIndex })
-              }
-              onAuctionDecline={() => sendAction({ type: "auction-decline" })}
-              onAuctionAcceptOffer={(offerId) =>
-                sendAction({ type: "auction-accept-offer", offerId })
-              }
-              onAuctionSkip={() => sendAction({ type: "auction-skip" })}
+            {/* Dedicated Tile Popup Layer (buy/upgrade/jail PFP bursts always render above upgrade badges) */}
+            {(Object.keys(tileBuyEffects).length > 0 ||
+              Object.keys(jailEffects).length > 0) && (
+              <div className={styles.tilePopupLayer}>
+                {BUSINESS_BOARD.map((tile) => {
+                  const tileBuyEffect = tileBuyEffects[tile.index] ?? null;
+                  const jailEffect = jailEffects[tile.index] ?? null;
+                  if (!tileBuyEffect && !jailEffect) return null;
+                  const coords = getGridCoords(tile.index);
+                  return (
+                    <div
+                      key={`popup-cell-${tile.index}`}
+                      style={{
+                        gridRow: coords.gridRow,
+                        gridColumn: coords.gridColumn,
+                      }}
+                      className="relative overflow-visible"
+                    >
+                      {tileBuyEffect && (
+                        <TileBuyPopup
+                          key={tileBuyEffect.id}
+                          effect={tileBuyEffect}
+                        />
+                      )}
+                      {jailEffect && (
+                        <JailTrapPopup
+                          key={jailEffect.id}
+                          effect={jailEffect}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Persistent Framer Motion Token Layer (smooth parabolic hops & slot gliding) */}
+            <BoardTokenLayer
+              players={state.players}
+              visualPositions={visualPositions}
+              hoppingState={hoppingState}
+              animatingRollerId={isAnimatingTurn ? animatingRollerId : null}
             />
 
-            <CenterWebGLDice trigger={diceTrigger} />
+            {/* CENTER WELL */}
+            <div className={styles.centerWell}>
+              <CenterBoardConsole
+                state={state}
+                userId={userId}
+                isAnimatingTurn={isAnimatingTurn}
+                isDiceRolling={diceTrigger !== null}
+                activeNotice={activeNotice}
+                selectedTileIndex={selectedTileIndex}
+                onSelect={setSelectedTileIndex}
+                sheet={sheet}
+                onSheet={openSheet}
+                send={sendAction}
+              />
+              <CenterWebGLDice trigger={diceTrigger} />
+            </div>
           </div>
         </div>
-
-        {/* Bottom Control Row */}
-        <div className="flex w-full items-center justify-between gap-2 px-1.5 sm:px-3">
-          <div className="flex flex-1 justify-start">
-            {seats.bottomLeft && (
-              <PlayerSeatCard
-                player={seats.bottomLeft}
-                isMe={seats.bottomLeft.userId === userId}
-                isTurn={activePlayer?.userId === seats.bottomLeft.userId}
-                isHost={seats.bottomLeft.userId === state.hostUserId}
-                puckSide="left"
-                popupDirection="up"
-                cashPopups={cashPopupsByPlayer[seats.bottomLeft.userId]}
-                hideJailBadge={isDecidingJailChoice(seats.bottomLeft.userId)}
-              />
-            )}
-          </div>
-
+        <div className={styles.controls}>
+          <button
+            type="button"
+            disabled={!canInspect || !ownedCount || Boolean(state.auctionTrade)}
+            aria-pressed={sheet === "portfolio"}
+            onClick={() =>
+              openSheet(sheet === "portfolio" ? null : "portfolio")
+            }
+          >
+            <Building2 />
+            My places
+          </button>
           <button
             type="button"
             disabled={!canRollNow}
             onClick={handleRollDie}
-            className={`shrink-0 cursor-pointer rounded-2xl bg-[#1885f2] px-7 py-3 text-sm font-black uppercase tracking-wider text-white transition active:translate-y-0.5 disabled:cursor-not-allowed disabled:bg-slate-600/70 disabled:text-slate-300 disabled:shadow-none sm:px-10 sm:py-3.5 sm:text-base ${
-              canRollNow ? styles.rollBtnPulse : ""
-            }`}
+            className={canRollNow ? styles.rollBtnPulse : ""}
           >
-            {isAnimatingTurn
-              ? "Rolling…"
-              : me?.finishRank !== null && me?.finishRank !== undefined
-                ? `${formatOrdinalRank(me.finishRank)} 🏆`
-                : canRollNow
-                  ? "ROLL"
-                  : state.turnSubPhase === "auction_trade"
-                    ? "Auction"
-                    : isMyTurn
-                      ? "Decide"
-                      : "Wait"}
+            <Dices /> Roll
           </button>
-
-          <div className="flex flex-1 justify-end">
-            {seats.bottomRight && (
-              <PlayerSeatCard
-                player={seats.bottomRight}
-                isMe={seats.bottomRight.userId === userId}
-                isTurn={activePlayer?.userId === seats.bottomRight.userId}
-                isHost={seats.bottomRight.userId === state.hostUserId}
-                puckSide="right"
-                popupDirection="up"
-                cashPopups={cashPopupsByPlayer[seats.bottomRight.userId]}
-                hideJailBadge={isDecidingJailChoice(seats.bottomRight.userId)}
-              />
-            )}
-          </div>
+          <button
+            type="button"
+            aria-pressed={sheet === "call"}
+            disabled={!canCall}
+            title={auctionHint}
+            onClick={() => openSheet(sheet === "call" ? null : "call")}
+          >
+            <Gavel />
+            {me?.hasCalledAuction ? "Call used" : "Call auction"}
+          </button>
         </div>
       </main>
 
       {/* Ephemeral Chat Bar */}
       {roomChat.canChat && (
-        <BusinessChatBar
-          messages={roomChat.messages}
-          activePopup={roomChat.latestPopup}
-          currentUserId={userId}
-          playerColors={playerColors}
-          error={roomChat.error}
-          onSendMessage={(text) => void roomChat.sendMessage(text)}
-        />
+        <div className={styles.chat}>
+          <BusinessChatBar
+            messages={roomChat.messages}
+            activePopup={roomChat.latestPopup}
+            currentUserId={userId}
+            playerColors={playerColors}
+            error={roomChat.error}
+            onSendMessage={(text) => void roomChat.sendMessage(text)}
+          />
+        </div>
       )}
 
-      {/* GAME OVER PODIUM MODAL (z-[60]) — waits until token lands + celebration beat finishes */}
       {state.phase === "game_over" && showGameOverModal && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 backdrop-blur-md">
-          <div className="animate-in zoom-in-95 duration-200 w-full max-w-md space-y-4 rounded-3xl border border-white/15 bg-[#2a2832] p-6 text-center shadow-2xl">
-            <Trophy className="mx-auto h-12 w-12 text-amber-400" />
-            <h2 className="text-2xl font-black text-white">Match Complete!</h2>
-            <p className="text-xs font-extrabold text-[#8ee04e]">
-              {state.winReason}
-            </p>
-            <div className="space-y-2 text-left">
-              {rankedStandings.map((p, i) => (
-                <div
-                  key={p.userId}
-                  className="flex items-center justify-between rounded-2xl bg-white/8 px-3.5 py-2.5"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className={`text-xs font-black ${
-                        i === 0
-                          ? "text-amber-400"
-                          : i === 1
-                            ? "text-slate-200"
-                            : i === 2
-                              ? "text-orange-400"
-                              : "text-slate-400"
-                      }`}
-                    >
-                      {formatOrdinalRank(i + 1)}
-                    </span>
-                    <span
-                      style={{ backgroundColor: p.color }}
-                      className="inline-block h-3.5 w-3.5 rounded-full border-2 border-white"
-                    />
-                    <span className="text-xs font-bold text-white">
-                      {p.userId === userId ? "You" : p.username}
-                    </span>
-                  </div>
-                  <span
-                    className={`text-xs font-black ${
-                      p.isBankrupt ? "text-rose-400" : "text-[#8ee04e]"
-                    }`}
-                  >
-                    {p.isBankrupt ? "Bankrupt" : formatBusinessCash(p.netWorth)}
-                  </span>
-                </div>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={onBackToRoom}
-              className="w-full cursor-pointer rounded-2xl bg-[#1885f2] py-3 text-xs font-black uppercase tracking-wider text-white shadow-[0_4px_0_#1463bd] transition hover:brightness-105 active:translate-y-0.5"
-            >
-              Return to Room
-            </button>
-          </div>
-        </div>
+        <Standings state={state} userId={userId} onBack={onBackToRoom} />
       )}
     </div>
   );

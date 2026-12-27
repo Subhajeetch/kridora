@@ -1,0 +1,334 @@
+.deed,
+.panel,
+.decision {
+  --space: clamp(7px, 4cqw, 19px);
+  --gap: clamp(4px, 2.6cqw, 14px);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: #122f40;
+  background: #fffcf6;
+  font-size: clamp(11px, 4.4cqw, 16px);
+  font-weight: 550;
+  line-height: 1.28;
+  font-variant-numeric: tabular-nums;
+  animation: reveal 200ms ease-out;
+}
+@keyframes reveal {
+  from {
+    opacity: 0.4;
+    transform: translateY(4px);
+  }
+}
+:is(.deed, .panel, .decision) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28em;
+  cursor: pointer;
+  font-weight: 750;
+  min-height: clamp(34px, 13cqw, 50px);
+  border-radius: clamp(8px, 3.5cqw, 14px);
+  background: #e5eceb;
+  transition:
+    transform 140ms,
+    filter 140ms;
+}
+:is(.deed, .panel, .decision) button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+:is(.deed, .panel, .decision) button:hover:enabled {
+  filter: brightness(0.95);
+}
+:is(.deed, .panel, .decision) button:active:enabled {
+  transform: scale(0.97);
+}
+:is(.deed, .panel, .decision) button svg {
+  width: 1.24em;
+  height: 1.24em;
+  stroke-width: 2.5;
+}
+:is(.deed, .panel, .decision) h2 {
+  font: 650 clamp(17px, 7.6cqw, 32px)/1.08 var(--font-display);
+  letter-spacing: -0.025em;
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+}
+:is(.deed, .panel, .decision) .primary {
+  color: white;
+  background: #096757;
+  box-shadow: 0 2px 0 #044a43;
+}
+:is(.deed, .panel, .decision) .destructive {
+  color: white;
+  background: #b13e38;
+}
+:is(.deed, .panel) .close {
+  min-height: 28px;
+  height: clamp(28px, 10cqw, 38px);
+  aspect-ratio: 1;
+  background: #ffffffb0;
+  border-radius: 50%;
+}
+.deedHeader {
+  display: flex;
+  align-items: center;
+  position: relative;
+  overflow: hidden;
+  padding: 0 var(--space);
+  min-height: 24cqw;
+  flex: 1 0 24%;
+}
+.deedHeader h2 {
+  font-size: clamp(18px, 9cqw, 42px);
+}
+.deedHeader > svg {
+  position: absolute;
+  right: 5%;
+  height: 96%;
+  width: 38%;
+  bottom: 0;
+}
+.deedHeader .close {
+  position: absolute;
+  top: 2.5cqw;
+  right: 2.5cqw;
+}
+.eyebrow {
+  display: block;
+  font-size: 0.84em;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  font-weight: 750;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 50cqw;
+  margin-bottom: 0.25em;
+}
+.deedBody {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex: 3 0 auto;
+  justify-content: space-evenly;
+  padding: var(--gap) var(--space) var(--space);
+  gap: var(--gap);
+}
+.metrics {
+  display: grid;
+  grid-template-columns: 1fr 1.22fr;
+}
+.metrics > div {
+  display: grid;
+  gap: 0.15em;
+}
+.metrics > div + div {
+  border-left: 1px solid #d1dcd7;
+  padding-left: var(--space);
+}
+.metrics span,
+.hint,
+.note,
+.decision p,
+.setHint {
+  color: #486071;
+}
+.metrics strong {
+  display: flex;
+  gap: 0.23em;
+  align-items: center;
+  font-size: clamp(16px, 7cqw, 32px);
+  letter-spacing: -0.045em;
+  line-height: 1.1;
+}
+.metrics strong b,
+.complete {
+  color: #096757;
+}
+.hint,
+.complete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3em;
+}
+.complete {
+  justify-content: flex-start;
+}
+.setHint {
+  font-size: 0.93em;
+}
+.rents {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+}
+.rents > div {
+  display: grid;
+  justify-items: center;
+  padding: 0.48em 0;
+  background: #eef1ed;
+  border-radius: 0.5em;
+}
+.rents span {
+  font-size: 0.81em;
+}
+.rents [data-current="true"] {
+  background: #c4efdf;
+  color: #075644;
+}
+.actions {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  gap: var(--gap);
+}
+.actions button {
+  flex: 1;
+  font-size: clamp(11px, 4.6cqw, 17px);
+}
+.actions button:last-child {
+  flex: 1.55;
+}
+.panel,
+.decision {
+  padding: var(--space);
+  gap: var(--gap);
+}
+.title,
+.listing {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.panel .close {
+  background: #e5eceb;
+}
+.panel .small,
+.decision .small {
+  padding: 0 0.8em;
+  min-height: clamp(26px, 10cqw, 36px);
+  font-size: 0.94em;
+}
+.list {
+  flex: 1 1 auto;
+  min-height: 32px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.list > :is(button, div),
+.property {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  font-size: 0.96em;
+}
+.list > :is(button, div) {
+  width: 100%;
+  min-height: clamp(32px, 13cqw, 54px);
+  padding: 0 0.4em;
+  background: transparent;
+  justify-content: flex-start;
+  border-radius: 0;
+  border-bottom: 1px solid #dce3e1;
+  text-align: left;
+}
+.list > button:hover,
+.list > button[aria-pressed="true"] {
+  background: #d2f6e9;
+  border-radius: 0.5em;
+}
+.list button > strong:not(.property) {
+  margin-right: auto;
+}
+.list i,
+.property i {
+  height: 1.05em;
+  width: 0.65em;
+  border-radius: 0.2em;
+  flex-shrink: 0;
+}
+.list span,
+.property small {
+  font-weight: 550;
+  color: #425865;
+}
+.listing {
+  border-radius: 0.7em;
+  background: #e6f1ed;
+  padding: 0.6em 0.75em;
+}
+.property small {
+  font-size: 0.9em;
+}
+.decision {
+  justify-content: center;
+  text-align: center;
+  align-items: center;
+}
+.decision > svg {
+  width: 24%;
+  height: 24%;
+  min-height: 24px;
+}
+.decision > button {
+  width: 100%;
+}
+.bank {
+  position: absolute;
+  inset: 7% 7% 11%;
+}
+.notice {
+  position: absolute;
+  left: -4%;
+  right: -4%;
+  bottom: -8%;
+  padding: 0.7em;
+  border-radius: 0.85em;
+  text-align: center;
+  background: #fffdf5;
+  box-shadow: 0 2px 5px #14334624;
+  font-size: clamp(11px, 4.5cqw, 19px);
+  font-weight: 700;
+  line-height: 1.28;
+  color: #163948;
+  overflow-wrap: anywhere;
+  animation: reveal 220ms ease-out;
+}
+@container (width < 246px) {
+  .deedBody,
+  .panel,
+  .decision {
+    --space: 7px;
+    --gap: 4px;
+  }
+  .deedHeader {
+    min-height: 42px;
+  }
+  .metrics strong {
+    font-size: 14px;
+  }
+  .rents > div {
+    padding: 0.22em 0;
+  }
+  .setHint {
+    font-size: 10px;
+  }
+  .list > :is(button, div) {
+    min-height: 30px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .deed,
+  .panel,
+  .decision,
+  .notice {
+    animation: none;
+  }
+}

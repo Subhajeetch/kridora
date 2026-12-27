@@ -6,13 +6,16 @@ import {
   BUSINESS_PUCK_COLORS,
   BUSINESS_START_SALARY,
   businessActionSchema,
+  businessPropertyValue,
+  canSellBusinessProperty,
   businessUpdateSettingsSchema,
   canSurviveCharge,
   computeBusinessTileRent,
   computePropertySellRefund,
   emptySchema,
   formatBusinessNotice,
-  formatOrdinalRank,
+  canCallBusinessAuction,
+  hasBusinessTradePartner,
   getColorGroupProgress,
   isPlayerActive,
   sortBusinessStandings,
@@ -38,15 +41,9 @@ const PLACEMENT_REWARDS = [
   { xp: 35, rings: 5 },
 ] as const;
 
-const MYSTERY_EVENTS = [
-  { label: "bank dividend", cashDelta: 200 },
-  { label: "trade bonus", cashDelta: 150 },
-  { label: "startup payout", cashDelta: 250 },
-  { label: "tourism bonus", cashDelta: 120 },
-  { label: "audit fee", cashDelta: -120 },
-  { label: "port tariff", cashDelta: -100 },
-  { label: "city tax", cashDelta: -150 },
-] as const;
+const MYSTERY_PAYMENT = 25;
+const MYSTERY_CREDITS = [120, 150, 200, 250];
+const MYSTERY_FEES = [100, 120, 150];
 
 function cryptoRandInt(maxExclusive: number): number {
   const buf = new Uint32Array(1);
@@ -59,20 +56,56 @@ function cryptoRandInt(maxExclusive: number): number {
   return value % maxExclusive;
 }
 
-function createShuffledDiceBag(): number[] {
-  const bag: number[] = [];
-  for (let repeat = 0; repeat < 3; repeat++) {
-    for (let face = 1; face <= 6; face++) {
-      bag.push(face);
-    }
-  }
+function shuffle<T>(bag: T[]): T[] {
   for (let i = bag.length - 1; i > 0; i--) {
     const j = cryptoRandInt(i + 1);
-    const tmp = bag[i]!;
-    bag[i] = bag[j]!;
-    bag[j] = tmp;
+    [bag[i], bag[j]] = [bag[j]!, bag[i]!];
   }
   return bag;
+}
+
+function createShuffledDiceBag(): number[] {
+  return shuffle(Array.from({ length: 18 }, (_, index) => (index % 6) + 1));
+}
+
+type MysteryCard = NonNullable<BusinessState["mysteryBag"]>[number];
+
+function drawMystery(state: BusinessState): MysteryCard {
+  const cooldown = state.mysteryJailCooldown ?? 0;
+  if (!state.mysteryBag?.length) {
+    // A fixed mix limits streaks. Choose the jail slot separately so even
+    // across reshuffles there are at least six other draws between sentences.
+    const cards = shuffle<MysteryCard>([
+      "receive",
+      "receive",
+      "receive",
+      "receive",
+      "receive",
+      "receive",
+      "receive",
+      "receive",
+      "pay",
+      "pay",
+      "pay",
+      "pay",
+      "pay",
+      "travel",
+      "travel",
+      "travel",
+      "travel",
+      "everyone",
+      "everyone",
+    ]);
+    cards.splice(
+      cooldown + cryptoRandInt(cards.length + 1 - cooldown),
+      0,
+      "jail",
+    );
+    state.mysteryBag = cards;
+  }
+  const card = state.mysteryBag.shift()!;
+  state.mysteryJailCooldown = card === "jail" ? 6 : Math.max(0, cooldown - 1);
+  return card;
 }
 
 function drawFairDie(state: BusinessState): number {
@@ -122,8 +155,6 @@ function pushNotice(state: BusinessState, opts: NoticeOptions): void {
 
 function recalculateNetWorths(state: BusinessState): void {
   for (const player of state.players) {
-    // Finished players keep their frozen winning net worth
-    if (player.finishRank !== null) continue;
     if (player.isBankrupt) {
       player.netWorth = 0;
       continue;
@@ -133,10 +164,7 @@ function recalculateNetWorths(state: BusinessState): void {
       if (prop.ownerId === player.userId) {
         const tile = BUSINESS_BOARD[prop.tileIndex];
         if (!tile || !tile.cost) continue;
-        worth += tile.cost;
-        if (prop.level > 0 && tile.upgradeCost) {
-          worth += prop.level * tile.upgradeCost;
-        }
+        worth += businessPropertyValue(tile, prop.level);
       }
     }
     player.netWorth = worth;
@@ -185,9 +213,11 @@ function bankruptPlayer(
   player.inJail = false;
   player.jailTurns = 0;
   releasePlayerProperties(state, player.userId);
-  state.pendingDebt = null;
-  state.bonusRollPending = false;
-  state.consecutiveSixes = 0;
+  if (state.players[state.turnIndex] === player) {
+    state.pendingDebt = null;
+    state.bonusRollPending = false;
+    state.consecutiveSixes = 0;
+  }
 
   if (reasonTemplate) {
     pushNotice(state, {
@@ -237,12 +267,6 @@ function advanceTurnOrBonus(state: BusinessState): void {
   ) {
     state.bonusRollPending = false;
     state.turnSubPhase = "awaiting_roll";
-    pushNotice(state, {
-      template: "{actor} {v:get|gets} a bonus roll!",
-      tone: "info",
-      actorId: current.userId,
-      playerColor: current.color,
-    });
     return;
   }
 
@@ -273,7 +297,7 @@ function advanceTurnOrBonus(state: BusinessState): void {
       } else {
         candidate.inJail = false;
         pushNotice(state, {
-          template: "{actor} finished Jail — free next turn!",
+          template: "{actor} can play next turn",
           tone: "info",
           actorId: candidate.userId,
           playerColor: candidate.color,
@@ -289,170 +313,168 @@ function advanceTurnOrBonus(state: BusinessState): void {
   }
 }
 
-/**
- * Evaluates podium finishes & match completion.
- * - Any active player reaching targetNetWorth gets the next podium rank (1st, 2nd, 3rd),
- *   freezes their net worth, releases their deeds, and triggers victory sound/confetti.
- * - Match continues until <= 1 active player remains!
- * Returns `{ matchEnded, activePlayerFinished }`.
- */
-async function evaluateStandingsAndVictory(
-  state: BusinessState,
-  ctx: GameActionContext<BusinessState>,
-): Promise<{ matchEnded: boolean; activePlayerFinished: boolean }> {
-  if (state.phase !== "playing") {
-    return { matchEnded: true, activePlayerFinished: true };
-  }
+function finishIfNeeded(state: BusinessState): boolean {
   recalculateNetWorths(state);
-
-  const activePlayerBefore = state.players[state.turnIndex] ?? null;
-  let activePlayerFinished = false;
-
-  // Award podium ranks to any active players who just hit targetNetWorth
-  const newlyFinished = state.players
-    .filter(
-      (p) => isPlayerActive(p) && p.netWorth >= state.settings.targetNetWorth,
-    )
-    .sort((a, b) => b.netWorth - a.netWorth);
-
-  for (const finisher of newlyFinished) {
-    const existingFinishedCount = state.players.filter(
-      (p) => p.finishRank !== null,
-    ).length;
-    const rank = existingFinishedCount + 1;
-    finisher.finishRank = rank;
-    finisher.inJail = false;
-    finisher.jailTurns = 0;
-    releasePlayerProperties(state, finisher.userId);
-
-    if (activePlayerBefore?.userId === finisher.userId) {
-      activePlayerFinished = true;
-      state.bonusRollPending = false;
-      state.consecutiveSixes = 0;
-      state.pendingDebt = null;
-      state.auctionTrade = null;
-    }
-
-    state.latestFinisher = {
-      eventId: makeId("fin"),
-      userId: finisher.userId,
-      username: finisher.username,
-      rank,
-      color: finisher.color,
-      timestamp: Date.now(),
-    };
-
-    pushNotice(state, {
-      template: `{actor} finished ${formatOrdinalRank(rank)} Place! 🏆`,
-      tone: "cash",
-      actorId: finisher.userId,
-      playerColor: finisher.color,
-    });
-  }
-
-  // Match ends ONLY when <= 1 active player remains who hasn't finished or gone bankrupt
-  const remainingActive = state.players.filter(isPlayerActive);
-  if (remainingActive.length > 1) {
-    return { matchEnded: false, activePlayerFinished };
-  }
+  const active = state.players.filter(isPlayerActive);
+  const reachedGoal = active.some(
+    (p) => p.netWorth >= state.settings.targetNetWorth,
+  );
+  if (!reachedGoal && active.length > 1) return false;
 
   const ranked = sortBusinessStandings(state.players);
-  const champion = ranked[0] ?? null;
-
+  ranked.forEach((p, idx) => {
+    p.finishRank = idx + 1;
+  });
   state.phase = "game_over";
   state.bonusRollPending = false;
   state.consecutiveSixes = 0;
   state.auctionTrade = null;
   state.pendingDebt = null;
-  state.winnerUserId = champion?.userId ?? null;
-  state.winReason =
-    champion?.finishRank === 1
-      ? `Reached $${state.settings.targetNetWorth.toLocaleString()} Net Worth!`
-      : "Last Solvent Tycoon Standing!";
-
-  if (champion && newlyFinished.length === 0) {
-    pushNotice(state, {
-      template: "{actor} won the match! 🏆",
-      tone: "cash",
-      actorId: champion.userId,
-      playerColor: champion.color,
-    });
-  }
-
-  await ctx.completeMatch({
-    winnerUserId: champion?.userId ?? null,
-    placements: ranked.map((p, idx) => {
-      const reward =
-        PLACEMENT_REWARDS[idx] ??
-        PLACEMENT_REWARDS[PLACEMENT_REWARDS.length - 1]!;
-      return {
-        userId: p.userId,
-        placement: idx + 1,
-        xpReward: reward.xp,
-        ringsReward: reward.rings,
-      };
-    }),
-  });
-
-  return { matchEnded: true, activePlayerFinished: true };
+  state.winnerUserId = ranked[0]?.userId ?? null;
+  state.winReason = reachedGoal
+    ? `Reached the $${state.settings.targetNetWorth.toLocaleString()} goal`
+    : "Last player standing";
+  return true;
 }
 
-/**
- * Charges `player` an involuntary fee (rent or Mystery bank fee).
- * - If `player.cash - amount > -$600`: pays immediately (allowing negative overdraft down to -$599).
- * - If `player.cash - amount <= -$600`:
- *   - If selling deeds can keep cash > -$600 -> enters `debt_resolution`.
- *   - Otherwise -> auto-bankrupts immediately (zero dead-end click!).
- */
+function finishTurn(state: BusinessState): void {
+  if (!finishIfNeeded(state)) advanceTurnOrBonus(state);
+}
+
+function openAuction(
+  state: BusinessState,
+  player: BusinessPlayer,
+  tileIndex: number,
+  custom: boolean,
+): void {
+  state.turnSubPhase = "auction_trade";
+  state.auctionTrade = {
+    listingId: makeId("listing"),
+    custom,
+    hostUserId: player.userId,
+    hostTileIndex: tileIndex,
+    offers: [],
+    declinedUserIds: [],
+  };
+  pushNotice(state, {
+    template: `{actor} listed ${BUSINESS_BOARD[tileIndex]!.name} for trade`,
+    tone: "trade",
+    actorId: player.userId,
+    playerColor: player.color,
+  });
+}
+
+function closeAuction(state: BusinessState): void {
+  const custom = state.auctionTrade?.custom;
+  state.auctionTrade = null;
+  if (finishIfNeeded(state)) return;
+  if (custom) state.turnSubPhase = "awaiting_roll";
+  else advanceTurnOrBonus(state);
+}
+
+function closeIfNoBidders(state: BusinessState): boolean {
+  const trade = state.auctionTrade;
+  if (
+    !trade ||
+    state.players.some(
+      (p) =>
+        p.userId !== trade.hostUserId &&
+        isPlayerActive(p) &&
+        !trade.declinedUserIds.includes(p.userId) &&
+        getPlayerOwnedTiles(state, p.userId).length > 0,
+    )
+  )
+    return false;
+  pushNotice(state, { template: "Auction closed", tone: "info" });
+  closeAuction(state);
+  return true;
+}
+
+function otherPlayers(
+  state: BusinessState,
+  payer: BusinessPlayer,
+): BusinessPlayer[] {
+  return state.players.filter((p) => p !== payer && isPlayerActive(p));
+}
+
+// Credit only money actually collected. On insolvency split any remaining
+// whole dollars in seat order so a partial payout never creates money.
+function creditPayment(
+  state: BusinessState,
+  payer: BusinessPlayer,
+  creditorId: string,
+  amount: number,
+): void {
+  if (creditorId === "bank") return;
+  const recipients = otherPlayers(state, payer).filter(
+    (p) => creditorId === "everyone" || p.userId === creditorId,
+  );
+  recipients.forEach((recipient, i) => {
+    recipient.cash +=
+      Math.floor(amount / recipients.length) +
+      Number(i < amount % recipients.length);
+  });
+}
+
+function settlePayment(
+  state: BusinessState,
+  payer: BusinessPlayer,
+  amount: number,
+  creditorId: string,
+  reason: string,
+): void {
+  payer.cash -= amount;
+  creditPayment(state, payer, creditorId, amount);
+  const creditor = state.players.find((p) => p.userId === creditorId);
+  if (creditor) {
+    state.lastTransaction = {
+      payerId: payer.userId,
+      payerName: payer.username,
+      payeeId: creditor.userId,
+      payeeName: creditor.username,
+      amount,
+      tileName: reason,
+      timestamp: Date.now(),
+    };
+  }
+  pushNotice(state, {
+    template:
+      creditorId === "bank"
+        ? `{actor} paid $${amount} to the bank`
+        : creditorId === "everyone"
+          ? `{actor} paid $${MYSTERY_PAYMENT} to each player`
+          : `{actor} paid {target} $${amount} rent`,
+    tone: "danger",
+    actorId: payer.userId,
+    targetId: creditor?.userId,
+    playerColor: payer.color,
+  });
+  state.pendingDebt = null;
+  finishTurn(state);
+}
+
 function chargePlayerOrResolve(
   state: BusinessState,
   player: BusinessPlayer,
   amount: number,
-  creditorId: string | "bank",
+  creditorId: string,
   reason: string,
-): "paid" | "debt" | "bankrupt" {
+): void {
   if (canSurviveCharge(player.cash, amount)) {
-    player.cash -= amount;
-    if (creditorId !== "bank") {
-      const owner = state.players.find((p) => p.userId === creditorId);
-      if (owner) owner.cash += amount;
-    }
-    recalculateNetWorths(state);
-    return "paid";
+    settlePayment(state, player, amount, creditorId, reason);
+    return;
   }
-
-  // Check whether selling owned deeds can rescue the player above -$600
   const maxRecoverable =
     player.cash + computeTotalLiquidationValue(state, player.userId);
   if (canSurviveCharge(maxRecoverable, amount)) {
     state.pendingDebt = { amount, creditorId, reason };
     state.turnSubPhase = "debt_resolution";
-    pushNotice(state, {
-      template: `{actor} {v:owe|owes} $${amount} — sell deeds to stay above -$600`,
-      tone: "danger",
-      actorId: player.userId,
-      playerColor: player.color,
-    });
-    recalculateNetWorths(state);
-    return "debt";
+    return;
   }
-
-  // Cannot possibly stay above -$600 even after selling everything -> instant bankruptcy!
-  if (creditorId !== "bank") {
-    const owner = state.players.find((p) => p.userId === creditorId);
-    const salvageable = Math.max(0, maxRecoverable - BUSINESS_BANKRUPT_LIMIT);
-    const payout = Math.min(amount, salvageable);
-    if (owner && payout > 0) {
-      owner.cash += payout;
-    }
-  }
-  bankruptPlayer(
-    state,
-    player,
-    `{actor} hit -$600 (${reason}) and went bankrupt!`,
-  );
-  recalculateNetWorths(state);
-  return "bankrupt";
+  const salvageable = Math.max(0, maxRecoverable - BUSINESS_BANKRUPT_LIMIT);
+  creditPayment(state, player, creditorId, Math.min(amount, salvageable));
+  bankruptPlayer(state, player, "{actor} went bankrupt");
+  finishTurn(state);
 }
 
 function sendPlayerToJail(
@@ -484,14 +506,14 @@ function sendPlayerToJail(
   }
 }
 
-async function handleGameAction(
+function handleGameAction(
   state: BusinessState,
   action: BusinessActionPayload,
   userId: string,
   ctx: GameActionContext<BusinessState>,
-): Promise<boolean> {
+): boolean {
   const sender = state.players.find((p) => p.userId === userId);
-  if (!sender) return false;
+  if (!sender?.isConnected) return false;
 
   if (action.type === "send-chat") {
     ctx.sendRoomChat(action.text);
@@ -500,7 +522,18 @@ async function handleGameAction(
 
   if (state.phase !== "playing") return false;
 
-  // Rival actions during Auction Trade (only active non-finished rivals)
+  // A pre-update room may have an auction already open. Its first
+  // listing uses a stable ID until the next listing gets a fresh one.
+  // Bind every bid, pass and acceptance to the exact listing seen by the client.
+  if (
+    "listingId" in action &&
+    (!state.auctionTrade ||
+      action.listingId !==
+        (state.auctionTrade.listingId ?? legacyListingId(state)))
+  )
+    return false;
+
+  // Rival actions during Auction Trade
   if (
     state.turnSubPhase === "auction_trade" &&
     state.auctionTrade &&
@@ -546,28 +579,9 @@ async function handleGameAction(
         state.auctionTrade.declinedUserIds.push(sender.userId);
       }
 
-      const eligibleRivals = state.players.filter(
-        (p) =>
-          isPlayerActive(p) &&
-          p.userId !== state.auctionTrade?.hostUserId &&
-          getPlayerOwnedTiles(state, p.userId).length > 0,
-      );
-      const allDeclined =
-        state.auctionTrade.offers.length === 0 &&
-        eligibleRivals.every((r) =>
-          state.auctionTrade?.declinedUserIds.includes(r.userId),
-        );
-
-      if (allDeclined) {
-        state.auctionTrade = null;
+      if (!closeIfNoBidders(state)) {
         pushNotice(state, {
-          template: "Everyone passed — Auction closed",
-          tone: "info",
-        });
-        advanceTurnOrBonus(state);
-      } else {
-        pushNotice(state, {
-          template: "{actor} passed on Auction",
+          template: "{actor} passed on the auction",
           tone: "info",
           actorId: sender.userId,
           playerColor: sender.color,
@@ -599,7 +613,7 @@ async function handleGameAction(
       activePlayer.jailTurns = 0;
       recalculateNetWorths(state);
       pushNotice(state, {
-        template: `{actor} paid $${BUSINESS_BAIL_COST} bail & left Jail`,
+        template: `{actor} paid $${BUSINESS_BAIL_COST} bail`,
         tone: "cash",
         actorId: activePlayer.userId,
         playerColor: activePlayer.color,
@@ -613,12 +627,23 @@ async function handleGameAction(
         return false;
       }
       pushNotice(state, {
-        template: `{actor} {v:stay|stays} in Jail (${activePlayer.jailTurns} rounds)`,
+        template: `{actor} stayed in jail`,
         tone: "jail",
         actorId: activePlayer.userId,
         playerColor: activePlayer.color,
       });
       advanceTurnOrBonus(state);
+      return true;
+    }
+
+    case "call-auction": {
+      if (
+        !canCallBusinessAuction(state, activePlayer) ||
+        state.properties[action.tileIndex]?.ownerId !== userId
+      )
+        return false;
+      activePlayer.hasCalledAuction = true;
+      openAuction(state, activePlayer, action.tileIndex, true);
       return true;
     }
 
@@ -643,12 +668,11 @@ async function handleGameAction(
             toTile: JAIL_TILE_INDEX,
             passedStart: false,
             sentToJail: true,
-            isBonusRoll: false,
           };
           sendPlayerToJail(
             state,
             activePlayer,
-            "{actor} rolled 3×6 — sent to Jail!",
+            "{actor} rolled three sixes and went to jail",
           );
           return true;
         }
@@ -675,168 +699,121 @@ async function handleGameAction(
         toTile,
         passedStart,
         sentToJail: false,
-        isBonusRoll: state.bonusRollPending,
       };
 
-      const landedTile = BUSINESS_BOARD[toTile]!;
-      recalculateNetWorths(state);
+      // Salary can win the game before any landing decision or rent.
+      if (passedStart && finishIfNeeded(state)) return true;
 
-      // If passing START alone pushed the active player to targetNetWorth, award rank right away!
-      if (activePlayer.netWorth >= state.settings.targetNetWorth) {
-        const { matchEnded } = await evaluateStandingsAndVictory(state, ctx);
-        if (!matchEnded) advanceTurnOrBonus(state);
-        return true;
-      }
-
-      if (PURCHASABLE_TYPES.has(landedTile.type)) {
-        const prop = state.properties[toTile]!;
-
-        if (!prop.ownerId) {
-          state.turnSubPhase = "buy_or_pass";
+      let landedTile = BUSINESS_BOARD[toTile]!;
+      if (landedTile.type === "chance") {
+        const card = drawMystery(state);
+        if (card === "receive") {
+          const amount =
+            MYSTERY_CREDITS[cryptoRandInt(MYSTERY_CREDITS.length)]!;
+          activePlayer.cash += amount;
+          pushNotice(state, {
+            template: `{actor} received $${amount} from the bank`,
+            tone: "cash",
+            actorId: userId,
+            playerColor: activePlayer.color,
+          });
+          finishTurn(state);
           return true;
         }
-
-        if (prop.ownerId === activePlayer.userId) {
-          if (canUpgradeCity(state, activePlayer, toTile)) {
-            state.turnSubPhase = "upgrade_or_skip";
-            return true;
-          }
-          const { matchEnded } = await evaluateStandingsAndVictory(state, ctx);
-          if (!matchEnded) advanceTurnOrBonus(state);
-          return true;
-        }
-
-        const owner = state.players.find((p) => p.userId === prop.ownerId);
-        const rent = computeBusinessTileRent(state.properties, toTile);
-        if (owner && rent > 0) {
-          const outcome = chargePlayerOrResolve(
+        if (card === "pay") {
+          chargePlayerOrResolve(
             state,
             activePlayer,
-            rent,
+            MYSTERY_FEES[cryptoRandInt(MYSTERY_FEES.length)]!,
+            "bank",
+            "Bank payment",
+          );
+          return true;
+        }
+        if (card === "everyone") {
+          const amount =
+            MYSTERY_PAYMENT * otherPlayers(state, activePlayer).length;
+          chargePlayerOrResolve(
+            state,
+            activePlayer,
+            amount,
+            "everyone",
+            `$${MYSTERY_PAYMENT} per player`,
+          );
+          return true;
+        }
+
+        // Stop at Mystery first, then jump without passing Start. Resolve the
+        // destination through the same rent, purchase, upgrade and bail rules.
+        state.lastRoll.viaMystery = toTile;
+        if (card === "jail") {
+          landedTile = BUSINESS_BOARD[JAIL_TILE_INDEX]!;
+          state.lastRoll.sentToJail = true;
+        } else {
+          const destinations = BUSINESS_BOARD.filter(
+            (t) => t.index > toTile && PURCHASABLE_TYPES.has(t.type),
+          );
+          landedTile = destinations[cryptoRandInt(destinations.length)]!;
+          pushNotice(state, {
+            template: `{actor} travelled to ${landedTile.name}`,
+            tone: "info",
+            actorId: userId,
+            playerColor: activePlayer.color,
+          });
+        }
+        activePlayer.position = landedTile.index;
+        state.lastRoll.toTile = landedTile.index;
+      }
+
+      const index = landedTile.index;
+      const prop = state.properties[index];
+      if (prop) {
+        const owner = state.players.find(
+          (p) => p.userId === prop.ownerId && isPlayerActive(p),
+        );
+        if (!owner) {
+          prop.ownerId = null;
+          prop.level = 0;
+          state.turnSubPhase = "buy_or_pass";
+        } else if (owner !== activePlayer) {
+          chargePlayerOrResolve(
+            state,
+            activePlayer,
+            computeBusinessTileRent(state.properties, index),
             owner.userId,
             `Rent at ${landedTile.name}`,
           );
-          if (outcome === "paid") {
-            state.lastTransaction = {
-              payerId: activePlayer.userId,
-              payerName: activePlayer.username,
-              payeeId: owner.userId,
-              payeeName: owner.username,
-              amount: rent,
-              tileName: landedTile.name,
-              timestamp: Date.now(),
-            };
-            pushNotice(state, {
-              template: `{actor} paid {target} $${rent} rent`,
-              tone: "danger",
-              actorId: activePlayer.userId,
-              targetId: owner.userId,
-              playerColor: activePlayer.color,
-            });
-            const { matchEnded } = await evaluateStandingsAndVictory(
-              state,
-              ctx,
-            );
-            if (!matchEnded) advanceTurnOrBonus(state);
-          } else if (outcome === "bankrupt") {
-            const { matchEnded } = await evaluateStandingsAndVictory(
-              state,
-              ctx,
-            );
-            if (!matchEnded) advanceTurnOrBonus(state);
-          }
-          return true;
-        }
-      }
-
-      if (landedTile.type === "chance") {
-        const card = MYSTERY_EVENTS[cryptoRandInt(MYSTERY_EVENTS.length)]!;
-        if (card.cashDelta >= 0) {
-          activePlayer.cash += card.cashDelta;
-          recalculateNetWorths(state);
-          pushNotice(state, {
-            template: `{actor} got $${card.cashDelta} (${card.label})`,
-            tone: "cash",
-            actorId: activePlayer.userId,
-            playerColor: activePlayer.color,
-          });
-          const { matchEnded } = await evaluateStandingsAndVictory(state, ctx);
-          if (!matchEnded) advanceTurnOrBonus(state);
+        } else if (canUpgradeCity(state, activePlayer, index)) {
+          state.turnSubPhase = "upgrade_or_skip";
         } else {
-          const amt = Math.abs(card.cashDelta);
-          const outcome = chargePlayerOrResolve(
-            state,
-            activePlayer,
-            amt,
-            "bank",
-            card.label,
-          );
-          if (outcome === "paid") {
-            pushNotice(state, {
-              template: `{actor} paid $${amt} to bank (${card.label})`,
-              tone: "danger",
-              actorId: activePlayer.userId,
-              playerColor: activePlayer.color,
-            });
-            const { matchEnded } = await evaluateStandingsAndVictory(
-              state,
-              ctx,
-            );
-            if (!matchEnded) advanceTurnOrBonus(state);
-          } else if (outcome === "bankrupt") {
-            const { matchEnded } = await evaluateStandingsAndVictory(
-              state,
-              ctx,
-            );
-            if (!matchEnded) advanceTurnOrBonus(state);
-          }
+          finishTurn(state);
         }
         return true;
       }
 
       if (landedTile.type === "jail") {
-        sendPlayerToJail(state, activePlayer, "{actor} landed in Jail!");
+        sendPlayerToJail(state, activePlayer, "{actor} went to jail");
         return true;
       }
-
       if (landedTile.type === "auction_tax") {
-        const myOwned = getPlayerOwnedTiles(state, activePlayer.userId);
-        const rivalHasDeeds = state.players.some(
-          (p) =>
-            isPlayerActive(p) &&
-            p.userId !== activePlayer.userId &&
-            getPlayerOwnedTiles(state, p.userId).length > 0,
-        );
-
-        if (myOwned.length > 0 && rivalHasDeeds) {
-          state.turnSubPhase = "auction_trade";
-          state.auctionTrade = {
-            hostUserId: activePlayer.userId,
-            hostTileIndex: myOwned[0]!,
-            offers: [],
-            declinedUserIds: [],
-          };
-          pushNotice(state, {
-            template: "{actor} opened Auction!",
-            tone: "trade",
-            actorId: activePlayer.userId,
-            playerColor: activePlayer.color,
-          });
+        if (hasBusinessTradePartner(state, userId)) {
+          openAuction(
+            state,
+            activePlayer,
+            getPlayerOwnedTiles(state, userId)[0]!,
+            false,
+          );
           return true;
         }
-
         activePlayer.cash += BUSINESS_AUCTION_BONUS;
-        recalculateNetWorths(state);
         pushNotice(state, {
-          template: `{actor} got $${BUSINESS_AUCTION_BONUS} Auction bonus`,
+          template: `{actor} received $${BUSINESS_AUCTION_BONUS} at Auction`,
           tone: "cash",
-          actorId: activePlayer.userId,
+          actorId: userId,
           playerColor: activePlayer.color,
         });
       }
-
-      const { matchEnded } = await evaluateStandingsAndVictory(state, ctx);
-      if (!matchEnded) advanceTurnOrBonus(state);
+      finishTurn(state);
       return true;
     }
 
@@ -858,15 +835,14 @@ async function handleGameAction(
       );
       pushNotice(state, {
         template: monopolyCheck.hasMonopoly
-          ? `{actor} bought ${tile.name} — Set complete!`
+          ? `{actor} bought ${tile.name} and completed the set`
           : `{actor} bought ${tile.name} ($${tile.cost})`,
         tone: "cash",
         actorId: activePlayer.userId,
         playerColor: activePlayer.color,
       });
 
-      const { matchEnded } = await evaluateStandingsAndVictory(state, ctx);
-      if (!matchEnded) advanceTurnOrBonus(state);
+      finishTurn(state);
       return true;
     }
 
@@ -879,8 +855,7 @@ async function handleGameAction(
         actorId: activePlayer.userId,
         playerColor: activePlayer.color,
       });
-      const { matchEnded } = await evaluateStandingsAndVictory(state, ctx);
-      if (!matchEnded) advanceTurnOrBonus(state);
+      finishTurn(state);
       return true;
     }
 
@@ -911,32 +886,22 @@ async function handleGameAction(
         playerColor: activePlayer.color,
       });
 
-      const { matchEnded, activePlayerFinished } =
-        await evaluateStandingsAndVictory(state, ctx);
-      if (!matchEnded && (isLandingUpgrade || activePlayerFinished)) {
-        advanceTurnOrBonus(state);
-      }
+      if (isLandingUpgrade) finishTurn(state);
+      else recalculateNetWorths(state);
       return true;
     }
 
     case "skip-upgrade": {
       if (state.turnSubPhase !== "upgrade_or_skip") return false;
-      const { matchEnded } = await evaluateStandingsAndVictory(state, ctx);
-      if (!matchEnded) advanceTurnOrBonus(state);
+      finishTurn(state);
       return true;
     }
 
     case "sell-property": {
-      const prop = state.properties[action.tileIndex];
-      const tile = BUSINESS_BOARD[action.tileIndex];
-      if (
-        !prop ||
-        !tile ||
-        prop.ownerId !== activePlayer.userId ||
-        !tile.cost
-      ) {
+      if (!canSellBusinessProperty(state, userId, action.tileIndex))
         return false;
-      }
+      const prop = state.properties[action.tileIndex]!;
+      const tile = BUSINESS_BOARD[action.tileIndex]!;
 
       const refund = computePropertySellRefund(tile, prop.level);
       prop.ownerId = null;
@@ -961,15 +926,12 @@ async function handleGameAction(
       if (!prop || !tile || prop.ownerId !== activePlayer.userId) return false;
       if (state.auctionTrade.hostTileIndex === action.tileIndex) return false;
 
-      state.auctionTrade.hostTileIndex = action.tileIndex;
-      state.auctionTrade.offers = [];
-      state.auctionTrade.declinedUserIds = [];
-      pushNotice(state, {
-        template: `{actor} listed ${tile.name} for trade`,
-        tone: "trade",
-        actorId: activePlayer.userId,
-        playerColor: activePlayer.color,
-      });
+      openAuction(
+        state,
+        activePlayer,
+        action.tileIndex,
+        state.auctionTrade.custom,
+      );
       return true;
     }
 
@@ -1008,9 +970,6 @@ async function handleGameAction(
       rivalProp.ownerId = activePlayer.userId;
       activePlayer.cash += BUSINESS_AUCTION_BONUS;
       rivalPlayer.cash += BUSINESS_AUCTION_BONUS;
-      state.auctionTrade = null;
-      recalculateNetWorths(state);
-
       pushNotice(state, {
         template: `{actor} traded ${hostTile.name} ⇄ ${rivalTile.name} with {target} (+$${BUSINESS_AUCTION_BONUS} each)`,
         tone: "cash",
@@ -1019,79 +978,49 @@ async function handleGameAction(
         playerColor: activePlayer.color,
       });
 
-      const { matchEnded } = await evaluateStandingsAndVictory(state, ctx);
-      if (!matchEnded) advanceTurnOrBonus(state);
+      closeAuction(state);
       return true;
     }
 
     case "auction-skip": {
-      if (state.turnSubPhase !== "auction_trade" || !state.auctionTrade) {
+      if (state.turnSubPhase !== "auction_trade" || !state.auctionTrade)
         return false;
-      }
-      state.auctionTrade = null;
       pushNotice(state, {
-        template: "{actor} closed Auction",
+        template: "{actor} closed the auction",
         tone: "info",
-        actorId: activePlayer.userId,
-        playerColor: activePlayer.color,
+        actorId: userId,
       });
-      advanceTurnOrBonus(state);
+      closeAuction(state);
       return true;
     }
 
     case "pay-debt": {
-      if (state.turnSubPhase !== "debt_resolution" || !state.pendingDebt) {
-        return false;
-      }
-      if (!canSurviveCharge(activePlayer.cash, state.pendingDebt.amount)) {
-        return false;
-      }
-
       const debt = state.pendingDebt;
-      activePlayer.cash -= debt.amount;
-      if (debt.creditorId !== "bank") {
-        const creditor = state.players.find(
-          (p) => p.userId === debt.creditorId,
-        );
-        if (creditor) {
-          creditor.cash += debt.amount;
-          state.lastTransaction = {
-            payerId: activePlayer.userId,
-            payerName: activePlayer.username,
-            payeeId: creditor.userId,
-            payeeName: creditor.username,
-            amount: debt.amount,
-            tileName: debt.reason,
-            timestamp: Date.now(),
-          };
-          pushNotice(state, {
-            template: `{actor} paid {target} $${debt.amount}`,
-            tone: "danger",
-            actorId: activePlayer.userId,
-            targetId: creditor.userId,
-            playerColor: activePlayer.color,
-          });
-        }
-      } else {
-        pushNotice(state, {
-          template: `{actor} paid $${debt.amount} to bank`,
-          tone: "danger",
-          actorId: activePlayer.userId,
-          playerColor: activePlayer.color,
-        });
-      }
-      state.pendingDebt = null;
-      recalculateNetWorths(state);
-      const { matchEnded } = await evaluateStandingsAndVictory(state, ctx);
-      if (!matchEnded) advanceTurnOrBonus(state);
+      if (
+        state.turnSubPhase !== "debt_resolution" ||
+        !debt ||
+        !canSurviveCharge(activePlayer.cash, debt.amount)
+      )
+        return false;
+      settlePayment(
+        state,
+        activePlayer,
+        debt.amount,
+        debt.creditorId,
+        debt.reason,
+      );
       return true;
     }
 
     case "declare-bankruptcy": {
-      if (state.turnSubPhase !== "debt_resolution") return false;
+      if (
+        state.turnSubPhase !== "debt_resolution" ||
+        !state.pendingDebt ||
+        canSurviveCharge(activePlayer.cash, state.pendingDebt.amount)
+      )
+        return false;
       bankruptPlayer(state, activePlayer, "{actor} went bankrupt!");
-      const { matchEnded } = await evaluateStandingsAndVictory(state, ctx);
-      if (!matchEnded) advanceTurnOrBonus(state);
+      finishTurn(state);
       return true;
     }
 
@@ -1100,8 +1029,24 @@ async function handleGameAction(
   }
 }
 
+function legacyListingId(state: BusinessState): string {
+  return `listing_${state.turnNumber}_${state.auctionTrade?.hostTileIndex}`;
+}
+
 function stripServerSecrets(state: BusinessState): BusinessState {
-  const { diceBag: _hiddenBag, ...publicState } = state;
+  const {
+    diceBag: _hiddenBag,
+    mysteryBag: _cards,
+    mysteryJailCooldown: _cooldown,
+    ...publicState
+  } = state;
+  if (publicState.auctionTrade && !publicState.auctionTrade.listingId) {
+    publicState.auctionTrade = {
+      ...publicState.auctionTrade,
+      listingId: legacyListingId(state),
+      custom: false,
+    };
+  }
   return publicState;
 }
 
@@ -1135,6 +1080,7 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
       jailTurns: 0,
       isBankrupt: false,
       bankruptOrder: null,
+      hasCalledAuction: false,
       finishRank: null,
       isConnected: true,
     }));
@@ -1158,7 +1104,6 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
       auctionTrade: null,
       pendingDebt: null,
       lastTransaction: null,
-      latestFinisher: null,
       turnNotices: [],
       statusMessage: "Waiting for host to start the match...",
       winnerUserId: null,
@@ -1237,7 +1182,6 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
       state.auctionTrade = null;
       state.pendingDebt = null;
       state.lastTransaction = null;
-      state.latestFinisher = null;
       state.turnNotices = [];
       for (const p of state.players) {
         p.cash = state.settings.startingCash;
@@ -1247,16 +1191,10 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
         p.jailTurns = 0;
         p.isBankrupt = false;
         p.bankruptOrder = null;
+        p.hasCalledAuction = false;
         p.finishRank = null;
       }
-      if (state.players[0]) {
-        pushNotice(state, {
-          template: "{actorPoss} turn!",
-          tone: "info",
-          actorId: state.players[0].userId,
-          playerColor: state.players[0].color,
-        });
-      }
+      state.hostUserId = userId;
       ctx.setState(state);
       ctx.broadcastState();
       return stripServerSecrets(state);
@@ -1264,10 +1202,28 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
 
     if (action === "action") {
       const parsedAction = businessActionSchema.parse(rawPayload);
-      const mutated = await handleGameAction(state, parsedAction, userId, ctx);
-      if (mutated) {
-        ctx.setState(state);
-        ctx.broadcastState();
+      const notices = state.turnNotices;
+      if (!handleGameAction(state, parsedAction, userId, ctx)) {
+        state.turnNotices = notices;
+        return stripServerSecrets(state);
+      }
+      ctx.setState(state);
+      ctx.broadcastState();
+      if (state.phase === "game_over") {
+        await ctx.completeMatch({
+          winnerUserId: state.winnerUserId,
+          placements: sortBusinessStandings(state.players)
+            .filter((p) => p.isConnected)
+            .map((p, idx) => {
+              const reward = PLACEMENT_REWARDS[idx]!;
+              return {
+                userId: p.userId,
+                placement: idx + 1,
+                xpReward: reward.xp,
+                ringsReward: reward.rings,
+              };
+            }),
+        });
       }
       return stripServerSecrets(state);
     }
@@ -1275,51 +1231,49 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
     return stripServerSecrets(state);
   },
 
-  onPlayerLeft(state: BusinessState, userId: string): boolean {
+  onPlayerLeft(state, userId) {
     const player = state.players.find((p) => p.userId === userId);
-    if (!player) return false;
-    player.isConnected = false;
-
-    // Players who already finished on the podium keep their earned rank!
-    if (state.phase === "playing" && isPlayerActive(player)) {
-      const wasActive = state.players[state.turnIndex]?.userId === userId;
-      state.turnNotices = [];
-      bankruptPlayer(state, player, "{actor} left the match");
-
-      if (state.auctionTrade) {
-        if (state.auctionTrade.hostUserId === userId) {
-          state.auctionTrade = null;
-        } else {
-          state.auctionTrade.offers = state.auctionTrade.offers.filter(
-            (o) => o.fromUserId !== userId,
-          );
-        }
-      }
-
-      const remainingActive = state.players.filter(isPlayerActive);
-      if (remainingActive.length <= 1) {
-        const ranked = sortBusinessStandings(state.players);
-        const champion = ranked[0] ?? null;
-        state.phase = "game_over";
-        state.auctionTrade = null;
-        state.winnerUserId = champion?.userId ?? null;
-        state.winReason =
-          champion?.finishRank === 1
-            ? `Reached $${state.settings.targetNetWorth.toLocaleString()} Net Worth!`
-            : "Last Solvent Tycoon Standing!";
-        if (champion) {
-          pushNotice(state, {
-            template: "{actor} won the match! 🏆",
-            tone: "cash",
-            actorId: champion.userId,
-            playerColor: champion.color,
-          });
-        }
-      } else if (wasActive) {
-        advanceTurnOrBonus(state);
-      }
+    if (!player?.isConnected || state.phase === "game_over") return false;
+    if (state.hostUserId === userId) {
+      state.hostUserId =
+        state.players.find((p) => p.userId !== userId && p.isConnected)
+          ?.userId ?? "";
+    }
+    if (state.phase === "setup") {
+      state.players = state.players.filter((p) => p !== player);
+      return true;
     }
 
+    const wasActive = state.players[state.turnIndex] === player;
+    player.isConnected = false;
+    state.turnNotices = [];
+    if (!player.isBankrupt)
+      bankruptPlayer(state, player, "{actor} left the game");
+    if (finishIfNeeded(state)) return true;
+    if (wasActive) {
+      state.auctionTrade = null;
+      advanceTurnOrBonus(state);
+      return true;
+    }
+
+    const trade = state.auctionTrade;
+    if (trade) {
+      trade.offers = trade.offers.filter((o) => o.fromUserId !== userId);
+      trade.declinedUserIds = trade.declinedUserIds.filter(
+        (id) => id !== userId,
+      );
+      closeIfNoBidders(state);
+    }
+    const debt = state.pendingDebt;
+    if (debt?.creditorId === userId) {
+      // The unpaid rent is void. Offer the newly free property to the visitor.
+      state.pendingDebt = null;
+      state.turnSubPhase = "buy_or_pass";
+    } else if (debt?.creditorId === "everyone") {
+      debt.amount =
+        MYSTERY_PAYMENT *
+        otherPlayers(state, state.players[state.turnIndex]!).length;
+    }
     return true;
   },
 };

@@ -124,6 +124,8 @@ export const businessUpdateSettingsSchema = z.object({
     .optional(),
 });
 
+const businessListingId = z.string().min(1).max(64);
+
 export const businessActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("roll-die") }),
   z.object({ type: z.literal("pay-bail") }),
@@ -139,20 +141,30 @@ export const businessActionSchema = z.discriminatedUnion("type", [
     type: z.literal("sell-property"),
     tileIndex: z.number().int().min(0).max(27),
   }),
+  z.strictObject({
+    type: z.literal("call-auction"),
+    tileIndex: z.number().int().min(0).max(27),
+  }),
   z.object({
     type: z.literal("auction-select-tile"),
+    listingId: businessListingId,
     tileIndex: z.number().int().min(0).max(27),
   }),
   z.object({
     type: z.literal("auction-propose-offer"),
+    listingId: businessListingId,
     offeredTileIndex: z.number().int().min(0).max(27),
   }),
-  z.object({ type: z.literal("auction-decline") }),
+  z.object({
+    type: z.literal("auction-decline"),
+    listingId: businessListingId,
+  }),
   z.object({
     type: z.literal("auction-accept-offer"),
+    listingId: businessListingId,
     offerId: z.string().min(1).max(64),
   }),
-  z.object({ type: z.literal("auction-skip") }),
+  z.object({ type: z.literal("auction-skip"), listingId: businessListingId }),
   z.object({ type: z.literal("pay-debt") }),
   z.object({ type: z.literal("declare-bankruptcy") }),
   z.object({
