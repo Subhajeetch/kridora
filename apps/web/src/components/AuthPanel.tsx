@@ -1,18 +1,10 @@
 import {
+  DISPLAY_NAME_MAX_LENGTH,
   displayNameSchema,
   emailSchema,
   passwordSchema,
 } from "@kridora/shared";
-import {
-  AlertCircle,
-  AlertTriangle,
-  Eye,
-  EyeOff,
-  Loader2,
-  LogIn,
-  MailCheck,
-  UserPlus,
-} from "lucide-react";
+import { AlertTriangle, Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -36,7 +28,7 @@ import {
   formatCaughtAuthError,
 } from "@/lib/auth-errors";
 import { openGuestAccountConflict } from "@/lib/guest-conflict-store";
-import { cn } from "@/lib/utils";
+import { toast } from "@/lib/toast";
 
 export type AuthMode =
   "guest" | "login" | "signup" | "forgot" | "check-email" | "reset-sent";
@@ -90,7 +82,6 @@ function clearUserStores() {
 interface AuthPanelProps {
   initialMode?: AuthMode;
   variant?: "dialog" | "page";
-  hidePageTabsOnDesktop?: boolean;
   resetToken?: string | number | boolean;
   onModeChange?: (mode: AuthMode) => void;
   onSuccess?: () => void;
@@ -100,7 +91,6 @@ interface AuthPanelProps {
 export function AuthPanel({
   initialMode = "guest",
   variant = "dialog",
-  hidePageTabsOnDesktop = false,
   resetToken,
   onModeChange,
   onSuccess,
@@ -121,7 +111,6 @@ export function AuthPanel({
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
-  const [error, setError] = useState<string | undefined>();
   const [existingEmailConflict, setExistingEmailConflict] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<
     Partial<Record<"name" | "email" | "password", string>>
@@ -155,7 +144,6 @@ export function AuthPanel({
       }
       setPassword("");
       setShowPassword(false);
-      setError(undefined);
       setExistingEmailConflict(false);
       setFieldErrors({});
     }
@@ -163,9 +151,9 @@ export function AuthPanel({
 
   function go(next: AuthMode) {
     setMode(next);
+    if (next !== "reset-sent" && next !== "check-email") toast.manager.close();
     setPassword("");
     setShowPassword(false);
-    setError(undefined);
     setExistingEmailConflict(false);
     setFieldErrors({});
     onModeChange?.(next);
@@ -173,12 +161,11 @@ export function AuthPanel({
 
   async function run(task: () => Promise<void>) {
     setBusy(true);
-    setError(undefined);
     setExistingEmailConflict(false);
     try {
       await task();
     } catch (err) {
-      setError(
+      toast.error(
         formatCaughtAuthError(err, "Something went wrong. Please try again."),
       );
     } finally {
@@ -205,22 +192,37 @@ export function AuthPanel({
       if (!r.success) errors.password = r.error.issues[0]?.message;
     }
     setFieldErrors(errors);
+    if (errors.name) toast.error("Display name · " + errors.name);
+    else if (errors.email) toast.error(errors.email);
+    else if (errors.password) toast.error("Password · " + errors.password);
     return Object.keys(errors).length === 0;
   }
 
-  function onSubmit(event: FormEvent) {
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || googleBusy) return;
 
+    const valid = validate({
+      name: mode === "guest" || mode === "signup" ? name : undefined,
+      email: mode !== "guest" ? email : undefined,
+      password: mode === "login" || mode === "signup" ? password : undefined,
+    });
+    if (!valid) {
+      const form = event.currentTarget;
+      requestAnimationFrame(() =>
+        form.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(),
+      );
+      return;
+    }
+
     if (mode === "guest") {
-      if (!validate({ name })) return;
       void run(async () => {
         await startGuestSession(displayNameSchema.parse(name));
+        toast.success("Guest profile created.");
         onClose?.();
         onSuccess?.();
       });
     } else if (mode === "login") {
-      if (!validate({ email, password })) return;
       void run(async () => {
         const result = await signInWithEmail(
           emailSchema.parse(email),
@@ -240,11 +242,11 @@ export function AuthPanel({
           return;
         }
         clearUserStores();
+        toast.success("You’re logged in.");
         onClose?.();
         onSuccess?.();
       });
     } else if (mode === "signup") {
-      if (!validate({ name, email, password })) return;
       void run(async () => {
         const res = await authClient.signUp.email({
           name: displayNameSchema.parse(name),
@@ -259,6 +261,9 @@ export function AuthPanel({
             (code === "USER_ALREADY_EXISTS" ||
               code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL")
           ) {
+            toast.error(
+              "That email is already in use. Choose a new one to keep your guest progress.",
+            );
             setExistingEmailConflict(true);
             return;
           }
@@ -267,14 +272,15 @@ export function AuthPanel({
         if (res.data && "token" in res.data && res.data.token) {
           clearUserStores();
           notifySessionChanged();
+          toast.success("Account created.");
           onClose?.();
           onSuccess?.();
           return;
         }
+        toast.success("Check your email to verify your account.");
         go("check-email");
       });
     } else if (mode === "forgot") {
-      if (!validate({ email })) return;
       void run(async () => {
         const res = await authClient.requestPasswordReset({
           email: emailSchema.parse(email),
@@ -287,6 +293,7 @@ export function AuthPanel({
           }
         }
         // Always show the same result for missing emails so accounts cannot be probed.
+        toast.success("If the account exists, a reset link is on its way.");
         go("reset-sent");
       });
     }
@@ -295,7 +302,6 @@ export function AuthPanel({
   async function continueWithGoogle() {
     if (busy || googleBusy) return;
     setGoogleBusy(true);
-    setError(undefined);
     setExistingEmailConflict(false);
     try {
       const errorPath = variant === "page" ? "/profile" : "/";
@@ -306,200 +312,79 @@ export function AuthPanel({
       });
       if (res.error) throw new Error(formatAuthError(res.error));
     } catch (err) {
-      setError(
+      toast.error(
         formatCaughtAuthError(err, "Google sign-in failed. Please try again."),
       );
       setGoogleBusy(false);
     }
   }
 
-  const showForm = mode !== "check-email" && mode !== "reset-sent";
   const isMailNotice = mode === "check-email" || mode === "reset-sent";
-  const allowAutoFocus = variant === "dialog";
-
-  const guestAuth = isGuest && (mode === "login" || mode === "signup");
-  const GuestIcon = mode === "login" ? LogIn : UserPlus;
-  const dialogTitle = guestAuth
-    ? mode === "login"
-      ? "Log in to Kridora"
-      : "Keep your progress"
-    : TITLES[mode];
-
-  const description = (() => {
-    if (mode === "guest") {
-      return "Choose a nickname to jump right in. You can upgrade to a permanent account anytime to keep your stats.";
-    }
-    if (mode === "signup") {
-      return isGuest
-        ? "Use a new email to keep your player ID, XP and game history."
-        : "Sign up with email or Google to track your stats, earn rings, and play with friends.";
-    }
-    if (mode === "login") {
-      if (isGuest)
-        return "You’ll confirm the switch before leaving your guest profile.";
-      return "Log in to access your stats, Rings and game history.";
-    }
-    if (mode === "forgot") {
-      return "Enter your email and we will send you a password reset link.";
-    }
-    return null;
-  })();
-
-  const pageTabs: Array<{
-    value: "login" | "signup" | "guest";
-    label: string;
-  }> = [
-    { value: "login", label: "Log in" },
-    { value: "signup", label: "Sign up" },
-    { value: "guest", label: "Play as guest" },
-  ];
+  const isAccount = mode === "login" || mode === "signup";
+  const locked = busy || googleBusy;
+  const Title = variant === "dialog" ? DialogTitle : "h2";
+  const Description = variant === "dialog" ? DialogDescription : "p";
+  const title =
+    isGuest && mode === "signup" ? "Keep your progress" : TITLES[mode];
+  const linkStyle =
+    "cursor-pointer font-semibold text-[#ac3b10] underline-offset-4 hover:underline disabled:opacity-50";
+  const inputStyle = "rounded-xl bg-white text-base sm:text-sm";
+  const description = {
+    guest: "Choose a display name to start playing.",
+    login: isGuest
+      ? "You’ll confirm before switching away from your guest profile."
+      : "Log in to pick up where you left off.",
+    signup: isGuest
+      ? "Use a new email to keep your player ID, XP and game history."
+      : "Save your stats, earn Rings and play with friends.",
+    forgot: "Enter your email to get a password reset link.",
+    "check-email": (
+      <>
+        We sent a verification link to <strong>{email}</strong>. Open it, then
+        come back to log in.
+      </>
+    ),
+    "reset-sent": (
+      <>
+        If there’s an account for <strong>{email}</strong>, we’ve sent a
+        password reset link.
+      </>
+    ),
+  }[mode];
 
   return (
-    <div>
-      {isMailNotice && (
-        <div className="mb-3 grid size-12 place-items-center rounded-2xl bg-[#dcf5e4] text-[#1b6b3a]">
-          <MailCheck className="size-6" />
-        </div>
-      )}
+    <div className="min-w-0">
+      {isMailNotice && <MailCheck className="mb-3 size-8 text-emerald-700" />}
+      <Title className="pr-7 font-display text-[26px] leading-tight font-semibold tracking-tight text-foreground">
+        {title}
+      </Title>
+      <Description className="mt-1.5 text-sm leading-relaxed wrap-anywhere text-[#6b5b50]">
+        {description}
+      </Description>
 
-      {variant === "page" && showForm && !isGuest && (
-        <div
-          role="tablist"
-          aria-label="Sign in options"
-          className={cn(
-            "mb-5 grid grid-cols-3 gap-1 rounded-full bg-[#f4eae1] p-1",
-            hidePageTabsOnDesktop && "md:hidden",
-          )}
-        >
-          {pageTabs.map((tab) => {
-            const active = mode === tab.value;
-            return (
-              <button
-                key={tab.value}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                disabled={busy || googleBusy}
-                onClick={() => go(tab.value)}
-                className={cn(
-                  "rounded-full px-2 py-2 text-xs font-semibold transition-all cursor-pointer disabled:opacity-55 sm:text-[13px]",
-                  active
-                    ? "bg-white text-foreground shadow-xs"
-                    : "text-[#7d7068] hover:text-foreground",
-                )}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {variant === "dialog" ? (
-        <DialogTitle className="flex items-center gap-3 pr-8 font-display text-2xl font-bold tracking-tight text-foreground">
-          {guestAuth && (
-            <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-accent text-primary">
-              <GuestIcon className="size-5" aria-hidden="true" />
-            </span>
-          )}
-          {dialogTitle}
-        </DialogTitle>
-      ) : (
-        <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">
-          {dialogTitle}
-        </h2>
-      )}
-
-      {description &&
-        (variant === "dialog" ? (
-          <DialogDescription className="mt-3 text-sm text-[#6b5b50]">
-            {description}
-          </DialogDescription>
-        ) : (
-          <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-            {description}
-          </p>
-        ))}
-
-      {mode === "check-email" &&
-        (variant === "dialog" ? (
-          <DialogDescription className="text-sm text-muted-foreground">
-            We sent a verification link to{" "}
-            <strong className="font-semibold text-foreground">{email}</strong>.
-            Open it, then come back and log in.
-            {import.meta.env.DEV &&
-              " (Dev: the link is printed in the API console.)"}
-          </DialogDescription>
-        ) : (
-          <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-            We sent a verification link to{" "}
-            <strong className="font-semibold text-foreground">{email}</strong>.
-            Open it, then come back and log in.
-            {import.meta.env.DEV &&
-              " (Dev: the link is printed in the API console.)"}
-          </p>
-        ))}
-
-      {mode === "reset-sent" &&
-        (variant === "dialog" ? (
-          <DialogDescription className="text-sm text-muted-foreground">
-            If an account exists for{" "}
-            <strong className="font-semibold text-foreground">{email}</strong>,
-            we sent a link to choose a new password.
-            {import.meta.env.DEV &&
-              " (Dev: the link is printed in the API console.)"}
-          </DialogDescription>
-        ) : (
-          <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-            If an account exists for{" "}
-            <strong className="font-semibold text-foreground">{email}</strong>,
-            we sent a link to choose a new password.
-            {import.meta.env.DEV &&
-              " (Dev: the link is printed in the API console.)"}
-          </p>
-        ))}
-
-      {showForm && (
+      {!isMailNotice && (
         <div className="mt-5 space-y-4">
-          {/* Google Authentication Option */}
-          {googleEnabled &&
-            (mode === "login" || mode === "signup" || mode === "guest") && (
-              <div className="space-y-4">
-                <button
-                  type="button"
-                  disabled={busy || googleBusy}
-                  onClick={() => void continueWithGoogle()}
-                  className="flex h-11.5 w-full items-center justify-center gap-2.5 rounded-full border border-[#7c4e2e]/14 bg-white px-4 text-sm font-semibold text-foreground shadow-[0_2px_6px_-2px_rgba(96,52,24,0.08)] transition-all duration-150 hover:border-[#c9b3a0] hover:bg-[#fcf7f2] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
-                >
-                  {googleBusy ? (
-                    <Loader2 className="size-4 animate-spin text-muted-foreground" />
-                  ) : (
-                    <GoogleIcon className="size-5 shrink-0" />
-                  )}
-                  <span>
-                    {googleBusy
-                      ? "Connecting to Google..."
-                      : mode === "login"
-                        ? "Log in with Google"
-                        : mode === "signup"
-                          ? "Sign up with Google"
-                          : "Continue with Google"}
-                  </span>
-                </button>
-
-                <div className="flex items-center gap-3">
-                  <div className="h-px flex-1 bg-[#7c4e2e]/10" />
-                  <span className="text-xs font-medium text-muted-foreground">
-                    {mode === "guest"
-                      ? "or play as guest"
-                      : "or continue with email"}
-                  </span>
-                  <div className="h-px flex-1 bg-[#7c4e2e]/10" />
-                </div>
+          {googleEnabled && mode !== "forgot" && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={locked}
+                onClick={() => void continueWithGoogle()}
+                className="h-11 w-full gap-2.5 rounded-xl"
+              >
+                {googleBusy ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <GoogleIcon />
+                )}
+                {googleBusy ? "Connecting…" : "Continue with Google"}
+              </Button>
+              <div className="flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+                {mode === "guest" ? "or play as a guest" : "or use email"}
               </div>
-            )}
-
-          {/* Email / Password / Guest Form */}
+            </>
+          )}
           <form onSubmit={onSubmit} noValidate className="space-y-4">
             {(mode === "guest" || mode === "signup") && (
               <Field label="Display name" error={fieldErrors.name}>
@@ -510,23 +395,18 @@ export function AuthPanel({
                     if (fieldErrors.name)
                       setFieldErrors((p) => ({ ...p, name: undefined }));
                   }}
-                  placeholder={
-                    mode === "signup" && isGuest
-                      ? "Your player name"
-                      : "What should players call you?"
-                  }
-                  maxLength={20}
+                  placeholder="Your player name"
+                  maxLength={DISPLAY_NAME_MAX_LENGTH}
                   autoComplete="nickname"
                   autoFocus={
-                    allowAutoFocus &&
-                    (mode === "guest" || (mode === "signup" && !name))
+                    variant === "dialog" && (mode === "guest" || !name)
                   }
                   aria-invalid={Boolean(fieldErrors.name)}
-                  disabled={busy || googleBusy}
+                  disabled={locked}
+                  className={inputStyle}
                 />
               </Field>
             )}
-
             {mode !== "guest" && (
               <Field label="Email" error={fieldErrors.email}>
                 <Input
@@ -541,232 +421,157 @@ export function AuthPanel({
                   placeholder="you@example.com"
                   autoComplete="email"
                   autoFocus={
-                    allowAutoFocus &&
-                    (mode === "login" ||
-                      mode === "forgot" ||
-                      (mode === "signup" && Boolean(name)))
+                    variant === "dialog" && (mode !== "signup" || Boolean(name))
                   }
                   aria-invalid={Boolean(fieldErrors.email)}
-                  disabled={busy || googleBusy}
+                  disabled={locked}
+                  className={inputStyle}
                 />
               </Field>
             )}
-
-            {(mode === "login" || mode === "signup") && (
-              <Field label="Password" error={fieldErrors.password}>
-                <div className="relative">
-                  <Input
-                    type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                      if (fieldErrors.password)
-                        setFieldErrors((p) => ({ ...p, password: undefined }));
-                    }}
-                    placeholder={
-                      mode === "signup"
-                        ? "At least 8 characters"
-                        : "Enter your password"
-                    }
-                    autoComplete={
-                      mode === "signup" ? "new-password" : "current-password"
-                    }
-                    aria-invalid={Boolean(fieldErrors.password)}
-                    disabled={busy || googleBusy}
-                    className="pr-11"
-                  />
+            {isAccount && (
+              <div className="relative">
+                {mode === "login" && (
                   <button
                     type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    disabled={busy || googleBusy}
-                    aria-label={
-                      showPassword ? "Hide password" : "Show password"
-                    }
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-[#f4eae1] hover:text-foreground disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
+                    disabled={locked}
+                    className={linkStyle + " absolute top-0 right-0 text-xs"}
+                    onClick={() => go("forgot")}
                   >
-                    {showPassword ? (
-                      <EyeOff className="size-4" />
-                    ) : (
-                      <Eye className="size-4" />
-                    )}
+                    Forgot password?
                   </button>
-                </div>
-              </Field>
-            )}
-
-            {existingEmailConflict && (
-              <div
-                role="alert"
-                className="space-y-2.5 rounded-2xl border border-amber-300/70 bg-amber-50/90 px-3.5 py-3 text-xs text-amber-950"
-              >
-                <div className="flex items-start gap-2.5">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" />
-                  <div className="min-w-0 leading-relaxed">
-                    <p className="font-semibold">
-                      An account already exists with this email
-                    </p>
-                    <p className="mt-0.5 text-amber-900/90">
-                      Use a different email to keep your guest progress. Logging
-                      in to this account will discard it.
-                    </p>
+                )}
+                <Field label="Password" error={fieldErrors.password}>
+                  <div className="relative">
+                    <Input
+                      type={showPassword ? "text" : "password"}
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (fieldErrors.password)
+                          setFieldErrors((p) => ({
+                            ...p,
+                            password: undefined,
+                          }));
+                      }}
+                      placeholder={
+                        mode === "signup"
+                          ? "At least 8 characters"
+                          : "Enter your password"
+                      }
+                      autoComplete={
+                        mode === "signup" ? "new-password" : "current-password"
+                      }
+                      aria-invalid={Boolean(fieldErrors.password)}
+                      disabled={locked}
+                      className={inputStyle + " pr-12"}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      disabled={locked}
+                      aria-label={
+                        showPassword ? "Hide password" : "Show password"
+                      }
+                      className="absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center rounded-xl text-muted-foreground hover:text-foreground"
+                    >
+                      {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                    </button>
                   </div>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  className="border-amber-300 bg-white text-amber-950 hover:bg-amber-100/70"
-                  onClick={() => go("login")}
-                >
-                  Log in with this email
-                </Button>
+                </Field>
               </div>
             )}
-
-            {error && (
-              <div
-                role="alert"
-                className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700"
-              >
-                <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                <span className="leading-relaxed">{error}</span>
+            {existingEmailConflict && (
+              <div className="flex items-start gap-2.5 rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-950">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" />
+                <p>
+                  Logging in to this account will discard your guest progress.{" "}
+                  <button
+                    type="button"
+                    className={linkStyle}
+                    onClick={() => go("login")}
+                  >
+                    Log in with this email
+                  </button>
+                </p>
               </div>
             )}
-
             <Button
               type="submit"
               size="lg"
-              className="w-full"
-              disabled={busy || googleBusy}
+              className="mt-1 h-11 w-full rounded-xl bg-none! bg-[#c9450f] shadow-none! hover:bg-[#b53f0f]"
+              disabled={locked}
             >
-              {busy ? (
-                <>
-                  <Loader2 className="size-4 animate-spin" />
-                  <span>Please wait...</span>
-                </>
-              ) : mode === "guest" ? (
-                "Play as guest"
-              ) : mode === "login" ? (
-                "Log in"
-              ) : mode === "signup" ? (
-                "Create account"
-              ) : (
-                "Send reset link"
-              )}
+              {busy && <Loader2 className="size-4 animate-spin" />}
+              {busy
+                ? "Please wait…"
+                : mode === "guest"
+                  ? "Play as guest"
+                  : mode === "login"
+                    ? "Log in"
+                    : mode === "signup"
+                      ? "Create account"
+                      : "Send reset link"}
             </Button>
           </form>
         </div>
       )}
 
-      <div className="mt-5 space-y-1.5 text-center text-sm text-muted-foreground">
-        {mode === "guest" && (
+      <div className="mt-5 text-center text-sm text-muted-foreground">
+        {isAccount ? (
           <>
             <p>
-              Already have an account?{" "}
+              {mode === "login"
+                ? "New to Kridora?"
+                : "Already have an account?"}{" "}
               <button
                 type="button"
-                disabled={busy || googleBusy}
-                className="font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
-                onClick={() => go("login")}
+                disabled={locked}
+                className={linkStyle}
+                onClick={() => go(mode === "login" ? "signup" : "login")}
               >
-                Log in
+                {mode === "login" ? "Create an account" : "Log in"}
               </button>
             </p>
-            <p>
-              Want to keep your stats?{" "}
+            {!isGuest && (
               <button
                 type="button"
-                disabled={busy || googleBusy}
-                className="font-semibold text-foreground underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
-                onClick={() => go("signup")}
+                disabled={locked}
+                className="mt-3 w-full cursor-pointer border-t pt-3 text-sm font-medium text-[#65574e] hover:text-foreground disabled:opacity-50"
+                onClick={() => go("guest")}
               >
-                Create an account
+                Play as guest
               </button>
-            </p>
+            )}
           </>
-        )}
-
-        {mode === "login" && (
-          <>
-            <p>
-              <button
-                type="button"
-                disabled={busy || googleBusy}
-                className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-50 cursor-pointer"
-                onClick={() => go("forgot")}
-              >
-                Forgot your password?
-              </button>
-            </p>
-            <p>
-              {isGuest ? "Want to keep your progress?" : "New here?"}{" "}
-              <button
-                type="button"
-                disabled={busy || googleBusy}
-                className="font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
-                onClick={() => go("signup")}
-              >
-                Create an account
-              </button>
-              {!isGuest && (
-                <>
-                  {" "}
-                  or{" "}
-                  <button
-                    type="button"
-                    disabled={busy || googleBusy}
-                    className="font-semibold text-foreground underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
-                    onClick={() => go("guest")}
-                  >
-                    play as a guest
-                  </button>
-                </>
-              )}
-            </p>
-          </>
-        )}
-
-        {mode === "signup" && (
-          <p>
-            Already have an account?{" "}
+        ) : mode === "guest" ? (
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
             <button
               type="button"
-              disabled={busy || googleBusy}
-              className="font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
+              disabled={locked}
+              className={linkStyle}
               onClick={() => go("login")}
             >
               Log in
             </button>
-            {!isGuest && (
-              <>
-                {" "}
-                or{" "}
-                <button
-                  type="button"
-                  disabled={busy || googleBusy}
-                  className="font-semibold text-foreground underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
-                  onClick={() => go("guest")}
-                >
-                  play as a guest
-                </button>
-              </>
-            )}
-          </p>
-        )}
-
-        {(mode === "forgot" ||
-          mode === "check-email" ||
-          mode === "reset-sent") && (
-          <p>
             <button
               type="button"
-              disabled={busy || googleBusy}
-              className="font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-50 cursor-pointer"
-              onClick={() => go("login")}
+              disabled={locked}
+              className={linkStyle}
+              onClick={() => go("signup")}
             >
-              Back to log in
+              Create an account
             </button>
-          </p>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={locked}
+            className={linkStyle}
+            onClick={() => go("login")}
+          >
+            Back to log in
+          </button>
         )}
       </div>
     </div>

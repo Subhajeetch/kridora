@@ -1,4 +1,4 @@
-import { AlertCircle, ChevronRight, Loader2, LogOut } from "lucide-react";
+import { ChevronRight, Loader2, LogOut } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { getPlayerInitial } from "@/lib/profile-utils";
@@ -16,7 +16,6 @@ interface ProfileSidebarProps {
   isDesktop: boolean;
   badgeContext: ProfileNavBadgeContext;
   loggingOut: boolean;
-  signOutError?: string | null;
   onSelectSection?: (sectionId: ProfileSectionId) => void;
   onSignOut: () => void;
 }
@@ -27,7 +26,6 @@ export function ProfileSidebar({
   isDesktop,
   badgeContext,
   loggingOut,
-  signOutError,
   onSelectSection,
   onSignOut,
 }: ProfileSidebarProps) {
@@ -47,7 +45,7 @@ export function ProfileSidebar({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-transparent">
-      {/* Top User Summary Header (mirrors image.png sidebar header) */}
+      {/* Account summary */}
       <div className="shrink-0 border-b border-[#7c4e2e]/10 px-4 py-4">
         <div className="flex items-center gap-3">
           <div className="relative shrink-0">
@@ -102,7 +100,7 @@ export function ProfileSidebar({
         <div className="space-y-4">
           {groupedSections.map(({ group, items }) => (
             <div key={group.id}>
-              <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#9b8d83]">
+              <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#77675d]">
                 {group.label}
               </p>
 
@@ -113,9 +111,9 @@ export function ProfileSidebar({
                   const badge = item.getBadge?.(badgeContext) ?? null;
 
                   const itemClassName = cn(
-                    "group flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:text-sm",
+                    "group flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:text-sm",
                     isActive
-                      ? "bg-[#fde5cf]/80 font-semibold text-foreground shadow-2xs ring-1 ring-[#ec561a]/15"
+                      ? "bg-[#ffeadb] font-semibold text-[#94330e]"
                       : "font-medium text-[#4e4038] hover:bg-[#fde5cf]/40 hover:text-foreground",
                   );
 
@@ -186,20 +184,11 @@ export function ProfileSidebar({
 
       {/* Bottom Pinned Sign Out Footer */}
       <div className="shrink-0 border-t border-[#7c4e2e]/10 p-2.5 pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:pb-2.5">
-        {signOutError && (
-          <div
-            role="alert"
-            className="mb-2 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] leading-snug text-rose-700"
-          >
-            <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-            <span>{signOutError}</span>
-          </div>
-        )}
         <button
           type="button"
           disabled={loggingOut}
           onClick={onSignOut}
-          className="flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-[13px] font-semibold text-[#6b554a] transition-colors hover:bg-rose-50 hover:text-rose-700 disabled:opacity-60 outline-none focus-visible:ring-2 focus-visible:ring-rose-400/40 sm:text-sm"
+          className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-semibold text-[#6b554a] transition-colors hover:bg-rose-50 hover:text-rose-700 disabled:opacity-60 outline-none focus-visible:ring-2 focus-visible:ring-rose-400/40 sm:text-sm"
         >
           {loggingOut ? (
             <Loader2 className="size-4 shrink-0 animate-spin text-rose-600" />

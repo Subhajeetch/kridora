@@ -1,13 +1,6 @@
 import { IMAGE_UPLOAD_PRESETS } from "@kridora/shared";
-import {
-  AlertCircle,
-  Check,
-  Loader2,
-  RotateCcw,
-  ZoomIn,
-  ZoomOut,
-} from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Check, Loader2, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import Cropper, { type Area, type Point } from "react-easy-crop";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,7 +19,9 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
+import { Slider } from "@/components/ui/slider";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 export type CropImageKind = "avatar" | "banner";
@@ -37,7 +32,6 @@ export interface ImageCropDialogProps {
   file: File | null;
   kind: CropImageKind;
   busy?: boolean;
-  error?: string | null;
   onConfirm: (croppedFile: File) => Promise<void> | void;
 }
 
@@ -118,7 +112,6 @@ interface CropStageProps {
   fileName: string;
   kind: CropImageKind;
   busy: boolean;
-  externalError: string | null;
   useMobileDrawer: boolean;
   onCancel: () => void;
   onConfirm: (croppedFile: File) => Promise<void> | void;
@@ -129,7 +122,6 @@ function CropStage({
   fileName,
   kind,
   busy,
-  externalError,
   useMobileDrawer,
   onCancel,
   onConfirm,
@@ -138,11 +130,9 @@ function CropStage({
   const [zoom, setZoom] = useState(1);
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null);
   const [processing, setProcessing] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
 
   const isAvatar = kind === "avatar";
   const isBusy = busy || processing;
-  const displayError = externalError ?? localError;
 
   const onCropComplete = useCallback((_area: Area, pixels: Area) => {
     setCroppedAreaPixels(pixels);
@@ -151,7 +141,6 @@ function CropStage({
   async function handleApply() {
     if (isBusy || !croppedAreaPixels) return;
     setProcessing(true);
-    setLocalError(null);
     try {
       const croppedFile = await renderCroppedWebpFile(
         imageSrc,
@@ -161,7 +150,7 @@ function CropStage({
       );
       await onConfirm(croppedFile);
     } catch (err) {
-      setLocalError(
+      toast.error(
         err instanceof Error ? err.message : "Could not crop this image.",
       );
     } finally {
@@ -213,6 +202,12 @@ function CropStage({
       >
         <Cropper
           image={imageSrc}
+          mediaProps={{
+            onError: () => {
+              toast.error("Couldn’t read this image. Choose a different file.");
+              onCancel();
+            },
+          }}
           crop={crop}
           zoom={zoom}
           minZoom={1}
@@ -243,8 +238,7 @@ function CropStage({
           <ZoomOut className="size-4" />
         </button>
 
-        <input
-          type="range"
+        <Slider
           min={1}
           max={3}
           step={0.02}
@@ -252,7 +246,6 @@ function CropStage({
           disabled={isBusy}
           aria-label="Crop zoom"
           onChange={(e) => setZoom(Number(e.target.value))}
-          className="h-1.5 w-full cursor-pointer accent-[#ec561a]"
         />
 
         <button
@@ -282,16 +275,6 @@ function CropStage({
         </button>
       </div>
 
-      {displayError && (
-        <div
-          role="alert"
-          className="mt-3 flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700"
-        >
-          <AlertCircle className="mt-0.5 size-4 shrink-0" />
-          <span>{displayError}</span>
-        </div>
-      )}
-
       {useMobileDrawer ? (
         <div className="mt-4 flex flex-col-reverse gap-2">{actionButtons}</div>
       ) : (
@@ -307,7 +290,6 @@ export function ImageCropDialog({
   file,
   kind,
   busy = false,
-  error = null,
   onConfirm,
 }: ImageCropDialogProps) {
   const isTabletOrDesktop = useMediaQuery("(min-width: 768px)");
@@ -316,17 +298,22 @@ export function ImageCropDialog({
   );
   const useMobileDrawer = !isTabletOrDesktop && !isCompactLandscape;
 
-  const imageSrc = useMemo(
-    () => (file ? URL.createObjectURL(file) : null),
-    [file],
+  const [preview, setPreview] = useState<{ file: File; url: string } | null>(
+    null,
   );
-
   useEffect(() => {
-    if (!imageSrc) return;
+    if (!file || !open) return;
+    const url = URL.createObjectURL(file);
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setPreview({ file, url });
+    });
     return () => {
-      URL.revokeObjectURL(imageSrc);
+      active = false;
+      URL.revokeObjectURL(url);
     };
-  }, [imageSrc]);
+  }, [file, open]);
+  const imageSrc = preview?.file === file ? preview.url : null;
 
   const isAvatar = kind === "avatar";
   const isOpen = open && Boolean(imageSrc);
@@ -343,7 +330,6 @@ export function ImageCropDialog({
         fileName={file.name}
         kind={kind}
         busy={busy}
-        externalError={error}
         useMobileDrawer={useMobileDrawer}
         onCancel={() => onOpenChange(false)}
         onConfirm={onConfirm}
@@ -360,7 +346,7 @@ export function ImageCropDialog({
         }}
       >
         <DrawerContent
-          backdropClassName="bg-black/75 backdrop-blur-[4px]"
+          backdropClassName="bg-[#23160f]/40"
           className="cozy-surface-reset touch-auto"
         >
           <DrawerHeader>
@@ -382,7 +368,7 @@ export function ImageCropDialog({
       }}
     >
       <DialogContent
-        backdropClassName="bg-black/75 backdrop-blur-[4px]"
+        backdropClassName="bg-[#23160f]/40"
         className="cozy-surface-reset max-w-lg"
       >
         <DialogCloseButton

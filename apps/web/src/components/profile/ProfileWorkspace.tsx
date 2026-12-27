@@ -32,6 +32,7 @@ import { useAudioSettings } from "@/lib/audio-settings";
 import { authClient } from "@/lib/auth-client";
 import { getActiveCustomStatus } from "@/lib/social-api";
 import { request } from "@/lib/socket";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useRealtime } from "@/providers/realtime-context";
 
@@ -149,7 +150,6 @@ export function ProfileWorkspace({
   }
 
   const [loggingOut, setLoggingOut] = useState(false);
-  const [signOutError, setSignOutError] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "signup">("signup");
 
@@ -297,7 +297,6 @@ export function ProfileWorkspace({
   async function handleSignOut() {
     if (loggingOut) return;
     setLoggingOut(true);
-    setSignOutError(null);
     try {
       if (activeRoom) {
         await request("room:leave", {}).catch(() => undefined);
@@ -308,6 +307,7 @@ export function ProfileWorkspace({
           res.error.message || "Could not sign out. Please try again.",
         );
       }
+      toast.success(isGuest ? "Guest session ended." : "You’re signed out.");
       setActiveRoom(null);
       invalidateProfileCache();
       invalidatePublicProfileCache();
@@ -319,7 +319,7 @@ export function ProfileWorkspace({
         void navigate("/profile", { replace: true });
       }
     } catch (err) {
-      setSignOutError(
+      toast.error(
         err instanceof Error
           ? err.message
           : "Could not sign out. Please try again.",
@@ -341,7 +341,6 @@ export function ProfileWorkspace({
             isDesktop={false}
             badgeContext={badgeContext}
             loggingOut={loggingOut}
-            signOutError={signOutError}
             onSignOut={() => void handleSignOut()}
           />
         </div>
@@ -424,9 +423,9 @@ export function ProfileWorkspace({
       {/* Left Navigation Sidebar */}
       <aside
         className={cn(
-          "flex h-full min-h-0 shrink-0 flex-col border-r border-[#7c4e2e]/10 bg-white/70",
+          "flex h-full min-h-0 shrink-0 flex-col border-r border-border bg-[#fdf9f5]",
           isDialog || isLargeDesktop
-            ? "w-[268px] lg:w-[280px]"
+            ? "w-[244px] lg:w-[260px]"
             : "w-[268px] lg:w-[296px] xl:w-[320px]",
         )}
       >
@@ -436,19 +435,18 @@ export function ProfileWorkspace({
           isDesktop
           badgeContext={badgeContext}
           loggingOut={loggingOut}
-          signOutError={signOutError}
           onSelectSection={isDialog ? setDialogSectionId : undefined}
           onSignOut={() => void handleSignOut()}
         />
       </aside>
 
       {/* Right Main Content Pane */}
-      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[#fffdf9]/80">
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-white">
         {activeSection ? (
           <>
             {isDialog && (
-              <div className="flex shrink-0 items-center border-b border-[#7c4e2e]/10 bg-white/75 px-7 py-3.5 pr-14">
-                <h2 className="font-display text-base font-bold tracking-tight text-foreground">
+              <div className="flex shrink-0 items-center border-b border-[#7c4e2e]/10 bg-white/75 px-7 py-4 pr-14">
+                <h2 className="font-display text-xl font-semibold tracking-tight text-foreground">
                   {activeSection.label}
                 </h2>
               </div>
@@ -457,11 +455,9 @@ export function ProfileWorkspace({
               ref={detailScrollRef}
               className={cn(
                 "min-h-0 flex-1 overflow-y-auto overscroll-contain",
-                isDialog
-                  ? "px-7 py-6 lg:px-9 lg:py-7"
-                  : isLargeDesktop
-                    ? "px-7 py-6 lg:px-9 lg:py-7"
-                    : "px-6 py-7 sm:px-9 sm:py-8 lg:px-14 lg:py-10",
+                isDialog || isLargeDesktop
+                  ? "px-7 py-6"
+                  : "px-6 py-7 sm:px-9 sm:py-8 lg:px-14 lg:py-10",
               )}
             >
               <div className="w-full max-w-3xl">

@@ -1,6 +1,7 @@
 import { Check, Play, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider";
 import {
   DEFAULT_AUDIO_SETTINGS,
   playNotificationSound,
@@ -8,6 +9,7 @@ import {
   updateAudioSettings,
   useAudioSettings,
 } from "@/lib/audio-settings";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 const VOLUME_PRESETS = [0, 25, 50, 75, 100] as const;
@@ -49,15 +51,13 @@ function VolumeSettingRow({
         </span>
       </div>
 
-      <input
-        type="range"
+      <Slider
         min={0}
         max={100}
         value={percent}
         aria-label={label}
         disabled={disabled}
         onChange={(e) => onChange(Number(e.target.value) / 100)}
-        className="h-2 w-full cursor-pointer appearance-none rounded-full bg-[#eadad0] accent-[#ec561a] disabled:cursor-not-allowed"
       />
 
       <div className="flex flex-wrap gap-1.5">
@@ -175,7 +175,10 @@ export function AudioSettingsSection() {
             variant="outline"
             size="sm"
             disabled={isDefault}
-            onClick={resetAudioSettings}
+            onClick={() => {
+              resetAudioSettings();
+              toast.success("Audio settings reset.");
+            }}
           >
             <RotateCcw className="size-3.5" />
             <span>Reset defaults</span>

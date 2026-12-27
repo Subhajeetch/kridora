@@ -1,3 +1,5 @@
+import { authClient } from "@/lib/auth-client";
+import { cn } from "@/lib/utils";
 import { ProfileWorkspace } from "@/components/profile/ProfileWorkspace";
 import type { ProfileSectionId } from "@/components/profile/profile-sections";
 import {
@@ -23,9 +25,17 @@ export function ProfileDialog({
   onOpenChange,
   initialSectionId,
 }: ProfileDialogProps) {
+  const { data: session } = authClient.useSession();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="h-[min(86dvh,740px)] max-h-[calc(100dvh-2.5rem)] w-[min(calc(100vw-2.5rem),64rem)] max-w-5xl overflow-hidden rounded-[30px] border border-[#7c4e2e]/12 bg-[#fffdf9] p-0 shadow-[0_28px_70px_-16px_rgba(44,24,12,0.3)] sm:p-0">
+      <DialogContent
+        className={cn(
+          "max-h-[calc(100dvh-2.5rem)] overflow-hidden rounded-3xl bg-white p-0 sm:p-0",
+          session?.user
+            ? "h-[min(88dvh,676px)] max-w-[58rem]"
+            : "max-w-[26rem] overflow-y-auto overscroll-contain",
+        )}
+      >
         <DialogTitle className="sr-only">Player Profile</DialogTitle>
         <DialogDescription className="sr-only">
           Manage your Kridora profile, status, sessions, security, friends,

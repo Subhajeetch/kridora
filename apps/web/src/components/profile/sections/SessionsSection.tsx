@@ -3,8 +3,6 @@ import {
   type ActiveSessionDTO,
 } from "@kridora/shared";
 import {
-  AlertCircle,
-  Check,
   Laptop,
   Loader2,
   LogOut,
@@ -16,6 +14,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
 import { formatAuthError } from "@/lib/auth-errors";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { describeUserAgent, formatSessionTimestamp } from "../profile-helpers";
 import type { ProfileSectionContext } from "../profile-types";
@@ -39,14 +38,12 @@ async function readApiError(res: Response, fallback: string): Promise<string> {
 }
 
 export function SessionsSection({ identity }: ProfileSectionContext) {
-  const [sessions, setSessions] = useState<ActiveSessionDTO[] | null>(null);
+  const [sessions, setSessions] = useState<
+    ActiveSessionDTO[] | "failed" | null
+  >(null);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [revokingOthers, setRevokingOthers] = useState(false);
-  const [feedback, setFeedback] = useState<{
-    kind: "success" | "error";
-    text: string;
-  } | null>(null);
 
   const fetchSessions = useCallback(async () => {
     const res = await fetch(`${API_URL}/api/me/sessions`, {
@@ -76,14 +73,12 @@ export function SessionsSection({ identity }: ProfileSectionContext) {
       })
       .catch((err) => {
         if (!active) return;
-        setSessions([]);
-        setFeedback({
-          kind: "error",
-          text:
-            err instanceof Error
-              ? err.message
-              : "Could not load active sessions.",
-        });
+        setSessions("failed");
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : "Could not load active sessions.",
+        );
       });
     return () => {
       active = false;
@@ -91,29 +86,26 @@ export function SessionsSection({ identity }: ProfileSectionContext) {
   }, [identity.id, fetchSessions]);
 
   async function handleRefresh() {
-    if (refreshing) return;
+    if (refreshing || busyId || revokingOthers) return;
     setRefreshing(true);
-    setFeedback(null);
     try {
       const list = await fetchSessions();
       setSessions(list);
+      toast.success("Device list refreshed.");
     } catch (err) {
-      setFeedback({
-        kind: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : "Could not refresh active sessions.",
-      });
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Could not refresh active sessions.",
+      );
     } finally {
       setRefreshing(false);
     }
   }
 
   async function handleRevokeSession(sessionId: string) {
-    if (busyId || revokingOthers) return;
+    if (busyId || revokingOthers || refreshing) return;
     setBusyId(sessionId);
-    setFeedback(null);
     try {
       const res = await fetch(
         `${API_URL}/api/me/sessions/${encodeURIComponent(sessionId)}`,
@@ -128,21 +120,19 @@ export function SessionsSection({ identity }: ProfileSectionContext) {
       }
       const list = await fetchSessions();
       setSessions(list);
-      setFeedback({ kind: "success", text: "Device session signed out." });
+      toast.success("Device session signed out.");
     } catch (err) {
-      setFeedback({
-        kind: "error",
-        text: err instanceof Error ? err.message : "Could not revoke session.",
-      });
+      toast.error(
+        err instanceof Error ? err.message : "Could not revoke session.",
+      );
     } finally {
       setBusyId(null);
     }
   }
 
   async function handleRevokeOthers() {
-    if (busyId || revokingOthers) return;
+    if (busyId || revokingOthers || refreshing) return;
     setRevokingOthers(true);
-    setFeedback(null);
     try {
       const res = await fetch(`${API_URL}/api/me/sessions/revoke-others`, {
         method: "POST",
@@ -156,26 +146,21 @@ export function SessionsSection({ identity }: ProfileSectionContext) {
       }
       const list = await fetchSessions();
       setSessions(list);
-      setFeedback({
-        kind: "success",
-        text: "Signed out of all other devices.",
-      });
+      toast.success("Signed out of all other devices.");
     } catch (err) {
-      setFeedback({
-        kind: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : "Could not sign out other devices.",
-      });
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Could not sign out other devices.",
+      );
     } finally {
       setRevokingOthers(false);
     }
   }
 
-  const otherSessionsCount = (sessions ?? []).filter(
-    (s) => !s.isCurrent,
-  ).length;
+  const hasOtherSessions =
+    Array.isArray(sessions) && sessions.some((s) => !s.isCurrent);
+  const busy = refreshing || revokingOthers || busyId !== null;
 
   return (
     <div>
@@ -188,7 +173,9 @@ export function SessionsSection({ identity }: ProfileSectionContext) {
           <p className="mt-0.5 text-xs text-muted-foreground">
             {sessions === null
               ? "Checking signed-in browsers..."
-              : `${sessions.length} ${sessions.length === 1 ? "session" : "sessions"} signed in`}
+              : sessions === "failed"
+                ? "Couldn’t load your devices."
+                : `${sessions.length} ${sessions.length === 1 ? "session" : "sessions"} signed in`}
           </p>
         </div>
 
@@ -197,21 +184,27 @@ export function SessionsSection({ identity }: ProfileSectionContext) {
             type="button"
             variant="secondary"
             size="xs"
-            disabled={refreshing || sessions === null}
+            disabled={busy || sessions === null}
             onClick={() => void handleRefresh()}
           >
             <RefreshCw
               className={cn("size-3.5", refreshing && "animate-spin")}
             />
-            <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
+            <span>
+              {refreshing
+                ? "Refreshing…"
+                : sessions === "failed"
+                  ? "Try again"
+                  : "Refresh"}
+            </span>
           </Button>
 
-          {otherSessionsCount > 0 && (
+          {hasOtherSessions && (
             <Button
               type="button"
               variant="destructive"
               size="xs"
-              disabled={revokingOthers || busyId !== null}
+              disabled={busy}
               onClick={() => void handleRevokeOthers()}
             >
               {revokingOthers ? (
@@ -225,23 +218,6 @@ export function SessionsSection({ identity }: ProfileSectionContext) {
         </div>
       </div>
 
-      {feedback && (
-        <div
-          role={feedback.kind === "error" ? "alert" : "status"}
-          className={cn(
-            "flex items-center gap-2 border-b border-[#7c4e2e]/10 py-3 text-xs font-medium",
-            feedback.kind === "error" ? "text-rose-700" : "text-[#1b6b3a]",
-          )}
-        >
-          {feedback.kind === "error" ? (
-            <AlertCircle className="size-3.5 shrink-0" />
-          ) : (
-            <Check className="size-3.5 shrink-0" />
-          )}
-          <span>{feedback.text}</span>
-        </div>
-      )}
-
       {sessions === null ? (
         <div className="divide-y divide-[#7c4e2e]/10">
           <div className="py-4">
@@ -253,7 +229,7 @@ export function SessionsSection({ identity }: ProfileSectionContext) {
             <div className="mt-2 h-3 w-56 animate-pulse rounded-full bg-[#f7efe7]" />
           </div>
         </div>
-      ) : sessions.length === 0 ? (
+      ) : sessions === "failed" ? null : sessions.length === 0 ? (
         <p className="py-10 text-center text-xs text-muted-foreground">
           No active session records found.
         </p>
@@ -310,7 +286,7 @@ export function SessionsSection({ identity }: ProfileSectionContext) {
                     type="button"
                     variant="outline"
                     size="xs"
-                    disabled={busyId !== null || revokingOthers}
+                    disabled={busy}
                     onClick={() => void handleRevokeSession(item.id)}
                     className="shrink-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
                   >

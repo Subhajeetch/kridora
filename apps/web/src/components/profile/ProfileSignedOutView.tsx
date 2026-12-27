@@ -6,7 +6,6 @@ import {
   RefreshCw,
   User as UserIcon,
   Volume2,
-  X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -16,6 +15,7 @@ import { AudioSettingsSection } from "@/components/profile/sections/AudioSetting
 import { Button } from "@/components/ui/button";
 import { useAudioSettings } from "@/lib/audio-settings";
 import { formatOAuthCallbackError } from "@/lib/auth-errors";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 interface ProfileSignedOutViewProps {
@@ -26,21 +26,6 @@ interface ProfileSignedOutViewProps {
   sessionError?: string | null;
   onRetrySession?: () => void;
   onSignedIn: () => void;
-}
-
-function getAuthModeTitle(mode: AuthMode): string {
-  switch (mode) {
-    case "signup":
-    case "check-email":
-      return "Create account";
-    case "guest":
-      return "Play as guest";
-    case "forgot":
-    case "reset-sent":
-      return "Reset password";
-    case "login":
-      return "Log in";
-  }
 }
 
 function getSidebarNavClassName(active: boolean): string {
@@ -87,9 +72,9 @@ export function ProfileSignedOutView({
   const [dialogAudioOpen, setDialogAudioOpen] = useState(
     () => variant === "dialog" && activeSectionId === "audio",
   );
-  const [oauthError, setOauthError] = useState<string | null>(() =>
-    readAuthErrorFromParams(searchParams),
-  );
+  useEffect(() => {
+    if (sessionError) toast.error(sessionError);
+  }, [sessionError]);
 
   const isDialog = variant === "dialog";
   const isAudioSection = isDialog
@@ -106,6 +91,8 @@ export function ProfileSignedOutView({
 
     if (!hasTrackedParam) return;
 
+    const oauthError = readAuthErrorFromParams(searchParams);
+    if (oauthError) toast.error(oauthError);
     const next = new URLSearchParams(searchParams);
     next.delete("authError");
     next.delete("error");
@@ -122,7 +109,6 @@ export function ProfileSignedOutView({
   }, [isAudioSection, authMode]);
 
   function handleSelectSignIn() {
-    setOauthError(null);
     if (
       isAudioSection &&
       (authMode === "check-email" || authMode === "reset-sent")
@@ -164,26 +150,6 @@ export function ProfileSignedOutView({
         </div>
       )}
 
-      {oauthError && (
-        <div
-          role="alert"
-          className="flex items-start justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700"
-        >
-          <span className="flex min-w-0 items-start gap-2">
-            <AlertCircle className="mt-0.5 size-4 shrink-0" />
-            <span className="leading-relaxed">{oauthError}</span>
-          </span>
-          <button
-            type="button"
-            aria-label="Dismiss error"
-            onClick={() => setOauthError(null)}
-            className="shrink-0 cursor-pointer rounded-full p-0.5 text-rose-500 transition-colors hover:bg-rose-100 hover:text-rose-800"
-          >
-            <X className="size-3.5" />
-          </button>
-        </div>
-      )}
-
       {requestedSectionLabel && !isAudioSection && (
         <div className="flex items-center gap-2 rounded-2xl border border-[#ec561a]/20 bg-[#fff8f1] px-4 py-2.5 text-xs font-medium text-[#7a3714]">
           <UserIcon className="size-3.5 shrink-0 text-primary" />
@@ -193,8 +159,53 @@ export function ProfileSignedOutView({
     </>
   );
 
+  const signIn = (
+    <>
+      {alertsBlock}
+      <AuthPanel
+        initialMode={authMode}
+        variant="page"
+        onModeChange={setAuthMode}
+        onSuccess={onSignedIn}
+      />
+    </>
+  );
+
+  if (isDialog) {
+    return (
+      <div className="p-7">
+        {isAudioSection ? (
+          <>
+            <button
+              type="button"
+              onClick={handleSelectSignIn}
+              className="mb-5 flex cursor-pointer items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeft size={16} /> Back to sign in
+            </button>
+            <h2 className="mb-4 font-display text-xl font-semibold">
+              Audio settings
+            </h2>
+            <AudioSettingsSection />
+          </>
+        ) : (
+          <>
+            {signIn}
+            <button
+              type="button"
+              onClick={() => setDialogAudioOpen(true)}
+              className="mx-auto mt-4 flex cursor-pointer items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              <Volume2 size={15} /> Audio settings
+            </button>
+          </>
+        )}
+      </div>
+    );
+  }
+
   // MOBILE VIEW (< 768px in page mode)
-  if (!isDialog && !isDesktop) {
+  if (!isDesktop) {
     if (isAudioSection) {
       return (
         <section className="mx-auto w-full max-w-lg space-y-4 pt-2">
@@ -226,19 +237,7 @@ export function ProfileSignedOutView({
     return (
       <section className="mx-auto w-full max-w-lg space-y-4 pt-2">
         <h1 className="sr-only">Sign in to Kridora</h1>
-        {alertsBlock}
-
-        <div className="cozy-card rounded-3xl p-5 sm:p-7">
-          <AuthPanel
-            initialMode={authMode}
-            variant="page"
-            onModeChange={(next) => {
-              setAuthMode(next);
-              setOauthError(null);
-            }}
-            onSuccess={onSignedIn}
-          />
-        </div>
+        <div className="cozy-card rounded-3xl p-5 sm:p-7">{signIn}</div>
 
         <Link
           to="/profile/audio"
@@ -312,7 +311,7 @@ export function ProfileSignedOutView({
   return (
     <div className="flex h-full min-h-0 w-full overflow-hidden bg-white/40">
       {/* Left Navigation Sidebar */}
-      <aside className="flex h-full min-h-0 w-[268px] shrink-0 flex-col border-r border-[#7c4e2e]/10 bg-white/70 lg:w-[296px] xl:w-[320px]">
+      <aside className="flex h-full min-h-0 w-[244px] shrink-0 flex-col border-r border-border bg-[#fdf9f5] lg:w-[260px]">
         <div className="shrink-0 border-b border-[#7c4e2e]/10 px-4 py-4">
           <div className="flex items-center gap-3">
             <div className="grid size-11 shrink-0 place-items-center rounded-full bg-[#fde5cf] text-primary ring-2 ring-[#fde5cf]/70">
@@ -340,25 +339,14 @@ export function ProfileSignedOutView({
               </p>
               <ul className="space-y-0.5">
                 <li>
-                  {isDialog ? (
-                    <button
-                      type="button"
-                      onClick={handleSelectSignIn}
-                      aria-current={!isAudioSection ? "page" : undefined}
-                      className={signInNavClassName}
-                    >
-                      {signInNavInner}
-                    </button>
-                  ) : (
-                    <Link
-                      to="/profile"
-                      onClick={handleSelectSignIn}
-                      aria-current={!isAudioSection ? "page" : undefined}
-                      className={signInNavClassName}
-                    >
-                      {signInNavInner}
-                    </Link>
-                  )}
+                  <Link
+                    to="/profile"
+                    onClick={handleSelectSignIn}
+                    aria-current={!isAudioSection ? "page" : undefined}
+                    className={signInNavClassName}
+                  >
+                    {signInNavInner}
+                  </Link>
                 </li>
               </ul>
             </div>
@@ -369,24 +357,13 @@ export function ProfileSignedOutView({
               </p>
               <ul className="space-y-0.5">
                 <li>
-                  {isDialog ? (
-                    <button
-                      type="button"
-                      onClick={() => setDialogAudioOpen(true)}
-                      aria-current={isAudioSection ? "page" : undefined}
-                      className={audioNavClassName}
-                    >
-                      {audioNavInner}
-                    </button>
-                  ) : (
-                    <Link
-                      to="/profile/audio"
-                      aria-current={isAudioSection ? "page" : undefined}
-                      className={audioNavClassName}
-                    >
-                      {audioNavInner}
-                    </Link>
-                  )}
+                  <Link
+                    to="/profile/audio"
+                    aria-current={isAudioSection ? "page" : undefined}
+                    className={audioNavClassName}
+                  >
+                    {audioNavInner}
+                  </Link>
                 </li>
               </ul>
             </div>
@@ -396,23 +373,11 @@ export function ProfileSignedOutView({
 
       {/* Right Main Content Pane */}
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[#fffdf9]/80">
-        {isDialog && (
-          <div className="flex shrink-0 items-center border-b border-[#7c4e2e]/10 bg-white/75 px-7 py-3.5 pr-14">
-            <p className="font-display text-base font-bold tracking-tight text-foreground">
-              {isAudioSection ? "Audio Settings" : getAuthModeTitle(authMode)}
-            </p>
-          </div>
-        )}
         <div
           ref={detailScrollRef}
-          className={cn(
-            "min-h-0 flex-1 overflow-y-auto overscroll-contain",
-            isDialog
-              ? "px-7 py-6 lg:px-9 lg:py-7"
-              : "px-6 py-7 sm:px-9 sm:py-8 lg:px-14 lg:py-10",
-          )}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-7 sm:px-9 sm:py-8 lg:px-14 lg:py-10"
         >
-          <div className="w-full max-w-xl space-y-4">
+          <div className="mx-auto w-full max-w-md space-y-4">
             {isAudioSection ? (
               <div>
                 <div className="mb-5 border-b border-[#7c4e2e]/10 pb-4">
@@ -428,17 +393,7 @@ export function ProfileSignedOutView({
             ) : (
               <>
                 <h1 className="sr-only">Sign in to Kridora</h1>
-                {alertsBlock}
-                <AuthPanel
-                  initialMode={authMode}
-                  variant="page"
-                  hidePageTabsOnDesktop
-                  onModeChange={(next) => {
-                    setAuthMode(next);
-                    setOauthError(null);
-                  }}
-                  onSuccess={onSignedIn}
-                />
+                {signIn}
               </>
             )}
           </div>

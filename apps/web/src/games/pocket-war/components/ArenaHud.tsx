@@ -19,6 +19,7 @@ import {
   VolumeX,
   Zap,
 } from "lucide-react";
+import { Slider } from "@/components/ui/slider";
 import { ABILITY_ICON_PATHS } from "../assets/AssetLoader";
 import { MagazineReloadIcon } from "./PocketWarIcons";
 import {
@@ -834,8 +835,7 @@ export function ArenaHud({
                   <span className="w-20 font-bold text-slate-300 capitalize">
                     {bus}
                   </span>
-                  <input
-                    type="range"
+                  <Slider
                     min={0}
                     max={1}
                     step={0.05}
@@ -843,7 +843,7 @@ export function ArenaHud({
                     onChange={(e) =>
                       onVolumeChange(bus, Number(e.target.value))
                     }
-                    className="h-1.5 flex-1 accent-sky-400"
+                    className="h-7 flex-1 text-sky-400 [--slider-track:#334155]"
                   />
                   <span className="w-8 text-right font-mono text-[10px] text-slate-400">
                     {Math.round(volumes[bus] * 100)}%

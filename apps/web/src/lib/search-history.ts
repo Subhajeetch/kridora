@@ -1,3 +1,5 @@
+import { toast } from "@/lib/toast";
+
 const STORAGE_KEY = "kridora:recent-searches";
 const MAX_RECENT_SEARCHES = 6;
 
@@ -40,7 +42,7 @@ function persistRecentSearches(terms: readonly string[]): void {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(terms));
     }
   } catch {
-    // Storage unavailable (private mode / quota exceeded)
+    toast.error("Couldn’t save recent searches on this device.");
   }
 }
 
