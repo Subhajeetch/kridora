@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RoomPlayer } from "@kridora/shared";
+import { toast } from "@/lib/toast";
 import {
   CHARACTER_CATALOG,
   MAP_CATALOG,
@@ -377,6 +378,7 @@ export function PocketWarArena({
             ? err.message
             : "Unable to initialize Pocket War renderer.";
         console.error("Failed to mount Pocket War arena:", err);
+        toast.error(message);
         setMountError(message);
       });
 

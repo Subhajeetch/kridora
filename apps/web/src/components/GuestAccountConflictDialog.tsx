@@ -1,10 +1,4 @@
-import {
-  AlertCircle,
-  ArrowRightLeft,
-  Loader2,
-  Mail,
-  TriangleAlert,
-} from "lucide-react";
+import { ArrowRightLeft, Loader2, Mail, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { GoogleIcon } from "@/components/AuthPanel";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -24,11 +18,11 @@ import {
   useGuestAccountConflict,
 } from "@/lib/guest-conflict-store";
 import { getPlayerInitial } from "@/lib/profile-utils";
+import { toast } from "@/lib/toast";
 
 export function GuestAccountConflictDialog() {
   const { conflict, callbacks } = useGuestAccountConflict();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
 
   const [prevConflictKey, setPrevConflictKey] = useState<string | null>(null);
@@ -38,7 +32,6 @@ export function GuestAccountConflictDialog() {
   if (currentConflictKey !== prevConflictKey) {
     setPrevConflictKey(currentConflictKey);
     setBusy(false);
-    setError(null);
     setExpired(false);
   }
 
@@ -56,7 +49,6 @@ export function GuestAccountConflictDialog() {
   async function handleConfirm() {
     if (!conflict || busy || expired) return;
     setBusy(true);
-    setError(null);
     try {
       const result = await confirmGuestAccountConflict(conflict.conflictToken);
       const onConfirmed = callbacks?.onConfirmed;
@@ -69,6 +61,7 @@ export function GuestAccountConflictDialog() {
       resetNotificationsStore(result.user.id);
       notifySessionChanged();
 
+      toast.success("You’re logged in.");
       closeGuestAccountConflict();
       onConfirmed?.(result.user);
     } catch (err) {
@@ -80,7 +73,7 @@ export function GuestAccountConflictDialog() {
       ) {
         setExpired(true);
       }
-      setError(
+      toast.error(
         formatCaughtAuthError(err, "Could not log in. Please try again."),
       );
     } finally {
@@ -170,16 +163,6 @@ export function GuestAccountConflictDialog() {
               </p>
             </div>
           </div>
-          {error && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 text-sm text-rose-700"
-            >
-              <AlertCircle className="mt-0.5 size-4 shrink-0" />
-              {error}
-            </div>
-          )}
-
           <div className="grid gap-2">
             <Button
               type="button"

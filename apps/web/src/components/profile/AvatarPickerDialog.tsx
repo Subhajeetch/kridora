@@ -6,14 +6,7 @@ import {
   type DefaultAvatarOption,
 } from "@kridora/shared";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import {
-  AlertCircle,
-  Check,
-  ImagePlus,
-  Loader2,
-  Trash2,
-  Upload,
-} from "lucide-react";
+import { Check, ImagePlus, Loader2, Trash2, Upload } from "lucide-react";
 import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,6 +28,7 @@ import {
 import { useImageHighlightColor } from "@/hooks/useImageHighlightColor";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { getPlayerInitial } from "@/lib/profile-utils";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { ImageCropDialog } from "./ImageCropDialog";
 
@@ -73,7 +67,6 @@ export interface AvatarPickerDialogProps {
   currentAvatarUrl: string | null;
   playerName: string;
   busy?: boolean;
-  error?: string | null;
   onSelectPreset: (avatarUrl: string) => Promise<boolean>;
   onUploadCustom: ((croppedFile: File) => Promise<boolean>) | null;
   onRemoveAvatar: () => Promise<boolean>;
@@ -89,7 +82,6 @@ interface AvatarPickerBodyProps {
   currentAvatarUrl: string | null;
   playerName: string;
   busy: boolean;
-  externalError: string | null;
   useMobileDrawer: boolean;
   onClose: () => void;
   onSelectPreset: (avatarUrl: string) => Promise<boolean>;
@@ -101,7 +93,6 @@ function AvatarPickerBody({
   currentAvatarUrl,
   playerName,
   busy,
-  externalError,
   useMobileDrawer,
   onClose,
   onSelectPreset,
@@ -121,7 +112,6 @@ function AvatarPickerBody({
     currentAvatarUrl,
   );
   const [dragActive, setDragActive] = useState(false);
-  const [fileError, setFileError] = useState<string | null>(null);
   const [pendingCropFile, setPendingCropFile] = useState<File | null>(null);
   const [cropOpen, setCropOpen] = useState(false);
 
@@ -130,7 +120,6 @@ function AvatarPickerBody({
   // Pre-extract highlight color in background cache for instant banner sync
   useImageHighlightColor(previewUrl);
 
-  const displayError = fileError ?? externalError;
   const hasSelectionChanged =
     Boolean(selectedUrl) && selectedUrl !== currentAvatarUrl;
 
@@ -140,17 +129,15 @@ function AvatarPickerBody({
     const nextIdx = AVATAR_TABS.findIndex((t) => t.id === nextTab);
     setDirection(nextIdx >= prevIdx ? 1 : -1);
     setActiveTab(nextTab);
-    setFileError(null);
   }
 
   function handlePickedFile(file: File | undefined) {
     if (!onUploadCustom || !file || busy) return;
     const err = validateCustomAvatarFile(file);
     if (err) {
-      setFileError(err);
+      toast.error(err);
       return;
     }
-    setFileError(null);
     setPendingCropFile(file);
     setCropOpen(true);
   }
@@ -209,7 +196,6 @@ function AvatarPickerBody({
               disabled={busy}
               onClick={() => {
                 setSelectedUrl(item.url);
-                setFileError(null);
               }}
               aria-label={item.label}
               aria-pressed={isSelected}
@@ -461,16 +447,6 @@ function AvatarPickerBody({
         </AnimatePresence>
       </div>
 
-      {displayError && (
-        <div
-          role="alert"
-          className="mt-3 flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700"
-        >
-          <AlertCircle className="mt-0.5 size-4 shrink-0" />
-          <span>{displayError}</span>
-        </div>
-      )}
-
       {useMobileDrawer ? (
         <div className="mt-4 flex flex-col gap-2">{footerContent}</div>
       ) : (
@@ -491,7 +467,6 @@ function AvatarPickerBody({
           file={pendingCropFile}
           kind="avatar"
           busy={busy}
-          error={externalError}
           onConfirm={handleCropConfirm}
         />
       )}
@@ -505,7 +480,6 @@ export function AvatarPickerDialog({
   currentAvatarUrl,
   playerName,
   busy = false,
-  error = null,
   onSelectPreset,
   onUploadCustom,
   onRemoveAvatar,
@@ -524,7 +498,6 @@ export function AvatarPickerDialog({
       currentAvatarUrl={currentAvatarUrl}
       playerName={playerName}
       busy={busy}
-      externalError={error}
       useMobileDrawer={useMobileDrawer}
       onClose={() => onOpenChange(false)}
       onSelectPreset={onSelectPreset}
@@ -543,7 +516,7 @@ export function AvatarPickerDialog({
         }}
       >
         <DrawerContent
-          backdropClassName="bg-black/75 backdrop-blur-[4px]"
+          backdropClassName="bg-[#23160f]/40"
           className="cozy-surface-reset touch-auto"
         >
           <DrawerHeader>
@@ -565,7 +538,7 @@ export function AvatarPickerDialog({
       }}
     >
       <DialogContent
-        backdropClassName="bg-black/75 backdrop-blur-[4px]"
+        backdropClassName="bg-[#23160f]/40"
         className="cozy-surface-reset max-w-lg"
       >
         <DialogCloseButton

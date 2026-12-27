@@ -1,16 +1,12 @@
 import { passwordSchema } from "@kridora/shared";
-import {
-  AlertCircle,
-  Check,
-  Loader2,
-  ShieldCheck,
-  User as UserIcon,
-} from "lucide-react";
+import { AlertCircle, Loader2, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { GoogleIcon } from "@/components/AuthPanel";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
+import { toast } from "@/lib/toast";
+import { GuestProgressPrompt } from "../GuestProgressPrompt";
 import { extractAuthErrorMessage } from "../profile-helpers";
 import type { ProfileSectionContext } from "../profile-types";
 
@@ -31,10 +27,10 @@ export function SecuritySection({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [revokeOtherSessions, setRevokeOtherSessions] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<{
-    kind: "success" | "error";
-    text: string;
-  } | null>(null);
+
+  useEffect(() => {
+    if (providersError) toast.error(providersError);
+  }, [providersError]);
 
   useEffect(() => {
     if (identity.isGuest) return;
@@ -69,38 +65,8 @@ export function SecuritySection({
     };
   }, [identity.id, identity.isGuest]);
 
-  if (identity.isGuest) {
-    return (
-      <div className="border-l-2 border-primary py-1 pl-4">
-        <h2 className="font-display text-base font-bold text-foreground">
-          Protect your guest progress
-        </h2>
-        <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground sm:text-sm">
-          Create an account with Google or email to keep your player ID, XP and
-          game history across devices.
-        </p>
-
-        <div className="mt-4 flex flex-wrap gap-2.5">
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => onOpenAuthDialog("signup")}
-          >
-            <UserIcon className="size-3.5" />
-            <span>Create permanent account</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onOpenAuthDialog("login")}
-          >
-            <span>Log in to existing account</span>
-          </Button>
-        </div>
-      </div>
-    );
-  }
+  if (identity.isGuest)
+    return <GuestProgressPrompt onOpenAuthDialog={onOpenAuthDialog} />;
 
   const hasCredential = Boolean(
     providers?.some((p) => p.providerId === "credential"),
@@ -112,42 +78,30 @@ export function SecuritySection({
     if (saving) return;
 
     if (!currentPassword) {
-      setFeedback({
-        kind: "error",
-        text: "Please enter your current password.",
-      });
+      toast.error("Please enter your current password.");
       return;
     }
 
     const parsedNew = passwordSchema.safeParse(newPassword);
     if (!parsedNew.success) {
-      setFeedback({
-        kind: "error",
-        text:
-          parsedNew.error.issues[0]?.message ??
+      toast.error(
+        parsedNew.error.issues[0]?.message ??
           "New password must be at least 8 characters.",
-      });
+      );
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      setFeedback({
-        kind: "error",
-        text: "New passwords do not match.",
-      });
+      toast.error("New passwords do not match.");
       return;
     }
 
     if (newPassword === currentPassword) {
-      setFeedback({
-        kind: "error",
-        text: "New password must be different from your current password.",
-      });
+      toast.error("New password must be different from your current password.");
       return;
     }
 
     setSaving(true);
-    setFeedback(null);
     try {
       const res = await authClient.changePassword({
         currentPassword,
@@ -163,20 +117,15 @@ export function SecuritySection({
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      setFeedback({
-        kind: "success",
-        text: revokeOtherSessions
+      toast.success(
+        revokeOtherSessions
           ? "Password updated and other sessions signed out."
           : "Password updated successfully.",
-      });
+      );
     } catch (err) {
-      setFeedback({
-        kind: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : "Could not update your password.",
-      });
+      toast.error(
+        err instanceof Error ? err.message : "Could not update your password.",
+      );
     } finally {
       setSaving(false);
     }
@@ -219,7 +168,6 @@ export function SecuritySection({
               value={currentPassword}
               onChange={(e) => {
                 setCurrentPassword(e.target.value);
-                if (feedback) setFeedback(null);
               }}
               placeholder="Enter current password"
               autoComplete="current-password"
@@ -234,7 +182,6 @@ export function SecuritySection({
                 value={newPassword}
                 onChange={(e) => {
                   setNewPassword(e.target.value);
-                  if (feedback) setFeedback(null);
                 }}
                 placeholder="At least 8 characters"
                 autoComplete="new-password"
@@ -248,7 +195,6 @@ export function SecuritySection({
                 value={confirmPassword}
                 onChange={(e) => {
                   setConfirmPassword(e.target.value);
-                  if (feedback) setFeedback(null);
                 }}
                 placeholder="Repeat new password"
                 autoComplete="new-password"
@@ -267,24 +213,6 @@ export function SecuritySection({
             />
             <span>Sign out all other devices after changing my password</span>
           </label>
-
-          {feedback && (
-            <div
-              role={feedback.kind === "error" ? "alert" : "status"}
-              className={
-                feedback.kind === "error"
-                  ? "flex items-center gap-2 text-xs font-medium text-rose-700"
-                  : "flex items-center gap-2 text-xs font-semibold text-[#1b6b3a]"
-              }
-            >
-              {feedback.kind === "error" ? (
-                <AlertCircle className="size-3.5 shrink-0" />
-              ) : (
-                <Check className="size-3.5 shrink-0" />
-              )}
-              <span>{feedback.text}</span>
-            </div>
-          )}
 
           <div className="flex justify-end border-t border-[#7c4e2e]/10 pt-5">
             <Button

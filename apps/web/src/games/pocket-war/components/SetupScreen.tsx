@@ -48,7 +48,7 @@ export interface SetupScreenProps {
   onToggleFullscreen: () => void;
   onSelectCharacter: (characterId: PocketWarCharacterId) => void;
   onToggleReady: (isReady: boolean) => void;
-  onSetRules: (rules: PocketWarRules) => void;
+  onSetRules: (rules: PocketWarRules) => Promise<void>;
   onForceStart: () => void;
   onRefreshState: () => void;
   onBackToRoom?: () => void;

@@ -8,7 +8,6 @@ export interface LeaveMatchDialogProps {
   roomCode: string;
   isLastActivePlayer: boolean;
   isLeaving: boolean;
-  error?: string | null;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -24,7 +23,6 @@ export function LeaveMatchDialog({
   roomCode,
   isLastActivePlayer,
   isLeaving,
-  error,
   onCancel,
   onConfirm,
 }: LeaveMatchDialogProps) {
@@ -89,15 +87,6 @@ export function LeaveMatchDialog({
         <p className="mt-3 text-xs leading-relaxed text-slate-300 sm:text-sm">
           {description}
         </p>
-
-        {error && (
-          <div
-            role="alert"
-            className="mt-3 rounded-xl border border-rose-500/40 bg-rose-950/80 px-3 py-2 text-xs text-rose-200"
-          >
-            {error}
-          </div>
-        )}
 
         <div className="mt-5 flex items-center justify-end gap-2.5">
           <button

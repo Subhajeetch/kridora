@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useInGameRoom, useRoomChat } from "@/games/hooks";
 import { describeError, request as socketRequest, socket } from "@/lib/socket";
+import { toast } from "@/lib/toast";
 import { useRealtime } from "@/providers/realtime-context";
 import type { GameComponentProps } from "../types";
 import { ChatOverlay } from "./components/ChatOverlay";
@@ -43,7 +44,7 @@ export interface PocketWarMainProps {
   request: (
     event: "pocket-war:action",
     payload: PocketWarActionPayload,
-  ) => void;
+  ) => Promise<void>;
   onRefreshState: () => void;
   onBackToRoom?: () => void;
   onLeaveMatch?: () => Promise<void> | void;
@@ -124,7 +125,6 @@ export function PocketWarMain({
   const [chatFocused, setChatFocused] = useState<boolean>(false);
   const [leaveDialogOpen, setLeaveDialogOpen] = useState<boolean>(false);
   const [isLeavingMatch, setIsLeavingMatch] = useState<boolean>(false);
-  const [leaveError, setLeaveError] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] =
     useState<boolean>(isDocumentFullscreen);
   const [isPortrait, setIsPortrait] = useState<boolean>(() =>
@@ -175,7 +175,9 @@ export function PocketWarMain({
         }
       }
     } catch {
-      // Fullscreen may be unavailable on iOS Safari; allow landscape play gracefully
+      toast.error(
+        "Fullscreen is unavailable. You can still play in landscape.",
+      );
     }
 
     try {
@@ -185,7 +187,8 @@ export function PocketWarMain({
         await orientation.lock("landscape");
       }
     } catch {
-      // Orientation lock unsupported on this browser
+      if (window.innerHeight > window.innerWidth)
+        toast.error("Rotate your device to landscape to continue.");
     }
 
     setIsFullscreen(isDocumentFullscreen());
@@ -215,7 +218,6 @@ export function PocketWarMain({
     if (!onLeaveMatch) return;
     soundInstance.unlock();
     soundInstance.playUiClick();
-    setLeaveError(null);
     setLeaveDialogOpen(true);
   }, [onLeaveMatch, soundInstance]);
 
@@ -224,13 +226,12 @@ export function PocketWarMain({
     soundInstance.unlock();
     soundInstance.playUiClick();
     setIsLeavingMatch(true);
-    setLeaveError(null);
     try {
       await exitFullscreenSafely();
       await onLeaveMatch();
       setLeaveDialogOpen(false);
     } catch (err) {
-      setLeaveError(describeError(err));
+      toast.error(describeError(err));
     } finally {
       setIsLeavingMatch(false);
     }
@@ -243,6 +244,7 @@ export function PocketWarMain({
     setIsLeavingMatch(true);
     void exitFullscreenSafely()
       .then(() => onLeaveMatch())
+      .catch((err) => toast.error(describeError(err)))
       .finally(() => {
         setIsLeavingMatch(false);
       });
@@ -250,7 +252,9 @@ export function PocketWarMain({
 
   const dispatchAction = useCallback(
     (payload: PocketWarActionPayload) => {
-      request("pocket-war:action", payload);
+      void request("pocket-war:action", payload).catch((err) =>
+        toast.error(describeError(err)),
+      );
     },
     [request],
   );
@@ -276,7 +280,10 @@ export function PocketWarMain({
       })),
     [roomChat.messages],
   );
-  const { sendMessage: sendRoomChat } = roomChat;
+  const { sendMessage: sendRoomChat, error: chatError } = roomChat;
+  useEffect(() => {
+    if (chatError) toast.error(chatError);
+  }, [chatError]);
 
   const handleSendChat = useCallback(
     (text: string) => {
@@ -304,11 +311,11 @@ export function PocketWarMain({
   );
 
   const handleSetRules = useCallback(
-    (rules: PocketWarRules) => {
-      if (!isHost) return;
-      dispatchAction({ type: "set_rules", rules });
+    async (rules: PocketWarRules) => {
+      if (!isHost) throw new Error("Only the room owner can change the rules.");
+      await request("pocket-war:action", { type: "set_rules", rules });
     },
-    [dispatchAction, isHost],
+    [request, isHost],
   );
 
   const handleForceStart = useCallback(() => {
@@ -636,7 +643,6 @@ export function PocketWarMain({
         roomCode={roomCode}
         isLastActivePlayer={isLastActivePlayer}
         isLeaving={isLeavingMatch}
-        error={leaveError}
         onCancel={() => {
           if (!isLeavingMatch) setLeaveDialogOpen(false);
         }}
@@ -708,55 +714,46 @@ export default function PocketWarGame({ room, userId }: GameComponentProps) {
 
   const [state, setState] = useState<PocketWarState | null>(null);
   const leavingMatchRef = useRef(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  const refreshState = useCallback(() => {
-    socketRequest("pocket-war:get-state", {})
-      .then((s) => {
-        if (s) setState(s as PocketWarState);
-      })
-      .catch((err) => {
-        console.warn("Failed to refresh Pocket War state:", err);
-      });
+  const refreshState = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const latest = await socketRequest("pocket-war:get-state", {});
+      if (!signal?.aborted) setState(latest);
+    } catch (err) {
+      if (signal?.aborted) return;
+      setLoadFailed(true);
+      toast.error(describeError(err));
+    }
   }, []);
 
   useEffect(() => {
-    let mounted = true;
-
-    const fetchLatestState = () => {
-      socketRequest("pocket-war:get-state", {})
-        .then((s) => {
-          if (mounted && s) setState(s as PocketWarState);
-        })
-        .catch((err) => {
-          console.warn("Failed to load Pocket War state:", err);
-        });
-    };
-
+    const controller = new AbortController();
+    const fetchLatestState = () => void refreshState(controller.signal);
     fetchLatestState();
-
-    const handleState = (nextState: PocketWarState) => {
-      if (mounted) setState(nextState);
-    };
-
-    socket.on("pocket-war:state", handleState);
+    socket.on("pocket-war:state", setState);
     socket.on("connect", fetchLatestState);
-
     return () => {
-      mounted = false;
-      socket.off("pocket-war:state", handleState);
+      controller.abort();
+      socket.off("pocket-war:state", setState);
       socket.off("connect", fetchLatestState);
     };
-  }, []);
+  }, [refreshState]);
 
   const handleAction = useCallback(
-    (_event: "pocket-war:action", payload: PocketWarActionPayload) => {
-      socketRequest("pocket-war:action", payload)
-        .then((next) => {
-          if (next) setState(next as PocketWarState);
-        })
-        .catch((err) => {
-          console.error("Pocket War action error:", err);
-        });
+    async (event: "pocket-war:action", payload: PocketWarActionPayload) => {
+      const next = await socketRequest(event, payload);
+      setState(next);
+      // The server returns unchanged state if ownership or the phase changed.
+      if (payload.type === "set_rules") {
+        const requested = payload.rules;
+        const keys = Object.keys(requested) as (keyof PocketWarRules)[];
+        if (keys.some((key) => next.settings[key] !== requested[key])) {
+          throw new Error(
+            "The match rules didn’t change. Check the current rules and try again.",
+          );
+        }
+      }
     },
     [],
   );
@@ -769,11 +766,9 @@ export default function PocketWarGame({ room, userId }: GameComponentProps) {
         type: "leave_match",
       });
       if (next) setState(next as PocketWarState);
-    } catch (err) {
-      console.error("Failed to leave Pocket War match:", err);
+      onBackToRoom();
     } finally {
       leavingMatchRef.current = false;
-      onBackToRoom();
     }
   }, [onBackToRoom]);
 
@@ -791,10 +786,35 @@ export default function PocketWarGame({ room, userId }: GameComponentProps) {
     return (
       <div className="flex h-dvh w-screen items-center justify-center bg-slate-950 text-white">
         <div className="flex flex-col items-center gap-3">
-          <div className="size-9 animate-spin rounded-full border-3 border-sky-400 border-t-transparent" />
-          <span className="text-xs font-bold tracking-wider text-slate-300 uppercase">
-            Entering Emerald Falls...
-          </span>
+          {loadFailed ? (
+            <>
+              <p>Couldn’t load Pocket War.</p>
+              <button
+                type="button"
+                className="h-11 cursor-pointer rounded-xl bg-teal-300 px-5 font-semibold text-slate-950"
+                onClick={() => {
+                  setLoadFailed(false);
+                  void refreshState();
+                }}
+              >
+                Try again
+              </button>
+              <button
+                type="button"
+                onClick={onBackToRoom}
+                className="cursor-pointer p-2 text-sm text-slate-300"
+              >
+                Back to room
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="size-9 animate-spin rounded-full border-3 border-teal-300 border-t-transparent" />
+              <span className="text-sm font-medium text-slate-300">
+                Loading Pocket War…
+              </span>
+            </>
+          )}
         </div>
       </div>
     );

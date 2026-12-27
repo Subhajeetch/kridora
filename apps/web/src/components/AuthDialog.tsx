@@ -23,7 +23,10 @@ export function AuthDialog({
 }: AuthDialogProps) {
   return (
     <Dialog open={open} {...(onOpenChange ? { onOpenChange } : {})}>
-      <DialogContent className="max-w-md">
+      <DialogContent
+        backdropClassName="bg-[#23160f]/40"
+        className="max-w-[26rem] overscroll-contain rounded-3xl p-5 sm:p-7"
+      >
         {onOpenChange && (
           <DialogCloseButton onClick={() => onOpenChange(false)} />
         )}

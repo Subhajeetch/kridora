@@ -14,6 +14,7 @@ import { GameCard, GameViewToggle } from "@/components/games/GameCard";
 import { Button } from "@/components/ui/button";
 import { enabledGames } from "@/config/games";
 import { useGameViewMode } from "@/hooks/useGameViewMode";
+import { matchesGame } from "@/lib/game-search";
 import { cn } from "@/lib/utils";
 
 const SCROLL_EDGE_THRESHOLD = 2;
@@ -352,13 +353,7 @@ export default function GamesPage() {
       const matchesGenre =
         selectedGenre === "All" ||
         (Array.isArray(g.genre) && g.genre.includes(selectedGenre));
-      if (!matchesGenre) return false;
-      if (!query) return true;
-      return (
-        g.name.toLowerCase().includes(query) ||
-        g.tagline.toLowerCase().includes(query) ||
-        g.description.toLowerCase().includes(query)
-      );
+      return matchesGenre && matchesGame(g, query);
     });
   }, [query, selectedGenre]);
 

@@ -3,7 +3,7 @@ import {
   type MyStatusDTO,
   type PresenceMode,
 } from "@kridora/shared";
-import { AlertCircle, Check, Clock3, Loader2, Trash2 } from "lucide-react";
+import { Clock3, Loader2, Trash2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { saveMyStatus } from "@/hooks/useSocial";
@@ -11,6 +11,7 @@ import {
   formatStatusTimeRemaining,
   getActiveCustomStatus,
 } from "@/lib/social-api";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 const presenceOptions = [
@@ -35,9 +36,6 @@ export function StatusEditor({
   const [draft, setDraft] = useState<string | null>(null);
   const [mode, setMode] = useState<PresenceMode | null>(null);
   const [saving, setSaving] = useState<"save" | "clear" | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-
   const current = getActiveCustomStatus(status?.customStatus, now);
   const text = draft ?? current?.text ?? "";
   const cleaned = text.replace(/\s+/g, " ").trim();
@@ -55,14 +53,8 @@ export function StatusEditor({
     return () => clearInterval(timer);
   }, [current]);
 
-  function resetFeedback() {
-    setError(null);
-    setSaved(false);
-  }
-
   async function submit(clear: boolean) {
     if (saving || (!clear && !noteChanged && !presenceChanged)) return;
-    resetFeedback();
     setSaving(clear ? "clear" : "save");
     try {
       // Sending unchanged text would restart the 24-hour timer on a presence change.
@@ -77,10 +69,12 @@ export function StatusEditor({
       setNow(Date.now());
       setDraft(null);
       if (!clear) setMode(null);
-      setSaved(true);
+      toast.success(
+        clear || removingNote ? "Status cleared." : "Status updated.",
+      );
       onSaved?.();
     } catch (err) {
-      setError(
+      toast.error(
         err instanceof Error
           ? err.message
           : "Could not update your status. Please try again.",
@@ -117,7 +111,6 @@ export function StatusEditor({
                   aria-pressed={selected}
                   onClick={() => {
                     setMode(option.mode);
-                    resetFeedback();
                   }}
                   className={cn(
                     "flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-2 sm:text-sm",
@@ -159,7 +152,6 @@ export function StatusEditor({
             disabled={!!saving}
             onChange={(event) => {
               setDraft(event.target.value.replace(/[\r\n]+/g, " "));
-              resetFeedback();
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.nativeEvent.isComposing) {
@@ -192,25 +184,7 @@ export function StatusEditor({
         </div>
       </div>
 
-      {error && (
-        <p
-          role="alert"
-          className="flex items-start gap-2 text-sm text-rose-700"
-        >
-          <AlertCircle className="mt-0.5 size-4 shrink-0" />
-          {error}
-        </p>
-      )}
-
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {saved && !onSaved && (
-          <span
-            role="status"
-            className="mr-auto inline-flex items-center gap-1 text-sm font-medium text-emerald-700"
-          >
-            <Check className="size-4" /> Saved
-          </span>
-        )}
         {current && !noteChanged && (
           <Button
             type="button"

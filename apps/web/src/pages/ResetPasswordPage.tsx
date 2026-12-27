@@ -7,12 +7,13 @@ import {
   KeyRound,
   Loader2,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
 import { formatAuthError, formatCaughtAuthError } from "@/lib/auth-errors";
+import { toast } from "@/lib/toast";
 
 export default function ResetPasswordPage() {
   const [params] = useSearchParams();
@@ -22,7 +23,9 @@ export default function ResetPasswordPage() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState<string | undefined>();
+  useEffect(() => {
+    if (linkInvalid) toast.error("This reset link is invalid or has expired.");
+  }, [linkInvalid]);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
 
@@ -30,25 +33,28 @@ export default function ResetPasswordPage() {
     event.preventDefault();
     if (busy || !token) return;
     const parsed = passwordSchema.safeParse(password);
-    if (!parsed.success) return setError(parsed.error.issues[0]?.message);
-    if (password !== confirm) return setError("The passwords do not match.");
+    if (!parsed.success)
+      return toast.error(
+        parsed.error.issues[0]?.message ?? "Choose a valid password.",
+      );
+    if (password !== confirm) return toast.error("The passwords do not match.");
 
     setBusy(true);
-    setError(undefined);
     try {
       const res = await authClient.resetPassword({
         newPassword: password,
         token,
       });
       if (res.error) {
-        setError(
+        toast.error(
           formatAuthError(res.error, "This link is invalid or has expired."),
         );
       } else {
+        toast.success("Password updated.");
         setDone(true);
       }
     } catch (err) {
-      setError(
+      toast.error(
         formatCaughtAuthError(
           err,
           "Could not update your password. Please try again.",
@@ -138,7 +144,6 @@ export default function ResetPasswordPage() {
                     value={password}
                     onChange={(e) => {
                       setPassword(e.target.value);
-                      if (error) setError(undefined);
                     }}
                     placeholder="At least 8 characters"
                     autoComplete="new-password"
@@ -170,23 +175,12 @@ export default function ResetPasswordPage() {
                   value={confirm}
                   onChange={(e) => {
                     setConfirm(e.target.value);
-                    if (error) setError(undefined);
                   }}
                   placeholder="Repeat your new password"
                   autoComplete="new-password"
                   disabled={busy}
                 />
               </Field>
-
-              {error && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700"
-                >
-                  <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                  <span className="leading-relaxed">{error}</span>
-                </div>
-              )}
 
               <Button
                 type="submit"

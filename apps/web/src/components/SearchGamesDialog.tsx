@@ -1,19 +1,18 @@
 import type { GameDefinition } from "@kridora/shared";
 import {
   ArrowRight,
+  ChevronRight,
   Clock,
-  Gamepad2,
+  History,
   Search,
-  TrendingUp,
-  Trash2,
+  SearchX,
   Users,
   X,
 } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { BetaBadge } from "@/components/games/BetaBadge";
 import { GameThumbnail } from "@/components/games/GameThumbnail";
-import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogCloseButton,
@@ -22,6 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { enabledGames } from "@/config/games";
+import { matchesGame } from "@/lib/game-search";
 import {
   clearRecentSearches,
   loadRecentSearches,
@@ -34,344 +34,260 @@ interface SearchGamesDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-const MAX_SUGGESTED_GENRES = 8;
-
-function matchesGame(game: GameDefinition, normalizedQuery: string): boolean {
-  if (!normalizedQuery) return true;
-  const haystacks = [
-    game.name,
-    game.slug,
-    game.tagline,
-    game.description,
-    game.difficulty ?? "",
-    game.playTime,
-    `${game.minPlayers} players`,
-    `${game.maxPlayers} players`,
-    ...(game.genre ?? []),
-  ];
-  return haystacks.some((text) => text.toLowerCase().includes(normalizedQuery));
-}
+const genres = Array.from(
+  new Set(enabledGames.flatMap((game) => game.genre?.slice(0, 1) ?? [])),
+).slice(0, 6);
+const chipClass =
+  "inline-flex min-h-8 max-w-full cursor-pointer items-center rounded-full bg-[#f8f3ee] px-3 text-xs font-medium text-[#59493f] transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary";
 
 export function SearchGamesDialog({
   open,
   onOpenChange,
 }: SearchGamesDialogProps) {
-  const navigate = useNavigate();
-  const [query, setQuery] = useState("");
-  const [recentSearches, setRecentSearches] = useState<string[]>(() =>
-    loadRecentSearches(),
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-[42rem] overflow-hidden rounded-3xl p-0 sm:p-0">
+        <DialogTitle className="sr-only">Search games</DialogTitle>
+        <DialogDescription className="sr-only">
+          Search by game, genre, or player count. Use the arrow keys to move
+          between games.
+        </DialogDescription>
+        <SearchPanel onClose={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
   );
-  const [prevOpen, setPrevOpen] = useState(open);
+}
 
-  if (open !== prevOpen) {
-    setPrevOpen(open);
-    if (open) {
-      setRecentSearches(loadRecentSearches());
-    } else {
-      setQuery("");
-    }
+function SearchPanel({ onClose }: { onClose: () => void }) {
+  const navigate = useNavigate();
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const scrollArea = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+  const [recent, setRecent] = useState(loadRecentSearches);
+  const term = query.trim();
+  const results = term
+    ? enabledGames.filter((game) => matchesGame(game, term))
+    : enabledGames.slice(0, 6);
+
+  function search(value: string) {
+    setQuery(value);
+    scrollArea.current?.scrollTo(0, 0);
+    input.current?.focus();
   }
 
-  const normalizedQuery = query.trim().toLowerCase();
-
-  const suggestionTags = useMemo(() => {
-    const tags = new Set<string>();
-    for (const game of enabledGames) {
-      for (const genre of game.genre ?? []) {
-        const clean = genre.trim();
-        if (clean) tags.add(clean);
-      }
-      if (tags.size >= MAX_SUGGESTED_GENRES) break;
-    }
-    return Array.from(tags).slice(0, MAX_SUGGESTED_GENRES);
-  }, []);
-
-  const matchedGames = useMemo(() => {
-    if (!normalizedQuery) return enabledGames.slice(0, 6);
-    return enabledGames.filter((game) => matchesGame(game, normalizedQuery));
-  }, [normalizedQuery]);
-
-  function handleSelectGame(game: GameDefinition) {
-    const termToSave = query.trim() || game.name;
-    setRecentSearches(saveRecentSearch(termToSave));
-    onOpenChange(false);
+  function openGame(game: GameDefinition) {
+    saveRecentSearch(term || game.name);
+    onClose();
     void navigate(`/${game.slug}`);
   }
 
-  function handleViewAllSearchResults(rawTerm?: string) {
-    const clean = (rawTerm ?? query).trim();
-    if (clean) {
-      setRecentSearches(saveRecentSearch(clean));
-      onOpenChange(false);
-      void navigate(`/games?q=${encodeURIComponent(clean)}`);
+  function browse() {
+    const filter = results.length ? term : "";
+    if (filter) saveRecentSearch(filter);
+    onClose();
+    void navigate(filter ? `/games?q=${encodeURIComponent(filter)}` : "/games");
+  }
+
+  function moveFocus(event: KeyboardEvent, index: number) {
+    if (event.nativeEvent.isComposing || !results.length) return;
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    const next = index + (event.key === "ArrowDown" ? 1 : -1);
+    if (next === -1 || next === results.length) {
+      input.current?.focus();
+      scrollArea.current?.scrollTo(0, 0);
     } else {
-      onOpenChange(false);
-      void navigate("/games");
+      const buttons = list.current?.querySelectorAll("button");
+      buttons?.[next < 0 ? results.length - 1 : next]?.focus();
     }
-  }
-
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (normalizedQuery && matchedGames.length === 1 && matchedGames[0]) {
-      handleSelectGame(matchedGames[0]);
-      return;
-    }
-    handleViewAllSearchResults();
-  }
-
-  function handleUseRecent(term: string) {
-    setQuery(term);
-  }
-
-  function handleRemoveRecent(term: string) {
-    setRecentSearches(removeRecentSearch(term));
-  }
-
-  function handleClearRecent() {
-    setRecentSearches(clearRecentSearches());
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl overflow-hidden p-0 sm:p-0">
-        <DialogTitle className="sr-only">Search Games</DialogTitle>
-        <DialogDescription className="sr-only">
-          Search Kridora games by title, genre, or player count, or pick from
-          recent searches and suggestions.
-        </DialogDescription>
-
-        {/* Top Search Input Header */}
-        <form
-          onSubmit={handleSubmit}
-          className="relative flex items-center gap-3 border-b border-[#7c4e2e]/10 bg-[#fffcf9] px-5 py-4 pr-14 sm:px-6"
-        >
-          <Search className="size-5 shrink-0 text-primary" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search games, genres, or player counts..."
-            autoFocus
-            className="w-full bg-transparent text-base font-medium text-foreground placeholder:text-muted-foreground/75 outline-none"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery("")}
-              aria-label="Clear search query"
-              className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#f4eae1] text-[#5e5149] transition-colors hover:bg-[#fde5cf] hover:text-foreground"
-            >
-              <X className="size-3.5" />
-            </button>
-          )}
-          <DialogCloseButton
-            onClick={() => onOpenChange(false)}
-            className="top-1/2 right-4 -translate-y-1/2"
-          />
-        </form>
-
-        {/* Scrollable Suggestions, Recent Searches & Results */}
-        <div className="max-h-[65dvh] space-y-6 overflow-y-auto overscroll-contain p-5 sm:p-6">
-          {/* Recent Searches (when saved in localStorage) */}
-          {!normalizedQuery && recentSearches.length > 0 && (
-            <section aria-label="Recent searches" className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8c4c22]">
-                  <Clock className="size-3.5 text-primary" />
-                  <span>Recent searches</span>
-                </h2>
-                <button
-                  type="button"
-                  onClick={handleClearRecent}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-rose-50 hover:text-rose-600"
-                >
-                  <Trash2 className="size-3" />
-                  <span>Clear</span>
-                </button>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {recentSearches.map((term) => (
-                  <div
-                    key={term}
-                    className="inline-flex items-center overflow-hidden rounded-full border border-[#7c4e2e]/12 bg-[#fcf7f2] transition-colors hover:border-primary/35 hover:bg-[#fff4ea]"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleUseRecent(term)}
-                      className="flex cursor-pointer items-center gap-1.5 py-1.5 pr-1.5 pl-3 text-xs font-semibold text-foreground"
-                    >
-                      <Clock className="size-3 text-[#9b8d83]" />
-                      <span>{term}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveRecent(term)}
-                      aria-label={`Remove "${term}" from recent searches`}
-                      className="mr-1 inline-flex size-5 cursor-pointer items-center justify-center rounded-full text-[#9b8d83] transition-colors hover:bg-black/5 hover:text-foreground"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Genre / Quick Filter Suggestions */}
-          {!normalizedQuery && suggestionTags.length > 0 && (
-            <section aria-label="Suggested genres" className="space-y-2.5">
-              <h2 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8c4c22]">
-                <TrendingUp className="size-3.5 text-primary" />
-                <span>Popular categories</span>
-              </h2>
-
-              <div className="flex flex-wrap gap-2">
-                {suggestionTags.map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => setQuery(tag)}
-                    className="cursor-pointer rounded-full border border-[#7c4e2e]/10 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#5a4c43] shadow-2xs transition-colors hover:border-primary/35 hover:bg-[#fde5cf]/45 hover:text-foreground"
-                  >
-                    {tag}
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Matched or Suggested Games */}
-          <section
-            aria-label={normalizedQuery ? "Search results" : "Suggested games"}
-            className="space-y-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8c4c22]">
-                <Gamepad2 className="size-3.5 text-primary" />
-                <span>
-                  {normalizedQuery
-                    ? `Matching games (${matchedGames.length})`
-                    : "Popular games"}
-                </span>
-              </h2>
-              {normalizedQuery && matchedGames.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => handleViewAllSearchResults()}
-                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-primary hover:underline"
-                >
-                  <span>Open full results</span>
-                  <ArrowRight className="size-3.5" />
-                </button>
-              )}
-            </div>
-
-            {matchedGames.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-[24px] border border-[#7c4e2e]/10 bg-[#fcf7f2] px-6 py-10 text-center">
-                <div className="grid size-12 place-items-center rounded-2xl bg-[#fde5cf] text-primary">
-                  <Search className="size-5.5" />
-                </div>
-                <p className="mt-3 font-display text-base font-bold text-foreground">
-                  No games matching &ldquo;{query.trim()}&rdquo;
-                </p>
-                <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                  Try searching by game title, genre (like Board Game or
-                  Strategy), or browse the full catalog.
-                </p>
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setQuery("")}
-                  >
-                    Reset search
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => handleViewAllSearchResults("")}
-                  >
-                    Browse all games
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {matchedGames.map((game) => (
-                  <li key={game.slug}>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectGame(game)}
-                      className="group flex w-full cursor-pointer items-center gap-3.5 rounded-[22px] border border-[#7c4e2e]/10 bg-[#fcf7f2] p-3 text-left transition-all duration-150 hover:border-primary/35 hover:bg-[#fff4ea] hover:shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                    >
-                      <div className="size-13 shrink-0 overflow-hidden rounded-2xl bg-[#f4eae1] ring-1 ring-[#7c4e2e]/10">
-                        <GameThumbnail
-                          slug={game.slug}
-                          name={game.name}
-                          className="size-full object-cover transition-transform duration-200 group-hover:scale-105"
-                        />
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate font-display text-sm font-bold text-foreground group-hover:text-primary">
-                            {game.name}
-                          </span>
-                          {game.isBeta && <BetaBadge />}
-                        </div>
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                          {game.tagline}
-                        </p>
-                        <div className="mt-1.5 flex items-center gap-2 text-[11px] font-medium text-[#6e5d53]">
-                          <span className="inline-flex items-center gap-1 tabular-nums">
-                            <Users className="size-3 text-primary" />
-                            {game.minPlayers}–{game.maxPlayers}
-                          </span>
-                          <span>·</span>
-                          <span>{game.playTime}</span>
-                          {game.genre?.[0] && (
-                            <>
-                              <span>·</span>
-                              <span className="truncate text-[#a84214]">
-                                {game.genre[0]}
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      <ArrowRight className="size-4 shrink-0 text-[#b9aba0] transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </div>
-
-        {/* Footer Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#7c4e2e]/10 bg-[#fcf7f2]/85 px-5 py-3 text-xs text-muted-foreground sm:px-6">
-          <div className="flex items-center gap-2">
-            <span className="hidden items-center gap-1 sm:inline-flex">
-              <kbd className="rounded-md border border-[#7c4e2e]/15 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground">
-                ⌘K
-              </kbd>
-              <span>to search anytime</span>
-            </span>
-          </div>
-
+    <>
+      <form
+        role="search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (term && results.length === 1 && results[0]) openGame(results[0]);
+          else if (results.length) browse();
+        }}
+        className="flex shrink-0 items-center gap-3 border-b px-4 py-3 sm:px-5"
+      >
+        <Search className="size-5 shrink-0 text-primary" />
+        <input
+          ref={input}
+          value={query}
+          onChange={(e) => search(e.target.value)}
+          onKeyDown={(e) => moveFocus(e, -1)}
+          aria-label="Search games, genres, or player counts"
+          placeholder="Game, genre or player count"
+          autoFocus
+          autoComplete="off"
+          enterKeyHint="search"
+          className="h-10 min-w-0 flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground outline-none"
+        />
+        {query && (
           <button
             type="button"
-            onClick={() => handleViewAllSearchResults(query)}
-            className="inline-flex cursor-pointer items-center gap-1 font-semibold text-primary transition-colors hover:text-[#d6460e]"
+            onClick={() => search("")}
+            aria-label="Clear search query"
+            className="h-9 cursor-pointer text-xs font-semibold text-[#ad3b0e] hover:underline"
           >
-            <span>Browse all games</span>
-            <ArrowRight className="size-3.5" />
+            Clear
           </button>
-        </div>
-      </DialogContent>
-    </Dialog>
+        )}
+        <DialogCloseButton
+          onClick={onClose}
+          className="static size-9 shrink-0"
+        />
+      </form>
+
+      <div
+        ref={scrollArea}
+        className="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-2.5 pt-4 pb-2.5 sm:px-3 sm:pt-5"
+      >
+        {!term && recent.length > 0 && (
+          <section aria-label="Recent searches" className="px-2">
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-sm font-semibold">Recent searches</h2>
+              <button
+                type="button"
+                onClick={() => setRecent(clearRecentSearches())}
+                className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground"
+              >
+                Clear all
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {recent.map((item) => (
+                <div
+                  key={item}
+                  className="flex max-w-full items-center rounded-full bg-[#f8f3ee]"
+                >
+                  <button
+                    type="button"
+                    className={chipClass + " min-w-0 gap-1.5 pr-1"}
+                    onClick={() => search(item)}
+                  >
+                    <History className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="truncate">{item}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRecent(removeRecentSearch(item))}
+                    aria-label={`Remove "${item}" from recent searches`}
+                    className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-accent"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {!term && genres.length > 0 && (
+          <section className="px-2" aria-label="Browse by genre">
+            <h2 className="mb-2 text-sm font-semibold">Browse by genre</h2>
+            <div className="flex flex-wrap gap-1.5">
+              {genres.map((genre) => (
+                <button
+                  key={genre}
+                  type="button"
+                  onClick={() => search(genre)}
+                  className={chipClass}
+                >
+                  {genre}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <section aria-label="Games">
+          <h2 aria-live="polite" className="mb-1.5 px-2 text-sm font-semibold">
+            {term
+              ? `${results.length} ${results.length === 1 ? "game" : "games"} found`
+              : "Popular games"}
+          </h2>
+          {results.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
+              <SearchX className="mb-1 size-7 text-muted-foreground" />
+              <p className="text-sm text-muted-foreground">
+                Try a different title, genre or group size.
+              </p>
+              <button
+                type="button"
+                onClick={() => search("")}
+                className="cursor-pointer text-sm font-semibold text-[#ad3b0e] hover:underline"
+              >
+                Clear search
+              </button>
+            </div>
+          ) : (
+            <ul ref={list}>
+              {results.map((game, index) => (
+                <li key={game.slug}>
+                  <button
+                    type="button"
+                    onClick={() => openGame(game)}
+                    onKeyDown={(e) => moveFocus(e, index)}
+                    className="group grid w-full cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1 rounded-2xl p-2 text-left transition-colors outline-none hover:bg-[#fff5ec] focus-visible:bg-[#fff5ec] focus-visible:ring-2 focus-visible:ring-primary sm:grid-cols-[auto_1fr_auto_auto] sm:py-2.5"
+                  >
+                    <GameThumbnail
+                      slug={game.slug}
+                      name={game.name}
+                      className="row-span-2 size-11 rounded-xl sm:size-12"
+                    />
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="truncate text-sm font-semibold sm:text-[15px]">
+                        {game.name}
+                      </span>
+                      {game.isBeta && <BetaBadge className="shadow-none" />}
+                    </span>
+                    <span className="col-start-2 row-start-2 hidden truncate text-xs text-muted-foreground sm:block">
+                      {game.tagline}
+                    </span>
+                    <span className="col-start-2 row-start-2 flex items-center gap-3 text-xs whitespace-nowrap text-[#705f55] tabular-nums sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:gap-5">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users size={14} />
+                        {game.minPlayers}–{game.maxPlayers}
+                        <span className="sr-only"> players</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 sm:w-24">
+                        <Clock size={14} />
+                        {game.playTime}
+                      </span>
+                    </span>
+                    <ChevronRight className="col-start-3 row-span-2 row-start-1 size-4 text-stone-400 group-hover:text-primary sm:col-start-4" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+      <footer className="flex shrink-0 items-center justify-between gap-3 border-t bg-[#fffcf9] px-5 py-2 text-xs text-muted-foreground">
+        <span className="hidden items-center gap-2 sm:flex" aria-hidden="true">
+          <kbd className="rounded-md border bg-white px-1.5 py-0.5 text-foreground">
+            ↑ ↓
+          </kbd>{" "}
+          Navigate
+          <kbd className="ml-1 rounded-md border bg-white px-1.5 py-0.5 text-foreground">
+            Enter
+          </kbd>{" "}
+          Open
+        </span>
+        <button
+          type="button"
+          onClick={browse}
+          className="ml-auto inline-flex h-9 cursor-pointer items-center gap-1.5 font-semibold text-[#ad3b0e] hover:underline"
+        >
+          {term && results.length ? "View all results" : "Browse all games"}
+          <ArrowRight size={15} />
+        </button>
+      </footer>
+    </>
   );
 }

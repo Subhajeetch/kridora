@@ -6,6 +6,7 @@ import { BrowserRouter } from "react-router";
 import "./index.css";
 import App from "./App.tsx";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { Toaster } from "@/components/ui/toaster";
 import { GameLayoutProvider } from "@/providers/GameLayoutProvider";
 import { initChunkErrorRecovery } from "@/lib/chunk-reload";
 import { initOverlayScrollbars } from "@/lib/overlay-scrollbars";
@@ -23,6 +24,7 @@ document.documentElement.classList.remove("dark");
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ErrorBoundary>
+      <Toaster />
       <BrowserRouter>
         <GameLayoutProvider>
           <App />

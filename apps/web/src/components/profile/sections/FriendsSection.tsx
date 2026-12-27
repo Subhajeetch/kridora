@@ -1,5 +1,4 @@
 import {
-  AlertCircle,
   Ban,
   Check,
   Loader2,
@@ -9,13 +8,14 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { PresenceAvatar } from "@/components/social/PresenceAvatar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { openOrCreateDmConversation } from "@/hooks/useChats";
 import { getActiveCustomStatus } from "@/lib/social-api";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import type { ProfileSectionContext } from "../profile-types";
 
@@ -30,43 +30,53 @@ export function FriendsSection({
   const [addFriendId, setAddFriendId] = useState("");
   const [addingFriend, setAddingFriend] = useState(false);
   const [socialActionBusy, setSocialActionBusy] = useState<string | null>(null);
-  const [socialFeedback, setSocialFeedback] = useState<{
-    kind: "success" | "error";
-    text: string;
-  } | null>(null);
 
   const totalPendingRequests =
     social.incomingRequests.length + social.outgoingRequests.length;
 
+  useEffect(() => {
+    if (social.error) toast.error(social.error);
+  }, [social.error]);
+
+  if (!social.initialized) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-10 text-sm text-muted-foreground">
+        {social.error ? (
+          <>
+            <p>Couldn’t load your friends.</p>
+            <Button variant="outline" onClick={() => void social.refresh()}>
+              Try again
+            </Button>
+          </>
+        ) : (
+          <p role="status">Loading friends…</p>
+        )}
+      </div>
+    );
+  }
+
   async function handleAddFriendSubmit(e: FormEvent) {
     e.preventDefault();
     const cleanId = addFriendId.trim();
-    if (!cleanId || cleanId.length < 4 || addingFriend) {
-      setSocialFeedback({
-        kind: "error",
-        text: "Enter a valid 4 to 10 digit numeric Player ID.",
-      });
+    if (addingFriend) return;
+    if (!/^\d{4,10}$/.test(cleanId)) {
+      toast.error("Enter a player ID with 4 to 10 digits.");
       return;
     }
 
     setAddingFriend(true);
-    setSocialFeedback(null);
     try {
       const res = await social.sendFriendRequest(cleanId);
       setAddFriendId("");
-      setSocialFeedback({
-        kind: "success",
-        text:
-          res.outcome === "accepted"
-            ? "Reciprocal request accepted — you are now friends!"
-            : "Friend request sent!",
-      });
+      toast.success(
+        res.outcome === "accepted"
+          ? "Reciprocal request accepted — you are now friends!"
+          : "Friend request sent!",
+      );
     } catch (err) {
-      setSocialFeedback({
-        kind: "error",
-        text:
-          err instanceof Error ? err.message : "Could not send friend request.",
-      });
+      toast.error(
+        err instanceof Error ? err.message : "Could not send friend request.",
+      );
     } finally {
       setAddingFriend(false);
     }
@@ -79,20 +89,15 @@ export function FriendsSection({
   ) {
     if (socialActionBusy) return;
     setSocialActionBusy(key);
-    setSocialFeedback(null);
     try {
       await task();
       if (successMsg) {
-        setSocialFeedback({ kind: "success", text: successMsg });
+        toast.success(successMsg);
       }
     } catch (err) {
-      setSocialFeedback({
-        kind: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : "Action failed. Please try again.",
-      });
+      toast.error(
+        err instanceof Error ? err.message : "Action failed. Please try again.",
+      );
     } finally {
       setSocialActionBusy(null);
     }
@@ -121,7 +126,6 @@ export function FriendsSection({
             value={addFriendId}
             onChange={(e) => {
               setAddFriendId(e.target.value.replace(/\D/g, ""));
-              if (socialFeedback) setSocialFeedback(null);
             }}
             maxLength={10}
             placeholder="Add friend by Player ID (e.g. 104829)"
@@ -156,35 +160,6 @@ export function FriendsSection({
           <span>Open Chats</span>
         </Link>
       </div>
-
-      {socialFeedback && (
-        <div
-          role={socialFeedback.kind === "error" ? "alert" : "status"}
-          className={cn(
-            "mt-3 flex items-center justify-between gap-2 border-b border-[#7c4e2e]/10 pb-3 text-xs font-medium",
-            socialFeedback.kind === "error"
-              ? "text-rose-700"
-              : "text-[#1b6b3a]",
-          )}
-        >
-          <span className="flex items-center gap-1.5">
-            {socialFeedback.kind === "error" ? (
-              <AlertCircle className="size-3.5 shrink-0" />
-            ) : (
-              <Check className="size-3.5 shrink-0" />
-            )}
-            <span>{socialFeedback.text}</span>
-          </span>
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => setSocialFeedback(null)}
-            className="cursor-pointer rounded-full p-0.5 hover:bg-black/5"
-          >
-            <X className="size-3.5" />
-          </button>
-        </div>
-      )}
 
       {/* Clean Underline Tab Bar */}
       <div

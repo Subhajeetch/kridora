@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { RoomPlayer } from "@kridora/shared";
 import { AlertTriangle, Clock, LogOut, UserX, WifiOff } from "lucide-react";
+import { toast } from "@/lib/toast";
 import { POCKET_WAR_LIMITS } from "../types";
 
 export interface OfflineWaitModalProps {
@@ -43,7 +44,6 @@ export function OfflineWaitModal({
   const [clockMs, setClockMs] = useState<number>(() => Date.now());
   const [kickTarget, setKickTarget] = useState<RoomPlayer | null>(null);
   const [kickBusy, setKickBusy] = useState(false);
-  const [kickError, setKickError] = useState<string | null>(null);
 
   useEffect(() => {
     if (soloWaitEndsAt === null) return;
@@ -66,12 +66,12 @@ export function OfflineWaitModal({
   async function handleKickConfirm() {
     if (!kickTarget || kickBusy) return;
     setKickBusy(true);
-    setKickError(null);
     try {
       await onKickPlayer(kickTarget.userId);
+      toast.success("Player removed.");
       setKickTarget(null);
     } catch (err) {
-      setKickError(
+      toast.error(
         err instanceof Error && err.message
           ? err.message
           : "Could not remove disconnected player.",
@@ -203,21 +203,11 @@ export function OfflineWaitModal({
             </p>
           </div>
 
-          {kickError && (
-            <div
-              role="alert"
-              className="mt-3 rounded-xl border border-rose-500/40 bg-rose-950/80 px-3 py-2 text-xs text-rose-200"
-            >
-              {kickError}
-            </div>
-          )}
-
           <div className="mt-4 flex flex-col gap-2 sm:flex-row">
             {isRoomOwner && primaryOffline && totalRoomPlayers > 2 && (
               <button
                 type="button"
                 onClick={() => {
-                  setKickError(null);
                   setKickTarget(primaryOffline);
                 }}
                 className="flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2.5 text-xs font-black tracking-wide text-rose-200 uppercase transition hover:bg-rose-500/25"

@@ -24,6 +24,7 @@ import {
   LUDO_YARD_STEP,
   type LudoGameState,
 } from "@kridora/shared";
+import { Slider } from "@/components/ui/slider";
 import { useGameAudio } from "@/games/hooks";
 import { describeError, request } from "@/lib/socket";
 import { cn } from "@/lib/utils";
@@ -822,13 +823,13 @@ export default function DebugPanel({
                 </span>
               </div>
 
-              <input
-                type="range"
+              <Slider
                 min={-1}
                 max={56}
                 value={currentTokenStep}
+                aria-label="Token position"
                 onChange={(e) => handleTeleportToken(Number(e.target.value))}
-                className="w-full accent-sky-400 cursor-pointer"
+                className="h-7 text-sky-400 [--slider-track:#334155]"
               />
 
               <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 pt-1 font-mono text-[10px]">
@@ -1021,14 +1022,14 @@ export default function DebugPanel({
                 </span>
               </div>
               <div className="flex items-center gap-2 w-32">
-                <input
-                  type="range"
+                <Slider
                   min={0}
                   max={1}
                   step={0.05}
                   value={audioSettings.sfxVolume}
+                  aria-label="Sound effects volume"
                   onChange={(e) => setSfxVolume(Number(e.target.value))}
-                  className="w-full accent-sky-400 cursor-pointer"
+                  className="h-7 text-sky-400 [--slider-track:#334155]"
                 />
               </div>
             </div>
