@@ -14,9 +14,10 @@ export const GAME_DEFINITIONS = {
   bowling: {
     slug: "bowling",
     name: "Bowling",
+    banner: "/games/banners/bowling.webp",
     tagline: "Line it up. Let it roll.",
     description:
-      "A low-poly ten-pin bowling showdown with friends in a shared 3D lane.",
+      "Play ten frames on a shared 3D lane. Line up each shot, put a little spin on the ball and aim for a perfect game.",
     accent: "#f4ae50",
     playTime: "10-20 min",
     minPlayers: 2,
@@ -26,7 +27,8 @@ export const GAME_DEFINITIONS = {
     genre: ["Sports", "3D", "Turn-Based", "Multiplayer"],
     difficulty: "Easy to learn",
     overview: [
-      "Take turns on a warm wooden lane and compete over ten frames. Aim, set your power and curve, then watch the pins fall together in real time.",
+      "Take turns on the same lane at Comet Lanes. Each player has ten frames to put up the highest score. A strike or spare gives you a chance to add bonus points on your next rolls.",
+      "Slide the ball across the lane to line up your shot. You can roll straight or add a hook to reach the pins at an angle. Watch the power meter and release just as the needle reaches the gold band.",
     ],
     howToPlay: [
       {
@@ -61,6 +63,13 @@ export const GAME_DEFINITIONS = {
       {
         key: "Swing button / Space",
         action: "Start your swing, then press again to release",
+      },
+    ],
+    screenshots: [
+      {
+        url: "/games/ss/bowling/gameplay.webp",
+        title: "Your turn at Comet Lanes",
+        caption: "Line up your shot, choose a hook and time your swing.",
       },
     ],
   },
@@ -160,34 +169,33 @@ export const GAME_DEFINITIONS = {
     ],
     difficulty: "Casual & Fast-Paced",
     overview: [
-      "Ludo is the legendary cross-and-circle strategy board game originating from the ancient Indian game Pachisi. In this turbocharged arcade edition, players roll the dice to bring their four tokens onto the battlefield, navigating treacherous tracks where one wrong step sends your token crashing back home.",
-      "Compete against your friends in high-stakes multiplayer rooms. Roll a six to launch your tokens into action, form safe alliances on starred sanctuary tiles, and hunt down your rivals to knock them out just squares away from victory.",
-      "Featuring authentic retro sound effects, animated dice throws, dynamic board cameras, and real-time turn synchronization, Kridora Ludo brings board night directly to your browser with zero latency.",
+      "Race your four tokens around the board and be the first to bring them all home. Roll a 1 or 6 to bring a token out of your yard. From there, decide whether to bring another token out or move one closer to home.",
+      "Starred squares keep your tokens safe. On any other shared square, an opponent can land on your token and send it back to the yard.",
     ],
     howToPlay: [
       {
         step: 1,
-        title: "Roll a 1 or 6 to Deploy",
+        title: "Bring a token into play",
         description:
           "Roll a 1 or 6 to move a token from your yard onto the starting square.",
       },
       {
         step: 2,
-        title: "Circle the Track",
+        title: "Circle the board",
         description:
-          "Navigate clock-wise around the main perimeter path based on your dice roll values.",
+          "Move clockwise by the number you roll. If several tokens can move, choose one.",
       },
       {
         step: 3,
-        title: "Strike Rival Tokens",
+        title: "Capture a rival’s token",
         description:
-          "Land directly on an opponent's token to capture it and banish it back to their yard!",
+          "Land on an opponent’s token to send it back to their yard. Tokens on starred squares are safe.",
       },
       {
         step: 4,
-        title: "Enter the Home Column",
+        title: "Bring all four tokens home",
         description:
-          "Guide all 4 of your tokens into the colored center triangle to claim first place.",
+          "Roll the exact number you need to reach the center. The first player to get all four tokens home wins.",
       },
     ],
     rulesSummary: [
@@ -245,12 +253,12 @@ export const GAME_DEFINITIONS = {
     name: "Business",
     tagline: "Buy cities, collect rent and be the first to reach the goal.",
     description:
-      "Play with 2 to 4 people. Buy places, swap properties at auction and see who can build up the most net worth.",
+      "Buy cities, collect rent and trade properties at auction. Be the first to reach the net worth goal.",
     accent: "#10b981",
     playTime: "15-25 min",
     minPlayers: 2,
     maxPlayers: 4,
-    isBeta: true,
+    isBeta: false,
     requirements: { allPlayersReady: true, allPlayersConnected: true },
     genre: ["Board Game", "Strategy", "Multiplayer"],
     difficulty: "Easy",
@@ -264,7 +272,7 @@ export const GAME_DEFINITIONS = {
         step: 1,
         title: "Set up the game",
         description:
-          "The host picks how much cash everyone starts with and the net worth needed to win.",
+          "Play uses the default starting cash and net worth goal. In a private room, the host can change both.",
       },
       {
         step: 2,
@@ -348,9 +356,10 @@ export const GAME_DEFINITIONS = {
   "pocket-war": {
     slug: "pocket-war",
     name: "Pocket War",
+    banner: "/assets/pocket-war/maps/emerald-falls/canopy-rift.webp",
     tagline: "Fly, shoot, survive. Pure 2D arena combat.",
     description:
-      "Battle your friends in fast-paced 2D gravity-defying combat! Equip jetpacks, grab powerful weapons, dodge rockets, and fight for glory.",
+      "Use your jetpack to reach higher ground, grab a weapon and dodge incoming rockets. The last player standing wins.",
     accent: "#f97316",
     playTime: "5-10 min",
     minPlayers: 2,
@@ -366,8 +375,8 @@ export const GAME_DEFINITIONS = {
     difficulty: "Fast-Paced & Tactical",
     overview: [
       "Fight for the last life in Canopy Rift, a jungle arena for two to eight players.",
-      "Choose Rex or Nova, then use your jetpack to cross the falls and reach weapons on the upper ledges. Switch to a sidearm when your magazine runs dry.",
-      "The host sets the rules before everyone confirms. A longer respawn shield gives you time to escape, while unlimited fuel keeps the fight in the air.",
+      "Use your jetpack to cross the falls and reach weapons on the upper ledges. Switch to a sidearm when your magazine runs dry.",
+      "Play uses the standard rules. In a private room, the host can adjust them. A longer respawn shield gives you time to escape, while unlimited fuel keeps the fight in the air.",
     ],
     howToPlay: [
       {
@@ -397,9 +406,9 @@ export const GAME_DEFINITIONS = {
     ],
     rulesSummary: [
       "Each player starts with the same number of lives, from 5 to 30.",
-      "The host can change the respawn delay, shield duration and starting grenades.",
+      "In a private room, the host can change the respawn delay, shield duration and starting grenades.",
       "Health regeneration and unlimited jetpack fuel are optional.",
-      "A change to the rules clears everyone’s confirmation.",
+      "Changing the rules in a private room clears everyone’s confirmation.",
     ],
     controls: [
       { key: "W / Space / Up", action: "Engage Jetpack Boost" },

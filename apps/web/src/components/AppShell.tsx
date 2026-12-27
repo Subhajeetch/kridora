@@ -22,7 +22,10 @@ import { DesktopNavRail } from "@/components/DesktopNavRail";
 import { GuestAccountConflictDialog } from "@/components/GuestAccountConflictDialog";
 import { JoinRoomDialog } from "@/components/JoinRoomDialog";
 import { LiquidGlassDock } from "@/components/LiquidGlassDock";
-import { MatchmakingPanel } from "@/components/MatchmakingPanel";
+import {
+  MatchmakingPanel,
+  MatchmakingToast,
+} from "@/components/MatchmakingPanel";
 import { Logo } from "@/components/Logo";
 import { MusicController } from "@/components/MusicController";
 import { NotificationAvatar } from "@/components/notifications/NotificationAvatar";
@@ -445,12 +448,12 @@ export function AppShell() {
   const baseToastBottomClass = hidePlatformChrome
     ? "bottom-4 sm:bottom-6"
     : matchmaking
-      ? "bottom-52 md:bottom-6"
+      ? "bottom-56 md:bottom-40 xl:bottom-6"
       : "bottom-24 md:bottom-6";
   const stackedToastBottomClass = hidePlatformChrome
     ? "bottom-40 sm:bottom-44"
     : matchmaking
-      ? "bottom-88 md:bottom-44"
+      ? "bottom-92 md:bottom-80 xl:bottom-44"
       : "bottom-60 md:bottom-44";
   const myEffectivePresence =
     myStatus?.effectivePresence ?? myStatus?.presenceMode ?? "online";
@@ -712,7 +715,7 @@ export function AppShell() {
           <div
             className={cn(
               "w-full min-w-0",
-              matchmaking && !hidePlatformChrome && "mb-28 md:mb-0",
+              matchmaking && !useFixedViewport && "mb-28 md:mb-32",
               hidePlatformChrome
                 ? "flex h-full max-h-full min-h-0 w-full flex-1 flex-col overflow-hidden px-0 pb-0"
                 : isFixedWorkspaceLayout
@@ -736,6 +739,10 @@ export function AppShell() {
           </div>
         </main>
       </div>
+
+      {!hidePlatformChrome && isTabletOrDesktop && (
+        <MatchmakingToast search={matchmaking} />
+      )}
 
       {/* Bottom Dock for Mobile (< 768px) */}
       {!hidePlatformChrome && !isTabletOrDesktop && (

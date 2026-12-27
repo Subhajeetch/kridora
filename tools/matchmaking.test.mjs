@@ -47,9 +47,11 @@ test("separate games, FIFO full starts, no duplicates or disabled games", async 
   await assert.rejects(queue.join("busy", "business", false), {
     code: "ALREADY_IN_ROOM",
   });
-  await assert.rejects(queue.join("a", "fatebyai", false), {
-    code: "GAME_NOT_FOUND",
-  });
+  for (const slug of ["fatebyai", "bowling"]) {
+    await assert.rejects(queue.join("a", slug, false), {
+      code: "GAME_NOT_FOUND",
+    });
+  }
   await queue.join("a", "business", true);
   await queue.join("b", "ludo", true);
   await assert.rejects(queue.join("b", "business", true), {
@@ -103,7 +105,10 @@ test("the four-minute deadline survives preference changes and hibernation", asy
 test("in-flight starts reserve each player once and release everyone if persistence fails", async (t) => {
   const pending = Promise.withResolvers();
   t.mock.method(console, "error", () => {});
-  const { queue, errors } = setup({ start: () => pending.promise });
+  const { queue, errors } = setup({
+    environment: "development",
+    start: () => pending.promise,
+  });
   await queue.join("a", "bowling", true);
   const id = queue.snapshot("a").searchId;
   const launch = queue.join("b", "bowling", true);
@@ -151,9 +156,9 @@ test("offline players can reconnect, then are removed on expiry without leaving 
         ownerId: "a",
         bannedPlayers: [],
         bannedUserIds: [],
-        emptyCloseAt: null,
-        ownerTransferAt: null,
-        disconnectDeadlines: {},
+        emptyCloseAt: 100,
+        ownerTransferAt: 100,
+        disconnectDeadlines: { a: 100 },
         matchId: "match",
         matchCompleted: false,
         status: "in_progress",
@@ -167,6 +172,7 @@ test("offline players can reconnect, then are removed on expiry without leaving 
     },
     new Set(["a", "b", "c"]),
   );
+  assert.equal(rooms.getNextAlarmTimestamp(), null);
   rooms.onUserLastSocketDisconnected("b");
   rooms.onUserConnected({ id: "b", name: "b" });
   assert.equal(rooms.getNextAlarmTimestamp(), null);

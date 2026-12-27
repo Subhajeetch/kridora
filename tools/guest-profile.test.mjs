@@ -25,7 +25,7 @@ const server = createTestHarness({
   ],
 });
 
-let guest, member, friend;
+let guest, secondGuest, thirdGuest, member, friend;
 before(async () => {
   await server.listen();
   await server.getWorker().applyD1Migrations("DB");
@@ -33,6 +33,8 @@ before(async () => {
     image: "https://example.org/custom.png",
     isAnonymous: false,
   });
+  secondGuest = await signIn();
+  thirdGuest = await signIn();
   member = await signIn("sign-up/email", {
     email: "player@example.org",
     password: crypto.randomUUID(),
@@ -103,7 +105,7 @@ test("guest uploads are rejected before any profile files reach R2", async () =>
 });
 
 test("guests can use presets and colors but cannot attach other images through profile or auth updates", async () => {
-  const { cookie } = await signIn();
+  const { cookie } = secondGuest;
   const patch = (body) => request("me/profile", cookie, body, "PATCH");
   const saved = await patch({ avatarUrl: preset, bannerColor: "#ABc123" });
   assert.equal(saved.status, 200);
@@ -152,7 +154,7 @@ test("guests can use presets and colors but cannot attach other images through p
 });
 
 test("pre-existing custom guest images stay hidden in session, profile, and public views", async () => {
-  const { cookie, user } = await signIn();
+  const { cookie, user } = thirdGuest;
   const { DB } = await server.getWorker().getEnv();
   const url = "https://example.org/old.webp";
   await DB.prepare("UPDATE user SET image = ? WHERE id = ?")
@@ -513,6 +515,52 @@ test("matched games bypass room setup, restrict host powers and keep registered 
     assert.equal((await host.send("room:chat-history")).data.length, 0);
     await visitor.send("room:leave");
   }
+});
+
+test("a full queue starts once, survives departures and releases players for private rooms", async (t) => {
+  const players = await Promise.all(
+    [thirdGuest, guest, friend, secondGuest].map((account) =>
+      connect(t, account),
+    ),
+  );
+  const last = (socket, event) =>
+    socket.events.findLast((frame) => frame.event === event)?.data;
+  for (const [index, player] of players.entries()) {
+    const response = await player.send("matchmaking:join", {
+      gameSlug: "ludo",
+    });
+    assert.ok(response.ok, JSON.stringify(response.error));
+    const search = last(player, "matchmaking:state");
+    assert.equal(search.playerCount, index + 1);
+    assert.equal(search.minimumCount, 0);
+    if (index < 3) assert.equal(last(player, "room:state"), undefined);
+  }
+  const matchId = last(players[3], "room:state").matchId;
+  assert.ok(matchId);
+  for (const player of players) {
+    const state = await player.send("ludo:get-state");
+    assert.ok(state.ok, JSON.stringify(state.error));
+    assert.equal(state.data.players.length, 4);
+    assert.equal(last(player, "room:state").matchId, matchId);
+  }
+  const [first, second, third, remaining] = players;
+  await first.send("room:leave");
+  await second.send("room:leave");
+  const state = await remaining.send("ludo:get-state");
+  assert.equal(state.data.players.length, 2);
+  assert.equal(last(remaining, "room:state").ownerId, friend.user.id);
+  assert.equal(last(remaining, "matchmaking:ended"), undefined);
+
+  await third.send("room:leave");
+  const created = await remaining.send("room:create", { gameSlug: "business" });
+  assert.ok(created.ok, JSON.stringify(created.error));
+  assert.equal(last(remaining, "matchmaking:ended").reason, "abandoned");
+  const joined = await first.send("room:join", { code: created.data.code });
+  assert.ok(joined.ok, JSON.stringify(joined.error));
+  assert.equal(joined.data.matchmade, false);
+  assert.equal(joined.data.status, "lobby");
+  await first.send("room:leave");
+  await remaining.send("room:leave");
 });
 
 test("guest match rewards use stored account type even with a Rings override", async (t) => {

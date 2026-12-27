@@ -3,6 +3,7 @@ import type {
   MatchmakingState,
   ErrorPayload,
   MatchEndedEvent,
+  NotificationDTO,
 } from "@kridora/shared";
 import {
   useCallback,
@@ -12,6 +13,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { loadProfile } from "@/hooks/useProfile";
 import { playMatchTimeout } from "@/lib/audio-settings";
 import { toast } from "@/lib/toast";
 import { authClient, notifySessionChanged } from "@/lib/auth-client";
@@ -97,6 +99,16 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         toast.success("Match complete. Check your profile for rewards.");
     }
 
+    // The room closes before D1 finishes granting rewards. Refresh only after the award.
+    function onNotification({
+      notification,
+    }: {
+      notification: NotificationDTO;
+    }) {
+      if (userId && notification.referenceType === "match")
+        void loadProfile(userId, true);
+    }
+
     function onRoomState(room: RoomSnapshot) {
       setActiveRoom(room);
     }
@@ -117,6 +129,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     socket.on("matchmaking:state", onSearch);
     socket.on("matchmaking:error", onSearchError);
     socket.on("matchmaking:ended", onMatchEnded);
+    socket.on("notification:new", onNotification);
     socket.on("room:closed", onRoomClosed);
     socket.on("room:kicked", onRoomKicked);
     socket.connect();
@@ -128,6 +141,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       socket.off("matchmaking:state", onSearch);
       socket.off("matchmaking:error", onSearchError);
       socket.off("matchmaking:ended", onMatchEnded);
+      socket.off("notification:new", onNotification);
       socket.off("room:closed", onRoomClosed);
       socket.off("room:kicked", onRoomKicked);
       socket.disconnect();
