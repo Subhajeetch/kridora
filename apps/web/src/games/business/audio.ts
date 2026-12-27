@@ -1,3 +1,4 @@
+import { DIE_IMPACTS_MS } from "./roll";
 export type BusinessSoundKey =
   | "dice-roll"
   | "token-hop"
@@ -24,8 +25,6 @@ const MIN_RETRIGGER_MS = 80;
 class BusinessAudioEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
-  private hopCompressor: DynamicsCompressorNode | null = null;
-  private hopMasterGain: GainNode | null = null;
   private customBuffers = new Map<BusinessSoundKey, AudioBuffer>();
   private lastPlayedAt = new Map<BusinessSoundKey, number>();
   private preloadStarted = false;
@@ -205,100 +204,29 @@ class BusinessAudioEngine {
     }
   }
 
+  // A short contact transient over a quieter, hollow board resonance.
+  // Small variations in strike and pitch keep repeated hits distinct.
+  private impact(delay: number, pitch: number, strength: number): void {
+    const f = pitch * (0.95 + Math.random() * 0.1);
+    this.percussiveClick(delay, f * 5.8, 1.1, 0.32 * strength, 0.032);
+    this.percussiveClick(delay, f * 2.4, 3.4, 0.39 * strength, 0.051);
+    this.tone(f, "sine", delay, 0.056, 0.095 * strength, f * 0.85);
+    this.tone(f * 0.49, "sine", delay, 0.085, 0.065 * strength);
+  }
+
   public playDieRoll(muted = false): void {
     if (muted || !this.canTrigger("dice-roll")) return;
-    if (this.playCustom("dice-roll", 0.8)) return;
-    this.percussiveClick(0.02, 1100, 3.2, 0.22, 0.03);
-    this.percussiveClick(0.14, 920, 2.8, 0.18, 0.03);
-    this.percussiveClick(0.28, 780, 3.5, 0.14, 0.025);
-    this.percussiveClick(0.46, 650, 4.0, 0.16, 0.03);
-    this.tone(170, "triangle", 0.45, 0.07, 0.1, 105);
-  }
-
-  private getHopDestination(ctx: AudioContext): AudioNode {
-    if (!this.hopMasterGain) {
-      try {
-        const comp = ctx.createDynamicsCompressor();
-        comp.threshold.setValueAtTime(-14, ctx.currentTime);
-        comp.knee.setValueAtTime(10, ctx.currentTime);
-        comp.ratio.setValueAtTime(4.0, ctx.currentTime);
-        comp.attack.setValueAtTime(0.003, ctx.currentTime);
-        comp.release.setValueAtTime(0.12, ctx.currentTime);
-
-        const gain = ctx.createGain();
-        // Matches Ludo's default sfxVolume (0.9) * 1.15 output boost
-        gain.gain.setValueAtTime(
-          Math.max(0, Math.min(1.2, 0.9 * 1.15)),
-          ctx.currentTime,
-        );
-
-        comp.connect(gain);
-        gain.connect(ctx.destination);
-
-        this.hopCompressor = comp;
-        this.hopMasterGain = gain;
-      } catch {
-        return ctx.destination;
-      }
-    }
-    return this.hopCompressor ?? ctx.destination;
-  }
-
-  private playHopTone(
-    ctx: AudioContext,
-    destination: AudioNode,
-    freq: number,
-    type: OscillatorType,
-    duration: number,
-    peakGain: number,
-    endFreq: number | null,
-  ): void {
-    try {
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-
-      osc.type = type;
-      osc.frequency.setValueAtTime(Math.max(20, freq), now);
-      if (endFreq !== null) {
-        osc.frequency.exponentialRampToValueAtTime(
-          Math.max(20, endFreq),
-          now + duration,
-        );
-      }
-
-      const masterVol = 0.9;
-      const targetGain = Math.min(
-        1.0,
-        Math.max(0.001, peakGain * masterVol * 1.35),
-      );
-      const attackTime = Math.min(0.015, duration * 0.2);
-
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(targetGain, now + attackTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-
-      osc.connect(gain);
-      gain.connect(destination);
-
-      osc.start(now);
-      osc.stop(now + duration + 0.02);
-    } catch {
-      // Non-blocking audio
-    }
+    DIE_IMPACTS_MS.forEach((time, index) => {
+      const weight = [0.57, 1, 0.76, 0.56, 0.4][index]!;
+      this.impact(time / 1000, 515, weight);
+      // Edge catches just after the first contacts.
+      if (index < 3) this.impact(time / 1000 + 0.036, 680, weight * 0.45);
+    });
   }
 
   public playHop(muted = false, step = 0): void {
-    if (muted) return;
-    const rate = 0.96 + (step % 6) * 0.045;
-    if (this.playCustom("token-hop", 0.65, rate)) return;
-    const ctx = this.getContext();
-    if (!ctx || ctx.state === "closed") return;
-    // Same arcade bounce hop sound Ludo uses for token movement
-    const f = 340 + (step % 12) * 26;
-    const dest = this.getHopDestination(ctx);
-    this.playHopTone(ctx, dest, f * 1.35, "sine", 0.065, 0.44, f);
-    this.playHopTone(ctx, dest, f * 0.5, "triangle", 0.05, 0.28, null);
+    if (muted || !this.canTrigger("token-hop")) return;
+    this.impact(0, step % 2 ? 327 : 306, 0.68);
   }
 
   /** Plays the bundled ka-ching clip for receiving money, buying, selling, or passing START. */

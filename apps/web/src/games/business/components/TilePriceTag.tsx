@@ -83,7 +83,10 @@ export function TilePriceTag({
       {isOwned ? (
         <div
           ref={targetRef}
-          style={{ backgroundColor: ownerColor }}
+          style={{
+            backgroundColor: `color-mix(in srgb, ${ownerColor} 84%, white)`,
+            color: "#0b1b2d",
+          }}
           className={`inline-flex origin-center items-center justify-center whitespace-nowrap rounded-full border border-white/90 px-1.5 py-[0.5px] font-black leading-none tracking-tight tabular-nums text-white shadow-xs transition-transform duration-200 ease-out motion-reduce:transition-none ${sizeClass}`}
         >
           {text}
@@ -91,7 +94,7 @@ export function TilePriceTag({
       ) : (
         <div
           ref={targetRef}
-          className={`inline-block origin-center whitespace-nowrap font-black leading-none tracking-tight tabular-nums text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)] transition-transform duration-200 ease-out motion-reduce:transition-none ${sizeClass}`}
+          className={`inline-block origin-center whitespace-nowrap font-black leading-none tracking-tight tabular-nums ${isInfra ? "text-white" : "text-[#102738]"} transition-transform duration-200 ease-out motion-reduce:transition-none ${sizeClass}`}
         >
           {text}
         </div>

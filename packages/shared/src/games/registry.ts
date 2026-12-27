@@ -243,10 +243,9 @@ export const GAME_DEFINITIONS = {
   business: {
     slug: "business",
     name: "Business",
-    tagline:
-      "Buy cities, collect rent, and be the first to hit the money goal.",
+    tagline: "Buy cities, collect rent and be the first to reach the goal.",
     description:
-      "A quick multiplayer board game for 2 to 4 players. Roll the die, buy 20 world cities plus 4 travel and power spots, trade at Auction, and reach the target net worth.",
+      "Play with 2 to 4 people. Buy places, swap properties at auction and see who can build up the most net worth.",
     accent: "#10b981",
     playTime: "15-25 min",
     minPlayers: 2,
@@ -256,94 +255,93 @@ export const GAME_DEFINITIONS = {
     genre: ["Board Game", "Strategy", "Multiplayer"],
     difficulty: "Easy",
     overview: [
-      "Race friends around a 28-tile board packed with cities from Rio and Delhi to Tokyo and New York, plus Harbor, Railway, Power, and Airport.",
-      "Roll one die to move around the board, buy open places right in the center, and charge rent whenever other players land on yours.",
-      "Own all places of the same color to boost rent and upgrade cities up to 3 stars. You can also swap places with other players at Auction, deal with random Mystery cards, and try to stay out of Jail.",
-      "Before the game starts, the host picks the starting cash ($1,000, $1,500, or $2,000) and the net worth goal ($3,000, $5,000, $7,000, or $10,000). Players who hit the goal take 1st, 2nd, and 3rd place while the rest keep playing until one player is left.",
+      "Roll the die and travel from Rio to New York. Buy a place and anyone who lands there pays you rent. Buy all the cities of one color to charge more and start upgrading them.",
+      "Missing a city? Once per game, you can call an auction before you roll. Put up one of your places and see what the others offer in return.",
+      "Your net worth is your cash plus the value of your properties and upgrades. As soon as anyone reaches the goal, the game ends and everyone is ranked by net worth.",
     ],
     howToPlay: [
       {
         step: 1,
-        title: "Pick the Goal and Starting Cash",
+        title: "Set up the game",
         description:
-          "The host chooses a net worth goal and starting cash, then starts the game.",
+          "The host picks how much cash everyone starts with and the net worth needed to win.",
       },
       {
         step: 2,
-        title: "Roll and Move",
+        title: "Roll and buy",
         description:
-          "Tap ROLL at the bottom or press Space. Your piece hops across the board automatically, and rolling a 6 gives you another roll.",
+          "Tap Roll or press Space. If nobody owns the place you land on, you can buy it or pass.",
       },
       {
         step: 3,
-        title: "Buy, Upgrade, and Trade",
+        title: "Build up your cities",
         description:
-          "Buy open places you land on, or pass. Once you own a full color set, you can upgrade your cities up to 3 stars to charge higher rent. Landing on Auction lets you swap places with another player.",
+          "Tap a place to check the rent or sell it. Own every city of one color and you can upgrade each one up to three times.",
       },
       {
         step: 4,
-        title: "Hit the Net Worth Goal",
+        title: "Call an auction",
         description:
-          "Your cash, properties, and upgrades all count toward your net worth. Reach the goal to lock in your spot on the podium.",
+          "Once you and another player each own a place, tap Call auction before you roll. Pick a place to offer, then accept a swap or close the auction. You still get to roll. Each player can do this once per game.",
       },
     ],
     rulesSummary: [
-      "Passing or landing on START gives you $200.",
-      "Rolling a 6 gives you a bonus roll, but rolling three 6s in a row sends you straight to Jail.",
-      "When sent to Jail, pay $100 bail to get out on your next turn or sit out 3 rounds. If you have less than $100, you stay for 3 rounds.",
-      "Mystery gives a random cash bonus ($120 to $250) or bank fee ($100 to $150).",
-      "On Auction, you can swap one of your properties with another player and both of you get $100. If you or the other players have no properties to trade, you get $100 instead.",
-      "Harbor, Railway, Electricity (Power), and Airport share one 4-tile set. Rent goes up with each one you own: $50, $110, $220, or $360.",
-      "Owning every city in a color set raises base rent and lets you upgrade them up to 3 stars, either before you roll or when you land on them again.",
-      "You can go into negative cash down to -$599. If a bill would push you to -$600 or lower, you need to sell properties back to the bank for 75% value (rounded to the nearest $10). If selling everything still is not enough, you go bankrupt and your places go back up for sale.",
-      "In 3- or 4-player games, hitting the goal locks in your finish place and puts your properties back on the board so the other players can finish.",
+      "Pass or land on Start to collect $200. Roll a 6 to roll again. Three 6s in a row send you to jail.",
+      "Pay $100 bail when you go to jail or miss your next three turns.",
+      "At Mystery, you might get money from the bank, pay the bank, pay each other player $25 or travel to another property before Start. Occasionally you’ll go to jail.",
+      "Both players get $100 when they swap. Landing on Auction gives you another chance to trade without using your one call. If there’s nobody to trade with, you get $100 instead.",
+      "Harbor, Railway, Power and Airport go together. Rent rises from $50 to $110, $220 and $360 as you collect them.",
+      "You can owe up to $599. If a payment would take you to −$600 or below, sell places to cover it. The bank pays back 75% of the price and upgrades, rounded to the nearest $10.",
+      "If you go bankrupt or leave the room, your places go back on sale without upgrades.",
+      "If two players finish with the same net worth, the one earlier in the turn order ranks higher. Players who went bankrupt or left finish behind everyone still playing.",
     ],
     controls: [
-      { key: "Click ROLL / Space", action: "Roll the die on your turn" },
-      {
-        key: "Center Card",
-        action: "Buy, pass, upgrade, pay bail, or trade at Auction",
-      },
-      {
-        key: "Tap a Property",
-        action: "Check its rent, upgrade a full color set, or sell it for cash",
-      },
-      {
-        key: "Chat Bar",
-        action: "Send quick messages during the game",
-      },
+      { key: "Roll / Space", action: "Roll the die on your turn" },
+      { key: "Tap a place", action: "Check rent, upgrade or sell" },
+      { key: "Call auction", action: "Offer a property before you roll" },
+      { key: "Chat bar", action: "Send a message to the room" },
     ],
     banner: "/games/banners/business.webp",
     screenshots: [
       {
         url: "/games/ss/business/buying-a-city.webp",
-        title: "Buying a City",
+        title: "Buying a city",
         caption:
           "Land on an open spot and buy or pass right from the middle of the board.",
       },
       {
         url: "/games/ss/business/bought-property.webp",
-        title: "Property Bought",
+        title: "Your new property",
         caption:
           "Your color and rent tag show up on the tile as soon as you buy it.",
       },
       {
         url: "/games/ss/business/upgrade-city.webp",
-        title: "Upgrading Cities",
+        title: "Upgrading a city",
+        caption: "Check how much more rent you’ll earn before you upgrade.",
+      },
+      {
+        url: "/games/ss/business/call-auction.webp",
+        title: "Calling an auction",
         caption:
-          "Own a full color set to unlock upgrades and charge higher rent.",
+          "Before you roll, choose a place to offer. You get one call per game.",
       },
       {
         url: "/games/ss/business/auction-trade.webp",
-        title: "Auction Trades",
+        title: "Choosing an offer",
         caption:
-          "Offer a property to swap on Auction. Both players get $100 when a trade goes through.",
+          "Pick an offer you like or close the auction. If you swap, you both get $100.",
       },
       {
         url: "/games/ss/business/start-bonus.webp",
-        title: "Passing START",
+        title: "Passing Start",
+        caption: "Collect $200 when you pass or land on Start.",
+      },
+      {
+        url: "/games/ss/business/standings.webp",
+        title: "Final standings",
         caption:
-          "Collect $200 every time you pass or land on START while building up your cities.",
+          "As soon as someone reaches the goal, everyone sees how they ranked by net worth.",
       },
     ],
   },
