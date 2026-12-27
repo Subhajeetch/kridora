@@ -3,14 +3,60 @@ import {
   MATCHMAKING_TIMEOUT_MS,
   type MatchmakingState,
 } from "@kridora/shared";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Check, Loader2, Timer, Users, X } from "lucide-react";
 import { useState } from "react";
 import { GameThumbnail } from "@/components/games/GameThumbnail";
+import { LiquidGlass } from "@/components/ui/liquid-glass";
 import { useCountdown } from "@/hooks/useCountdown";
 import { describeError, request } from "@/lib/socket";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useRealtime } from "@/providers/realtime-context";
+
+export function MatchmakingToast({
+  search,
+}: {
+  search: MatchmakingState | null;
+}) {
+  const reduceMotion = useReducedMotion();
+  const hidden = { y: reduceMotion ? 0 : "140%", opacity: 0 };
+
+  return (
+    <AnimatePresence>
+      {search && (
+        <motion.div
+          key={search.searchId}
+          initial={hidden}
+          animate={{ y: "0%", opacity: 1 }}
+          transition={{
+            duration: reduceMotion ? 0.12 : 0.42,
+            ease: [0.2, 0.85, 0.25, 1],
+          }}
+          exit={{
+            ...hidden,
+            transition: {
+              duration: reduceMotion ? 0.1 : 0.26,
+              ease: [0.55, 0, 0.85, 0.45],
+            },
+          }}
+          className="fixed inset-x-0 bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))] z-40 mx-auto w-96"
+        >
+          <LiquidGlass
+            radius={24}
+            scale={75}
+            bevelDepth={36}
+            frost={8}
+            tint={0.82}
+            className="border border-white/80 shadow-[0_12px_36px_-8px_rgb(61_32_11/0.24),0_2px_8px_rgb(61_32_11/0.08)]"
+          >
+            <MatchmakingPanel search={search} />
+          </LiquidGlass>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
 
 export function MatchmakingPanel({ search }: { search: MatchmakingState }) {
   const { connection, clockOffset } = useRealtime();
@@ -51,14 +97,14 @@ export function MatchmakingPanel({ search }: { search: MatchmakingState }) {
   return (
     <section
       aria-label="Matchmaking"
-      className="pointer-events-auto relative z-10 overflow-hidden border-b border-[#83421c]/10 bg-gradient-to-r from-[#fff4e8] to-[#fffdfb] px-4 pt-3 pb-1 text-[#382418] md:rounded-tr-[22px] md:border-t md:border-r md:border-b-0 md:shadow-[6px_-8px_26px_-10px_rgba(99,53,18,0.22)]"
+      className="relative z-10 shrink-0 border-b border-foreground/10 px-4 pt-3 pb-1 text-foreground md:border-0 md:px-5 md:pt-4 md:pb-1.5"
     >
       <div className="flex items-center gap-2.5">
         <div className="relative shrink-0">
           <GameThumbnail
             slug={search.gameSlug}
             name={game.name}
-            className="size-10 rounded-xl ring-1 ring-black/10"
+            className="size-11 rounded-xl ring-1 ring-black/10"
           />
           <span
             className="absolute -right-0.5 -bottom-0.5 grid size-3 place-items-center rounded-full bg-white"
@@ -70,11 +116,11 @@ export function MatchmakingPanel({ search }: { search: MatchmakingState }) {
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-1">
-            <strong className="truncate font-display text-[15px] leading-tight">
+            <strong className="truncate text-[15px] leading-tight tracking-tight">
               {game.name}
             </strong>
             <span
-              className="flex items-center gap-1 text-xs font-bold tabular-nums text-[#984015]"
+              className="flex items-center gap-1 text-sm font-semibold tabular-nums"
               role="timer"
               aria-label="Time searching"
             >
@@ -85,7 +131,7 @@ export function MatchmakingPanel({ search }: { search: MatchmakingState }) {
           </div>
           <div
             role="status"
-            className="mt-1 flex items-center justify-between gap-1 text-xs font-medium text-[#725442]"
+            className="mt-1 flex items-center justify-between gap-1 text-xs font-medium text-foreground/75"
           >
             <span>{status}</span>
             <span className="inline-flex items-center gap-1 font-semibold tabular-nums">
@@ -100,7 +146,7 @@ export function MatchmakingPanel({ search }: { search: MatchmakingState }) {
           aria-label="Cancel matchmaking"
           title="Cancel matchmaking"
           onClick={() => void changeSearch("cancel")}
-          className="-mr-1 grid size-10 shrink-0 cursor-pointer place-items-center rounded-full border border-[#894514]/10 bg-white text-[#654539] shadow-xs transition hover:bg-rose-50 hover:text-rose-700 focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+          className="-mr-1 grid size-10 shrink-0 cursor-pointer place-items-center rounded-full bg-foreground/6 text-foreground/80 transition hover:bg-rose-100/80 hover:text-rose-700 focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
         >
           {busy === "cancel" ? (
             <Loader2 className="size-4 animate-spin" />
@@ -121,7 +167,7 @@ export function MatchmakingPanel({ search }: { search: MatchmakingState }) {
             key={index}
             className={cn(
               "h-1 flex-1 rounded-full transition-colors",
-              index < search.playerCount ? "bg-primary" : "bg-[#ecdccc]",
+              index < search.playerCount ? "bg-primary" : "bg-foreground/10",
             )}
           />
         ))}
@@ -140,7 +186,7 @@ export function MatchmakingPanel({ search }: { search: MatchmakingState }) {
               "grid size-4.5 shrink-0 place-items-center rounded-[6px] border transition-colors",
               search.allowMinimum
                 ? "border-primary bg-primary text-white"
-                : "border-[#cbac94] bg-white",
+                : "border-foreground/35 bg-white/40",
             )}
           >
             {busy === "update" ? (
@@ -152,7 +198,7 @@ export function MatchmakingPanel({ search }: { search: MatchmakingState }) {
             )}
           </span>
           Start with {game.minPlayers} players
-          <span className="ml-auto text-[11px] font-medium text-[#79523a]">
+          <span className="ml-auto text-[11px] font-medium text-foreground/70">
             {search.minimumCount} opted in
           </span>
         </button>

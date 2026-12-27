@@ -15,8 +15,6 @@ import {
 } from "lucide-react";
 import { useCallback, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { MatchmakingPanel } from "@/components/MatchmakingPanel";
-import { useRealtime } from "@/providers/realtime-context";
 import { LogoMark } from "@/components/Logo";
 import {
   resolveActiveNavTab,
@@ -92,7 +90,6 @@ export function DesktopNavRail({
   onPreloadProfile,
   onOpenQuickStatus,
 }: DesktopNavRailProps) {
-  const { matchmaking } = useRealtime();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -407,11 +404,6 @@ export function DesktopNavRail({
           </span>
         </button>
       </div>
-      {matchmaking && (
-        <div className="relative mt-3 -mb-3.5 w-[302px] shrink-0 self-start -ml-2.5 [@media(max-height:590px)]:absolute [@media(max-height:590px)]:bottom-0 [@media(max-height:590px)]:left-full [@media(max-height:590px)]:m-0">
-          <MatchmakingPanel key={matchmaking.searchId} search={matchmaking} />
-        </div>
-      )}
     </aside>
   );
 }

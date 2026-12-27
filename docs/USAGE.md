@@ -148,6 +148,16 @@ Kridora's multiplayer features rely on Cloudflare Durable Objects using the **We
 4. **Reconnecting** — The client checks the connection on focus, page restore, returning to a visible tab and network recovery. An open socket gets a heartbeat with a two-second response deadline on resume. The client replaces an unresponsive socket with a fresh authenticated connection. Failed attempts back off with jitter and respect rate limits. Interrupted game actions are never replayed automatically.
 5. **Local testing** — Run `node --test tools/realtime.test.mjs` for the browser socket lifecycle tests. With Wrangler and Vite running, open a room in two browser windows and switch one offline and back online. The profile ring should spin while reconnecting, turn green briefly when ready and disappear without losing the room.
 
+### Play and private rooms
+
+**Play** starts a search for the selected game. The hub fills seats in arrival order without using skill or XP. A full group starts automatically. Where a game supports smaller groups, players can opt in to start once enough other players have made the same choice. Each search ends after four minutes. Cancelling, signing out or disconnecting the last socket removes that player from the queue.
+
+A matched game opens at `/<slug>/play` with default settings. Reloading with the same session restores a live seat. Leaving voluntarily gives up the seat. If the roster falls below the minimum, the server abandons the match without rewards. Normal completion uses the usual XP and Rings rules and returns players to the game info page.
+
+**Create room** opens a private room with a code and invite link. Use Home or the navigation’s Join button to enter a friend’s code. Cancel any current search first.
+
+To test locally, use separate browser profiles for different players. Tabs in the same session share a seat. Run `node --test tools/matchmaking.test.mjs tools/guest-profile.test.mjs` for queue and WebSocket integration tests.
+
 ---
 
 ## Cloudflare R2 & Image Uploads

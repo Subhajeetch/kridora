@@ -72,7 +72,12 @@ export class RoomManager {
         p.connected = activeUserIds.has(p.userId);
         p.presence = this.resolvePresence(p.userId, p.connected);
         this.userToRoom.set(p.userId, code);
-        if (room.matchmade && !p.connected) {
+        // Live sockets take precedence over timers saved before hibernation.
+        if (p.connected) {
+          delete room.disconnectDeadlines[p.userId];
+          room.emptyCloseAt = null;
+          if (p.userId === room.ownerId) room.ownerTransferAt = null;
+        } else if (room.matchmade) {
           room.disconnectDeadlines[p.userId] ??=
             Date.now() + PLAYER_DISCONNECT_GRACE_MS;
         }

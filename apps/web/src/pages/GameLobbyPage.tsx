@@ -1,34 +1,21 @@
-import { getGameDefinition, type GameSlug } from "@kridora/shared";
+import {
+  getGameDefinition,
+  type GameDefinition,
+  type GameSlug,
+} from "@kridora/shared";
 import {
   AlertCircle,
   ArrowLeft,
-  ArrowRight,
-  BookOpen,
   Check,
   ChevronRight,
   Clock,
-  Gamepad2,
-  Gauge,
-  Play,
-  Keyboard,
-  ListChecks,
   Loader2,
-  LogOut,
+  Play,
   Plus,
-  Radio,
-  ScrollText,
   Share2,
-  Sparkles,
   Users,
 } from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { AuthDialog } from "@/components/AuthDialog";
 import { BetaBadge } from "@/components/games/BetaBadge";
@@ -42,7 +29,6 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -54,12 +40,7 @@ import {
 } from "@/components/ui/tabs";
 import { enabledGames, findEnabledGame } from "@/config/games";
 import { useGameViewMode } from "@/hooks/useGameViewMode";
-import {
-  buildBannerGradient,
-  useImageHighlightColor,
-} from "@/hooks/useImageHighlightColor";
 import { authClient } from "@/lib/auth-client";
-import { getGameThumbnailSrc } from "@/lib/game-art";
 import {
   describeError,
   request,
@@ -69,8 +50,6 @@ import {
 import { cn } from "@/lib/utils";
 import { useRealtime } from "@/providers/realtime-context";
 import NotFoundPage from "./NotFoundPage";
-
-type InfoTabValue = "overview" | "how-to-play" | "rules" | "controls";
 
 export default function GameLobbyPage() {
   const { slug } = useParams();
@@ -82,7 +61,8 @@ export default function GameLobbyPage() {
 function GameEntrance({ slug }: { slug: GameSlug }) {
   const game = getGameDefinition(slug);
   const navigate = useNavigate();
-  const { data: rawSession } = authClient.useSession();
+  const { data: rawSession, isPending: sessionPending } =
+    authClient.useSession();
   const session =
     rawSession &&
     typeof rawSession === "object" &&
@@ -101,13 +81,10 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
     null,
   );
 
-  const [activeTab, setActiveTab] = useState<InfoTabValue>("overview");
-  const [failedUrls, setFailedUrls] = useState<Set<string>>(() => new Set());
   const [shareState, setShareState] = useState<"idle" | "copied" | "failed">(
     "idle",
   );
   const shareTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const tabsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     return () => {
@@ -116,36 +93,6 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
       }
     };
   }, []);
-
-  const handleImageError = useCallback((url: string) => {
-    setFailedUrls((prev) => {
-      if (prev.has(url)) return prev;
-      const next = new Set(prev);
-      next.add(url);
-      return next;
-    });
-  }, []);
-
-  const screenshots = useMemo(() => game.screenshots ?? [], [game.screenshots]);
-  const thumbnailSrc = getGameThumbnailSrc(slug);
-  const { highlightColor } = useImageHighlightColor(thumbnailSrc);
-
-  // Prefer explicit `game.banner` (rendered crisp), then fall back to a softened screenshot,
-  // and finally to the adaptive color gradient extracted from the thumbnail.
-  const explicitBannerUrl =
-    game.banner && !failedUrls.has(game.banner) ? game.banner : null;
-
-  const fallbackScreenshotUrl = useMemo(() => {
-    if (explicitBannerUrl) return null;
-    const gameplayShot = screenshots.find(
-      (shot) => !shot.url.includes("/thumbs/") && !failedUrls.has(shot.url),
-    );
-    if (gameplayShot) return gameplayShot.url;
-    return screenshots.find((shot) => !failedUrls.has(shot.url))?.url ?? null;
-  }, [explicitBannerUrl, screenshots, failedUrls]);
-
-  const heroImageUrl = explicitBannerUrl ?? fallbackScreenshotUrl;
-  const isExplicitBanner = Boolean(explicitBannerUrl);
 
   const connected = connection === "connected";
 
@@ -165,95 +112,11 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
       ? existingRoomError.details.gameSlug
       : (activeRoom?.gameSlug ?? null);
 
-  const isInThisGameRoom = Boolean(activeRoom && activeRoom.gameSlug === slug);
-  const isInOtherGameRoom = Boolean(
-    !isInThisGameRoom &&
-    ((activeRoom && activeRoom.gameSlug !== slug) || existingRoomError),
+  const conflict = Boolean(activeRoom || existingRoomError);
+  const conflictSlug = findEnabledGame(conflictGameSlug ?? undefined);
+  const otherGames = enabledGames.filter(
+    (candidate) => candidate.slug !== slug,
   );
-  const hasVisibleConflictBanner = isInThisGameRoom || isInOtherGameRoom;
-
-  const conflictGameName = useMemo(() => {
-    if (!conflictGameSlug) return null;
-    const matched = findEnabledGame(conflictGameSlug);
-    return matched ? getGameDefinition(matched).name : conflictGameSlug;
-  }, [conflictGameSlug]);
-
-  const hasOverview = Boolean(game.overview && game.overview.length > 0);
-  const hasHowToPlay = Boolean(game.howToPlay && game.howToPlay.length > 0);
-  const hasRules = Boolean(game.rulesSummary && game.rulesSummary.length > 0);
-  const hasControls = Boolean(game.controls && game.controls.length > 0);
-  const hasScreenshots = screenshots.length > 0;
-  const genres = game.genre ?? [];
-
-  const visibleTabs = useMemo(() => {
-    const items: Array<{
-      value: InfoTabValue;
-      label: string;
-      icon: typeof BookOpen;
-    }> = [{ value: "overview", label: "Overview", icon: BookOpen }];
-    if (hasHowToPlay) {
-      items.push({
-        value: "how-to-play",
-        label: "How to Play",
-        icon: ListChecks,
-      });
-    }
-    if (hasRules) {
-      items.push({ value: "rules", label: "Rules", icon: ScrollText });
-    }
-    if (hasControls) {
-      items.push({ value: "controls", label: "Controls", icon: Keyboard });
-    }
-    return items;
-  }, [hasHowToPlay, hasRules, hasControls]);
-
-  const otherGames = useMemo(
-    () => enabledGames.filter((candidate) => candidate.slug !== slug),
-    [slug],
-  );
-
-  const faqItems = useMemo(() => {
-    const items = [
-      {
-        id: "play",
-        question: "How does Play work?",
-        answer: `We'll look for ${game.maxPlayers} players for ${game.name} for up to four minutes. You can browse while you wait. ${game.minPlayers < game.maxPlayers ? `Select the early start option to play with as few as ${game.minPlayers} players who chose it too. ` : ""}Your game starts automatically when everyone is ready.`,
-      },
-      {
-        id: "play-with-friends",
-        question: `How do I play ${game.name} with friends?`,
-        answer:
-          "Click Create room to open a private room and share the 4-character code or invite link. Anyone with the link or code can join right from their browser.",
-      },
-      {
-        id: "player-count",
-        question: "How many players can join a room?",
-        answer: `${game.name} supports ${game.minPlayers} to ${game.maxPlayers} players per room, with matches typically lasting ${game.playTime}.`,
-      },
-      {
-        id: "guest-access",
-        question: "Do my friends need an account to join?",
-        answer:
-          "No account is required to jump in—friends can pick a display name and continue as a guest in seconds, or sign in to keep their profile and progress.",
-      },
-      {
-        id: "disconnects",
-        question: "What happens if the host disconnects?",
-        answer:
-          "If the room owner goes offline, the room holds their seat during a 40-second grace period. If they don't reconnect in time, host control transfers automatically to the earliest-joined online player.",
-      },
-    ];
-
-    if (game.isBeta) {
-      items.push({
-        id: "beta-status",
-        question: `Why does ${game.name} have a Beta badge?`,
-        answer: `${game.name} is playable right now while we polish visuals, balance, and quality-of-life details based on player feedback.`,
-      });
-    }
-
-    return items;
-  }, [game]);
 
   async function enter(kind: "create" | "play") {
     if (busy || matchmaking) return;
@@ -320,724 +183,188 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
     shareTimerRef.current = setTimeout(() => setShareState("idle"), 2400);
   }
 
-  function jumpToTab(value: InfoTabValue) {
-    setActiveTab(value);
-    tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-
+  // A returning player has no session data until the first auth request completes.
+  const connecting = sessionPending || (Boolean(session) && !connected);
   const actionsDisabled =
-    busy !== null ||
-    Boolean(matchmaking) ||
-    hasVisibleConflictBanner ||
-    (Boolean(session) && !connected);
+    connecting || busy !== null || Boolean(matchmaking) || conflict;
   const searching = matchmaking?.gameSlug === slug;
-  const actions = (
-    <>
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-1">
-        <Button
-          type="button"
-          size="lg"
-          disabled={actionsDisabled}
-          onClick={() => handleAction("play")}
-          className="min-w-0 gap-1.5 px-2 font-display text-base"
-        >
-          {busy === "play" || searching ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <Play className="size-4.5 fill-current" />
-          )}
-          {searching ? "Searching" : busy === "play" ? "Starting…" : "Play"}
-        </Button>
-        <Button
-          type="button"
-          size="lg"
-          variant="outline"
-          disabled={actionsDisabled}
-          onClick={() => handleAction("create")}
-          className="min-w-0 gap-1.5 px-1 text-sm"
-        >
-          {busy === "create" ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <Plus className="size-4 text-primary" />
-          )}
-          {busy === "create" ? "Creating…" : "Create room"}
-        </Button>
-      </div>
-      {error && !existingRoomError && (
-        <div
-          role="alert"
-          className="mt-3 flex items-start gap-2 rounded-2xl bg-rose-50 p-3 text-xs text-rose-700"
-        >
-          <AlertCircle className="size-4 shrink-0" />
-          {error.message}
-        </div>
-      )}
-    </>
-  );
-
   return (
-    <div className="w-full">
-      {/* Full-Width Edge-to-Edge Hero Banner */}
-      <div className="relative -mx-4 h-48 overflow-hidden sm:-mx-6 sm:h-60 md:-mt-7 md:h-72 lg:-mx-8">
-        <div
-          className="absolute inset-0"
-          style={{ background: buildBannerGradient(highlightColor) }}
-        >
-          {heroImageUrl ? (
-            <img
-              src={heroImageUrl}
-              alt=""
-              aria-hidden="true"
-              onError={() => handleImageError(heroImageUrl)}
-              className={cn(
-                "size-full object-cover object-center",
-                !isExplicitBanner &&
-                  "scale-105 blur-[2px] brightness-[0.86] saturate-[1.08]",
+    <div className="w-full pb-6">
+      <header>
+        <div className="relative h-[clamp(9rem,20vw,16rem)] md:-mt-7">
+          <GameBanner game={game} />
+          <div className="relative mx-auto flex max-w-[1320px] items-center justify-between gap-2 pt-3 text-sm font-semibold text-white sm:pt-5">
+            <Link to="/games" className={bannerLink}>
+              <ArrowLeft className="size-4" />
+              All games
+            </Link>
+            <button
+              type="button"
+              onClick={() => void handleShareGame()}
+              className={bannerLink}
+              aria-live="polite"
+            >
+              {shareState === "copied" ? (
+                <Check className="size-4" />
+              ) : (
+                <Share2 className="size-4" />
               )}
-            />
-          ) : (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_78%_24%,rgba(255,255,255,0.34),transparent_55%),radial-gradient(circle_at_18%_82%,rgba(31,25,22,0.28),transparent_52%)]"
-            />
-          )}
+              {shareState === "copied"
+                ? "Link copied"
+                : shareState === "failed"
+                  ? "Couldn’t copy link"
+                  : "Copy link"}
+            </button>
+          </div>
         </div>
-
-        {/* Top scrim for floating controls & smooth bottom fade into #fff6ee */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/28 to-transparent"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-28 sm:h-36"
-          style={{
-            background:
-              "linear-gradient(to bottom, rgba(255, 246, 238, 0) 0%, rgba(255, 246, 238, 0.22) 38%, rgba(255, 246, 238, 0.68) 72%, #fff6ee 100%)",
-          }}
-        />
-
-        {/* Floating Top Control over Banner */}
-        <div className="relative z-20 mx-auto flex max-w-7xl items-center justify-start gap-3 px-4 pt-3.5 sm:px-6 sm:pt-5 lg:px-8">
-          <Link
-            to="/games"
-            className="liquid-glass-chip inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-foreground transition hover:bg-white active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-          >
-            <ArrowLeft className="size-3.5 text-primary" />
-            <span>All games</span>
-          </Link>
-        </div>
-      </div>
-
-      {/* Main Content Container */}
-      <div className="mx-auto max-w-7xl space-y-6 pb-4 sm:space-y-8">
-        {/* Overlapping Game Identity Header */}
-        <header className="relative z-10 -mt-14 px-1 sm:-mt-16 sm:px-2">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:gap-6">
-            {/* Square Game Artwork Overlapping Banner Seam */}
-            <div className="size-24 shrink-0 overflow-hidden rounded-[26px] bg-white p-1.5 ring-4 ring-[#fff6ee] shadow-[0_16px_36px_-10px_rgba(96,52,24,0.28)] sm:size-32 sm:rounded-[30px]">
-              <GameThumbnail
-                slug={slug}
-                name={game.name}
-                priority
-                className="size-full rounded-[20px] sm:rounded-[24px]"
-              />
-            </div>
-
-            <div className="min-w-0 flex-1 space-y-2 pb-1">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="font-display text-3xl font-bold tracking-tight text-foreground sm:text-4xl lg:text-[42px] lg:leading-[1.08]">
+        <div className="relative mx-auto grid max-w-[1320px] items-center gap-5 pt-3 sm:pt-4 lg:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="flex items-center gap-3.5 sm:gap-5">
+            <GameThumbnail
+              slug={slug}
+              name={game.name}
+              priority
+              className="-mt-9 size-[76px] shrink-0 rounded-[19px] bg-white shadow-md ring-4 ring-white sm:-mt-14 sm:size-[108px] sm:rounded-[26px] sm:ring-[5px] xl:size-28"
+            />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3">
+                <h1 className="font-display text-[clamp(1.4rem,6.8vw,1.875rem)] leading-tight font-bold tracking-tight sm:text-4xl xl:text-[40px]">
                   {game.name}
                 </h1>
-                {game.isBeta && <BetaBadge size="md" />}
-                {isInThisGameRoom && activeRoom && (
-                  <Badge variant="success" size="md">
-                    <span className="relative flex size-2">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                      <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
-                    </span>
-                    <span>Room live · {activeRoom.code}</span>
-                  </Badge>
-                )}
+                {game.isBeta && <BetaBadge className="shadow-none" />}
               </div>
-
-              <p className="max-w-2xl text-sm leading-relaxed text-[#4f433b] sm:text-base">
-                {game.tagline}
-              </p>
-
-              {/* Metadata Pills */}
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                <Badge variant="secondary" size="md">
-                  <Users className="text-primary" />
-                  <span>
-                    {game.minPlayers}–{game.maxPlayers} players
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-[#635247] sm:mt-2 sm:gap-x-5 sm:text-sm">
+                <span className="inline-flex items-center gap-1.5">
+                  <Users className="size-3.5 sm:size-4" />
+                  {game.minPlayers === game.maxPlayers
+                    ? game.minPlayers
+                    : `${game.minPlayers}–${game.maxPlayers}`}{" "}
+                  players
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="size-3.5 sm:size-4" />
+                  {game.playTime.replace("-", "–")}
+                </span>
+                {game.genre?.[0] && (
+                  <span className="hidden border-l border-foreground/20 pl-5 sm:inline">
+                    {game.genre[0]}
                   </span>
-                </Badge>
-
-                <Badge variant="secondary" size="md">
-                  <Clock className="text-primary" />
-                  <span>{game.playTime}</span>
-                </Badge>
-
-                {game.difficulty && (
-                  <Badge variant="secondary" size="md">
-                    <Gauge className="text-primary" />
-                    <span>{game.difficulty}</span>
-                  </Badge>
-                )}
-
-                {genres[0] && (
-                  <Badge variant="apricot" size="md">
-                    <Sparkles />
-                    <span>{genres[0]}</span>
-                  </Badge>
                 )}
               </div>
             </div>
           </div>
-        </header>
-
-        {/* Proactive Same-Game Live Room Banner */}
-        {isInThisGameRoom && activeRoom && (
-          <div
-            role="status"
-            className="flex flex-wrap items-center justify-between gap-4 rounded-[26px] border border-emerald-300/70 bg-gradient-to-r from-[#e9fbf0] via-[#f4fdf7] to-[#e9fbf0] px-5 py-4 shadow-[0_8px_24px_-14px_rgba(27,107,58,0.28)]"
-          >
-            <div className="flex min-w-0 items-center gap-3.5">
-              <div className="grid size-10 shrink-0 place-items-center rounded-2xl bg-white text-[#1b6b3a] shadow-xs ring-1 ring-emerald-200/80">
-                <Radio className="size-5" />
-              </div>
-              <div className="min-w-0">
-                <p className="font-display text-sm font-bold text-[#14532d] sm:text-base">
-                  You&apos;re in room{" "}
-                  <span className="font-mono tracking-widest">
-                    {activeRoom.code}
-                  </span>
-                </p>
-                <p className="text-xs text-[#266941]">
-                  {activeRoom.players.length}/{activeRoom.maxPlayers} players ·{" "}
-                  {activeRoom.gameStatus === "playing"
-                    ? "Match in progress"
-                    : "Waiting in lobby"}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => void navigate(`/${activeRoom.gameSlug}/room`)}
-                className="bg-gradient-to-b from-[#28a75a] to-[#1d8546] shadow-[0_6px_16px_-4px_rgba(27,107,58,0.4)] hover:brightness-105"
-              >
-                <span>Return to room</span>
-                <ArrowRight className="size-3.5" />
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={busy !== null}
-                onClick={() => void leaveCurrentRoom()}
-                className="border-emerald-300/80 bg-white/90 text-[#1b6b3a] hover:bg-white"
-              >
-                {busy === "leave" ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <LogOut className="size-3.5" />
+          <div className="grid grid-cols-2 gap-2.5 lg:w-[336px] xl:w-[370px] xl:gap-3">
+            {conflict ? (
+              <>
+                {conflictSlug && (
+                  <Button
+                    size="lg"
+                    className="px-1 text-sm sm:text-[15px]"
+                    onClick={() => void navigate(`/${conflictSlug}/room`)}
+                  >
+                    Return to room
+                  </Button>
                 )}
-                <span>{busy === "leave" ? "Leaving..." : "Leave"}</span>
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {/* Proactive / Reactive Room Conflict Banner (always visible if ALREADY_IN_ROOM) */}
-        {isInOtherGameRoom && (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center justify-between gap-4 rounded-[26px] border border-amber-300/80 bg-amber-50 px-5 py-4 shadow-[0_8px_24px_-14px_rgba(180,83,9,0.22)]"
-          >
-            <div className="flex min-w-0 items-start gap-3">
-              <AlertCircle className="mt-0.5 size-5 shrink-0 text-amber-700" />
-              <p className="text-xs leading-relaxed text-amber-900 sm:text-sm">
-                {conflictRoomCode ? (
-                  <>
-                    You are currently in{" "}
-                    <strong>{conflictGameName ?? "another game"}</strong> room{" "}
-                    <strong className="font-mono font-bold tracking-widest">
-                      {conflictRoomCode}
-                    </strong>
-                    . Leave it first to start a {game.name} match.
-                  </>
-                ) : (
-                  existingRoomError?.message ||
-                  `You are already in another room. Leave it first to start a ${game.name} match.`
-                )}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {conflictGameSlug && (
                 <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => void navigate(`/${conflictGameSlug}/room`)}
+                  size="lg"
+                  variant="outline"
+                  className="px-1"
+                  disabled={busy !== null}
+                  onClick={() => void leaveCurrentRoom()}
                 >
-                  <span>Go to room</span>
-                  <ArrowRight className="size-3.5" />
+                  {busy === "leave" ? "Leaving…" : "Leave room"}
                 </Button>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={busy !== null}
-                onClick={() => void leaveCurrentRoom()}
-              >
-                {busy === "leave" ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <LogOut className="size-3.5" />
-                )}
-                <span>{busy === "leave" ? "Leaving..." : "Leave room"}</span>
-              </Button>
-            </div>
+              </>
+            ) : (
+              <>
+                <Button
+                  size="lg"
+                  disabled={actionsDisabled}
+                  aria-busy={connecting || busy === "play"}
+                  onClick={() => handleAction("play")}
+                  className="min-w-0 gap-2 px-2 text-base font-bold"
+                >
+                  {connecting || busy === "play" || searching ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Play className="size-4.5 fill-current" />
+                  )}
+                  {searching
+                    ? "Searching"
+                    : busy === "play"
+                      ? "Starting…"
+                      : "Play"}
+                </Button>
+                <Button
+                  size="lg"
+                  variant="outline"
+                  disabled={actionsDisabled}
+                  aria-busy={connecting || busy === "create"}
+                  onClick={() => handleAction("create")}
+                  className="min-w-0 gap-1.5 px-1 text-sm sm:text-[15px]"
+                >
+                  {busy === "create" ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Plus className="size-4.5" />
+                  )}
+                  {busy === "create" ? "Creating…" : "Create room"}
+                </Button>
+              </>
+            )}
           </div>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-[1320px]">
+        {conflict && (
+          <p className="mt-3 text-sm" role="status">
+            You’re in{" "}
+            {conflictSlug ? getGameDefinition(conflictSlug).name : "another"}{" "}
+            room
+            {conflictRoomCode && (
+              <strong className="ml-1 font-mono tracking-wider">
+                {conflictRoomCode}
+              </strong>
+            )}
+            . Leave it to start a new game.
+          </p>
         )}
-
-        {/* Mobile / Tablet Primary Actions Card (hidden on desktop where sticky rail holds it) */}
-        <div className="cozy-card rounded-[28px] p-4 sm:p-5 lg:hidden">
-          {actions}
-        </div>
-
-        {/* Main 2-Column Editorial Layout */}
-        <div className="grid gap-6 lg:grid-cols-12 lg:items-start lg:gap-7">
-          {/* Left Main Column */}
-          <div className="min-w-0 space-y-6 lg:col-span-8">
-            {/* Media Showcase Gallery */}
-            {hasScreenshots && (
-              <GameGallery
-                gameName={game.name}
-                screenshots={screenshots}
-                failedUrls={failedUrls}
-                onImageError={handleImageError}
-              />
-            )}
-
-            {/* Tabbed Game Guide */}
-            <div ref={tabsRef} className="scroll-mt-6">
-              <Tabs
-                value={activeTab}
-                onValueChange={(next) => setActiveTab(next as InfoTabValue)}
-              >
-                <TabsList aria-label={`${game.name} information sections`}>
-                  <TabsIndicator />
-                  {visibleTabs.map((tab) => {
-                    const Icon = tab.icon;
-                    return (
-                      <TabsTrigger key={tab.value} value={tab.value}>
-                        <Icon className="size-3.5 sm:size-4" />
-                        <span>{tab.label}</span>
-                      </TabsTrigger>
-                    );
-                  })}
-                </TabsList>
-
-                {/* Overview Tab */}
-                <TabsContent value="overview" className="space-y-5">
-                  <div className="cozy-card rounded-[28px] p-5 sm:p-7 space-y-5">
-                    <div className="space-y-3">
-                      <h2 className="font-display text-xl font-bold tracking-tight text-foreground">
-                        About {game.name}
-                      </h2>
-                      <div className="space-y-3 text-sm leading-relaxed text-[#4f433b] sm:text-[15px]">
-                        {hasOverview ? (
-                          game.overview!.map((paragraph, idx) => (
-                            <p key={idx}>{paragraph}</p>
-                          ))
-                        ) : (
-                          <p>{game.description}</p>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* At-a-Glance Highlights */}
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                      <FactTile
-                        icon={Users}
-                        label="Players"
-                        value={`${game.minPlayers}–${game.maxPlayers}`}
-                      />
-                      <FactTile
-                        icon={Clock}
-                        label="Duration"
-                        value={game.playTime}
-                      />
-                      <FactTile
-                        icon={Gauge}
-                        label="Difficulty"
-                        value={game.difficulty ?? "Accessible"}
-                        className="col-span-2 sm:col-span-1"
-                      />
-                    </div>
-
-                    {/* Genre Tags */}
-                    {genres.length > 0 && (
-                      <>
-                        <Separator />
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="mr-1 text-xs font-semibold text-muted-foreground">
-                            Tags
-                          </span>
-                          {genres.map((tag) => (
-                            <Badge key={tag} variant="outline" size="md">
-                              {tag}
-                            </Badge>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </div>
-
-                  {/* Compact Quick-Start Preview Cards (links to full tabs) */}
-                  {(hasHowToPlay || hasRules) && (
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      {hasHowToPlay && game.howToPlay && (
-                        <button
-                          type="button"
-                          onClick={() => jumpToTab("how-to-play")}
-                          className="cozy-card cozy-card-hover group flex cursor-pointer flex-col justify-between gap-4 rounded-[26px] p-5 text-left outline-none focus-visible:ring-3 focus-visible:ring-primary/35"
-                        >
-                          <div className="space-y-2.5">
-                            <div className="flex items-center gap-2">
-                              <span className="grid size-8 place-items-center rounded-xl bg-[#fde5cf] text-primary">
-                                <ListChecks className="size-4" />
-                              </span>
-                              <h3 className="font-display text-base font-bold text-foreground">
-                                How to Play
-                              </h3>
-                            </div>
-                            <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                              {game.howToPlay[0]?.title}:{" "}
-                              {game.howToPlay[0]?.description}
-                            </p>
-                          </div>
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
-                            <span>See all {game.howToPlay.length} steps</span>
-                            <ChevronRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-                          </span>
-                        </button>
-                      )}
-
-                      {hasRules && game.rulesSummary && (
-                        <button
-                          type="button"
-                          onClick={() => jumpToTab("rules")}
-                          className="cozy-card cozy-card-hover group flex cursor-pointer flex-col justify-between gap-4 rounded-[26px] p-5 text-left outline-none focus-visible:ring-3 focus-visible:ring-primary/35"
-                        >
-                          <div className="space-y-2.5">
-                            <div className="flex items-center gap-2">
-                              <span className="grid size-8 place-items-center rounded-xl bg-[#fde5cf] text-primary">
-                                <ScrollText className="size-4" />
-                              </span>
-                              <h3 className="font-display text-base font-bold text-foreground">
-                                Key Rules
-                              </h3>
-                            </div>
-                            <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                              {game.rulesSummary[0]}
-                            </p>
-                          </div>
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
-                            <span>
-                              View all {game.rulesSummary.length} rules
-                            </span>
-                            <ChevronRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </TabsContent>
-
-                {/* How to Play Tab */}
-                {hasHowToPlay && game.howToPlay && (
-                  <TabsContent value="how-to-play">
-                    <div className="cozy-card rounded-[28px] p-5 sm:p-7 space-y-5">
-                      <div>
-                        <h2 className="font-display text-xl font-bold tracking-tight text-foreground">
-                          How to Play
-                        </h2>
-                        <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-                          Follow these steps to jump right into your first{" "}
-                          {game.name} match.
-                        </p>
-                      </div>
-
-                      <ol className="grid gap-3.5 sm:grid-cols-2">
-                        {game.howToPlay.map((item) => (
-                          <li
-                            key={item.step}
-                            className="flex flex-col gap-2.5 rounded-[22px] border border-[#7c4e2e]/9 bg-[#fffaf5] p-4"
-                          >
-                            <div className="flex items-center gap-2.5">
-                              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-gradient-to-b from-[#f4682a] to-[#e54d14] font-display text-xs font-bold text-white shadow-2xs">
-                                {item.step}
-                              </span>
-                              <h3 className="font-display text-sm font-bold text-foreground sm:text-[15px]">
-                                {item.title}
-                              </h3>
-                            </div>
-                            <p className="text-xs leading-relaxed text-[#5a4c43] sm:text-sm">
-                              {item.description}
-                            </p>
-                          </li>
-                        ))}
-                      </ol>
-                    </div>
-                  </TabsContent>
-                )}
-
-                {/* Rules Tab */}
-                {hasRules && game.rulesSummary && (
-                  <TabsContent value="rules">
-                    <div className="cozy-card rounded-[28px] p-5 sm:p-7 space-y-4">
-                      <div>
-                        <h2 className="font-display text-xl font-bold tracking-tight text-foreground">
-                          Match Rules
-                        </h2>
-                        <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-                          Quick reference for every core rule enforced during a
-                          match.
-                        </p>
-                      </div>
-
-                      <ul className="space-y-2.5">
-                        {game.rulesSummary.map((rule, idx) => (
-                          <li
-                            key={idx}
-                            className="flex items-start gap-3 rounded-2xl border border-[#7c4e2e]/8 bg-[#fffaf5] px-4 py-3 text-sm leading-relaxed text-[#4f433b]"
-                          >
-                            <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-[#fde5cf] text-[10px] font-bold text-[#c24612]">
-                              {idx + 1}
-                            </span>
-                            <span>{rule}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </TabsContent>
-                )}
-
-                {/* Controls Tab */}
-                {hasControls && game.controls && (
-                  <TabsContent value="controls">
-                    <div className="cozy-card rounded-[28px] p-5 sm:p-7 space-y-4">
-                      <div>
-                        <h2 className="font-display text-xl font-bold tracking-tight text-foreground">
-                          Controls
-                        </h2>
-                        <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-                          Supported desktop keyboard, mouse, and touch inputs.
-                        </p>
-                      </div>
-
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        {game.controls.map((ctrl, idx) => (
-                          <div
-                            key={idx}
-                            className="flex flex-col justify-between gap-2 rounded-2xl border border-[#7c4e2e]/9 bg-[#fffaf5] p-4"
-                          >
-                            <span className="text-xs font-medium text-muted-foreground sm:text-sm">
-                              {ctrl.action}
-                            </span>
-                            <kbd className="w-fit rounded-xl border border-[#7c4e2e]/16 bg-white px-3 py-1 font-mono text-xs font-semibold text-foreground shadow-[0_2px_0_rgba(124,78,46,0.12)]">
-                              {ctrl.key}
-                            </kbd>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </TabsContent>
-                )}
-              </Tabs>
-            </div>
-
-            {/* Good to Know FAQ Accordion */}
-            <section className="cozy-card rounded-[28px] p-5 sm:p-7">
-              <h2 className="font-display text-lg font-bold tracking-tight text-foreground sm:text-xl">
-                Good to know
-              </h2>
-              <Accordion className="mt-2">
-                {faqItems.map((item) => (
-                  <AccordionItem key={item.id} value={item.id}>
-                    <AccordionTrigger>{item.question}</AccordionTrigger>
-                    <AccordionContent>{item.answer}</AccordionContent>
-                  </AccordionItem>
-                ))}
-              </Accordion>
-            </section>
-          </div>
-
-          {/* Right Sticky Play & Details Rail */}
-          <aside
-            aria-label="Game actions and details"
-            className="space-y-5 lg:sticky lg:top-6 lg:col-span-4 lg:self-start"
+        {matchmaking && !searching && (
+          <p className="mt-3 text-sm text-muted-foreground">
+            Cancel your {getGameDefinition(matchmaking.gameSlug).name} search to
+            play {game.name}.
+          </p>
+        )}
+        {error && !existingRoomError && (
+          <p
+            role="alert"
+            className="mt-3 flex items-start gap-2 text-sm text-rose-700"
           >
-            {/* Desktop Primary Play Card */}
-            <div className="cozy-card hidden rounded-[28px] p-5 sm:p-6 lg:block">
-              <div className="flex items-center gap-3.5">
-                <div className="size-12 shrink-0 overflow-hidden rounded-[10px] bg-[#f7efe7] ring-1 ring-[#7c4e2e]/10">
-                  <GameThumbnail
-                    slug={slug}
-                    name={game.name}
-                    className="size-full object-cover"
-                  />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-display text-base font-bold text-foreground">
-                    {game.name}
-                  </p>
-                  <p className="mt-0.5 text-xs font-medium text-muted-foreground">
-                    Find opponents or invite friends
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-5">{actions}</div>
-
-              <Separator className="my-4" />
-
-              <button
-                type="button"
-                onClick={() => void handleShareGame()}
-                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#fcf7f2] px-3 py-2.5 text-xs font-semibold text-[#5a4c43] transition-colors hover:bg-[#fde9d6]/70 hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
-              >
-                {shareState === "copied" ? (
-                  <>
-                    <Check className="size-3.5 text-[#1b6b3a]" />
-                    <span className="text-[#1b6b3a]">
-                      Invite link copied to clipboard
-                    </span>
-                  </>
-                ) : shareState === "failed" ? (
-                  <>
-                    <AlertCircle className="size-3.5 text-rose-600" />
-                    <span className="text-rose-700">
-                      Could not copy link. Copy from URL bar.
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Share2 className="size-3.5 text-primary" />
-                    <span>Copy game link</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            {/* Structured Game Details Card (high-signal info only) */}
-            <div className="cozy-card rounded-[28px] p-5 sm:p-6">
-              <div className="flex items-center gap-2">
-                <Gamepad2 className="size-4 text-primary" />
-                <h2 className="font-display text-base font-bold tracking-tight text-foreground">
-                  Game Details
-                </h2>
-              </div>
-
-              <dl className="mt-4 divide-y divide-[#7c4e2e]/10 text-sm">
-                <DetailRow
-                  label="Players"
-                  value={`${game.minPlayers}–${game.maxPlayers} players`}
-                />
-                <DetailRow label="Match time" value={game.playTime} />
-                {game.difficulty && (
-                  <DetailRow label="Difficulty" value={game.difficulty} />
-                )}
-                <DetailRow
-                  label="Status"
-                  value={
-                    game.isBeta ? (
-                      <BetaBadge size="sm" />
-                    ) : (
-                      <Badge variant="success" size="sm">
-                        Stable
-                      </Badge>
-                    )
-                  }
-                />
-              </dl>
-
-              {genres.length > 0 && (
-                <>
-                  <Separator className="my-4" />
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold text-muted-foreground">
-                      Genres
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {genres.map((tag) => (
-                        <Badge key={tag} variant="secondary" size="sm">
-                          {tag}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* Desktop Quick Controls Card */}
-            {hasControls && game.controls && (
-              <div className="cozy-card hidden rounded-[28px] p-5 sm:p-6 lg:block">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Keyboard className="size-4 text-primary" />
-                    <h2 className="font-display text-base font-bold tracking-tight text-foreground">
-                      Quick Controls
-                    </h2>
-                  </div>
-                  {game.controls.length > 4 && (
-                    <button
-                      type="button"
-                      onClick={() => jumpToTab("controls")}
-                      className="cursor-pointer text-xs font-semibold text-primary hover:underline"
-                    >
-                      See all
-                    </button>
-                  )}
-                </div>
-
-                <div className="mt-3.5 divide-y divide-[#7c4e2e]/10">
-                  {game.controls.slice(0, 4).map((ctrl, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 text-xs"
-                    >
-                      <span className="text-muted-foreground">
-                        {ctrl.action}
-                      </span>
-                      <kbd className="shrink-0 rounded-lg border border-[#7c4e2e]/15 bg-[#fcf7f2] px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground shadow-[0_1px_0_rgba(124,78,46,0.12)]">
-                        {ctrl.key}
-                      </kbd>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </aside>
+            <AlertCircle className="mt-0.5 size-4 shrink-0" />
+            {error.message}
+          </p>
+        )}
+        <div
+          className={cn(
+            "mt-6 grid items-start gap-7 sm:mt-9 lg:gap-9 xl:gap-12",
+            game.screenshots?.length
+              ? "lg:grid-cols-[minmax(0,1.42fr)_minmax(22rem,1fr)]"
+              : "max-w-prose",
+          )}
+        >
+          {game.screenshots?.length ? (
+            <GameGallery gameName={game.name} screenshots={game.screenshots} />
+          ) : null}
+          <GameGuide game={game} />
         </div>
 
-        {/* More Games Strip — mirrors HomePage GameCard + GameViewToggle layout */}
         {otherGames.length > 0 && (
-          <section className="space-y-4 pt-2 sm:space-y-5 sm:pt-4">
+          <section className="mt-10 space-y-4 sm:space-y-5">
             <Separator />
             <div className="flex items-center justify-between gap-3 px-0.5 pt-2">
               <div className="flex items-baseline gap-2.5">
-                <h2 className="font-display text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-                  More games to play
+                <h2 className="text-xl font-bold tracking-tight text-foreground">
+                  More games
                 </h2>
                 <Link
                   to="/games"
@@ -1056,7 +383,7 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
                 "grid",
                 viewMode === "list"
                   ? "grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3 md:gap-4"
-                  : "grid-cols-2 gap-3.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 lg:gap-5",
+                  : "grid-cols-2 gap-3.5 sm:gap-4 md:grid-cols-3 lg:gap-5",
               )}
             >
               {otherGames.map((other) => (
@@ -1084,48 +411,171 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
   );
 }
 
-function FactTile({
-  icon: Icon,
-  label,
-  value,
-  className,
-}: {
-  icon: typeof Users;
-  label: string;
-  value: string;
-  className?: string;
-}) {
+const bannerLink =
+  "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-white/20 bg-black/40 px-3.5 text-xs backdrop-blur-md transition-colors hover:bg-black/60 focus-visible:outline-2 sm:h-10 sm:gap-2 sm:px-4 sm:text-sm";
+
+function GameBanner({ game }: { game: GameDefinition }) {
+  const [failed, setFailed] = useState<Set<string>>(() => new Set());
+  const art = [
+    game.banner,
+    ...(game.screenshots ?? []).map((shot) => shot.url),
+  ].find((url) => url && !failed.has(url));
   return (
     <div
-      className={cn(
-        "rounded-2xl border border-[#7c4e2e]/9 bg-[#fffaf5] p-3.5",
-        className,
-      )}
+      className="absolute inset-0 -mx-4 overflow-hidden sm:-mx-6 lg:-mx-8"
+      aria-hidden="true"
+      style={{ backgroundColor: game.accent }}
     >
-      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
-        <Icon className="size-3.5 text-primary" />
-        <span>{label}</span>
-      </div>
-      <p className="mt-1 truncate font-display text-sm font-bold text-foreground sm:text-[15px]">
-        {value}
-      </p>
+      {art && (
+        <img
+          src={art}
+          alt=""
+          fetchPriority="high"
+          onError={() => setFailed((prev) => new Set(prev).add(art))}
+          className={cn(
+            "size-full object-cover",
+            art !== game.banner && "scale-105 blur-[3px]",
+          )}
+        />
+      )}
+      <div className="absolute inset-0 bg-linear-to-b from-black/25 via-transparent to-black/10" />
     </div>
   );
 }
 
-function DetailRow({
-  label,
-  value,
-}: {
-  label: string;
-  value: string | ReactNode;
-}) {
+function GameGuide({ game }: { game: GameDefinition }) {
+  const tabs = [
+    { value: "about", label: "About", available: true },
+    {
+      value: "how-to-play",
+      label: "How to play",
+      available: game.howToPlay?.length,
+    },
+    { value: "rules", label: "Rules", available: game.rulesSummary?.length },
+    { value: "controls", label: "Controls", available: game.controls?.length },
+    { value: "faq", label: "FAQ", available: true },
+  ].filter((tab) => tab.available);
+
   return (
-    <div className="flex items-center justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
-      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-      <dd className="text-right text-xs font-semibold text-foreground sm:text-[13px]">
-        {value}
-      </dd>
-    </div>
+    <Tabs defaultValue="about" className="min-w-0 gap-5">
+      <TabsList
+        aria-label={`About ${game.name}`}
+        className="w-full gap-4 rounded-none border-0 border-b border-foreground/10 bg-transparent p-0 shadow-none sm:gap-6 lg:gap-4 xl:gap-7 max-[370px]:gap-3"
+      >
+        {tabs.map(({ value, label }) => (
+          <TabsTrigger
+            key={value}
+            value={value}
+            className="rounded-none px-0 pt-1 pb-3 font-sans text-[13px] max-[370px]:text-xs focus-visible:ring-inset data-[active]:text-foreground sm:text-[15px]"
+          >
+            {label}
+          </TabsTrigger>
+        ))}
+        <TabsIndicator className="top-auto bottom-0 h-0.5 bg-primary shadow-none ring-0" />
+      </TabsList>
+      <TabsContent value="how-to-play">
+        <ol className="space-y-5">
+          {game.howToPlay?.map(({ step, title, description }) => (
+            <li className="flex gap-3.5" key={step}>
+              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-foreground/6 text-sm font-semibold tabular-nums">
+                {step}
+              </span>
+              <div>
+                <h3 className="font-semibold">{title}</h3>
+                <p className="mt-1 text-sm leading-relaxed text-[#59493e]">
+                  {description}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </TabsContent>
+      <TabsContent value="rules">
+        <ul className="list-disc space-y-3 pl-5 text-[15px] leading-relaxed marker:text-muted-foreground">
+          {game.rulesSummary?.map((rule) => (
+            <li key={rule}>{rule}</li>
+          ))}
+        </ul>
+      </TabsContent>
+      <TabsContent value="controls">
+        <dl className="divide-y divide-foreground/10 text-sm">
+          {game.controls?.map(({ key, action }) => (
+            <div
+              key={key}
+              className="grid grid-cols-[2fr_3fr] gap-4 py-3 first:pt-0"
+            >
+              <dt className="font-semibold">{key}</dt>
+              <dd className="text-[#59493e]">{action}</dd>
+            </div>
+          ))}
+        </dl>
+      </TabsContent>
+      <TabsContent
+        value="about"
+        className="space-y-3 text-[15px] leading-relaxed text-[#59493e] xl:text-base"
+      >
+        {(game.overview?.length ? game.overview : [game.description]).map(
+          (text) => (
+            <p key={text}>{text}</p>
+          ),
+        )}
+        {(game.difficulty || Boolean(game.genre?.length)) && (
+          <dl className="grid gap-2 pt-2 text-sm">
+            {game.difficulty && (
+              <div className="flex gap-4">
+                <dt className="w-20 shrink-0 text-muted-foreground">
+                  Difficulty
+                </dt>
+                <dd className="font-semibold">{game.difficulty}</dd>
+              </div>
+            )}
+            {game.genre?.length ? (
+              <div className="flex gap-4">
+                <dt className="w-20 shrink-0 text-muted-foreground">Genre</dt>
+                <dd className="font-semibold">{game.genre.join(", ")}</dd>
+              </div>
+            ) : null}
+          </dl>
+        )}
+      </TabsContent>
+      <TabsContent value="faq">
+        <Accordion>
+          <AccordionItem>
+            <AccordionTrigger>How does Play work?</AccordionTrigger>
+            <AccordionContent>
+              We’ll find a group of {game.maxPlayers} for {game.name}, including
+              you. You can browse while you wait. The game starts when the group
+              fills up.
+              {game.minPlayers < game.maxPlayers &&
+                ` To play sooner, select “Start with ${game.minPlayers} players”. You’ll be matched with others who selected it too.`}{" "}
+              The search stops after four minutes.
+            </AccordionContent>
+          </AccordionItem>
+          <AccordionItem>
+            <AccordionTrigger>How do I invite friends?</AccordionTrigger>
+            <AccordionContent>
+              Choose Create room and send your friends the invite link or the
+              four-character room code. They can enter the code from Home or the
+              Join button in the navigation.
+            </AccordionContent>
+          </AccordionItem>
+          <AccordionItem>
+            <AccordionTrigger>Can I play as a guest?</AccordionTrigger>
+            <AccordionContent>
+              Yes. Pick a display name to get started. You can create an account
+              later to keep your progress across devices.
+            </AccordionContent>
+          </AccordionItem>
+          <AccordionItem>
+            <AccordionTrigger>What if I disconnect?</AccordionTrigger>
+            <AccordionContent>
+              Reopen Kridora in the same browser as soon as you can. You can
+              rejoin while the game is still running and your seat is held. If
+              your search stopped before the game began, press Play again.
+            </AccordionContent>
+          </AccordionItem>
+        </Accordion>
+      </TabsContent>
+    </Tabs>
   );
 }

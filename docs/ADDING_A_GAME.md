@@ -1,6 +1,6 @@
 # Adding a Game to Kridora
 
-Adding a game to Kridora requires creating self-contained modules for your game logic and client screen. The platform handles accounts, authentication, room codes, public matchmaking, ready-up states, host migration, start validation, and reconnects automatically.
+Adding a game to Kridora requires creating self-contained modules for your game logic and client screen. The platform handles accounts, authentication, private room codes, per-game matchmaking, ready-up states, host migration, start validation, and reconnects automatically.
 
 ---
 
@@ -22,13 +22,15 @@ Follow these core architecture rules when adding or modifying any game:
 > - If your game requires pre-match configuration (e.g., selecting a map, game mode, round length, difficulty, age pack, or spinner):
 >   - **Do NOT** inject settings into the lobby or room page.
 >   - The room owner will configure them **inside the game screen AFTER entering the game** (i.e. once `room.status === "in_progress"`).
->   - **The Flow**:
+>   - **Private room flow**
 >     1. Players ready up and the owner clicks **"Start Game"** on `RoomPage.tsx`.
 >     2. The server transitions the room to `in_progress` and mounts your game component wrapped in `<InGameRoomProvider>`.
 >     3. The game state begins in a `setup` phase.
 >     4. **Room Owner (Host)**: Sees the configuration screen inside the game to select maps, rules, or settings, with a prominent **"Start Game"** / **"Begin Match"** button.
 >     5. **Other Players**: See a waiting screen (e.g. _"Waiting for [Host] to start the game…"_) with a live preview of choices. Other players may pick personal options (such as character avatar, cosmetics, or color) while waiting.
 >     6. Once the host clicks start, the state machine transitions to active gameplay for all connected players.
+
+**Automatic matchmaking** uses the same game module. The server passes an internal room identifier as the second argument to `createInitialState(players, matchedRoomCode)`. When supplied, start immediately with playable defaults. For private rooms the argument is omitted, so any setup remains inside the game. Use `room.matchmade` to hide room codes, host controls and rematch actions. Use the shared leave handler and the existing room chat hook. Check restricted actions on the server as well.
 
 ```mermaid
 sequenceDiagram
@@ -133,27 +135,27 @@ export const GAME_DEFINITIONS = {
 
 #### `GameDefinition` Schema Reference
 
-| Field               | Type                                                         | Required | Description                                                                                                                                                                                                           |
-| ------------------- | ------------------------------------------------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `slug`              | `string`                                                     | Yes      | URL segment (`/<slug>`). Alphanumeric characters and dashes only; must not collide with reserved app routes.                                                                                                          |
-| `name`              | `string`                                                     | Yes      | Display title shown across game cards, lobbies, room headers, and invite previews.                                                                                                                                    |
-| `tagline`           | `string`                                                     | Yes      | Short one-line pitch displayed beneath the title.                                                                                                                                                                     |
-| `description`       | `string`                                                     | Yes      | Concise game summary used on game cards and as fallback copy on the lobby page.                                                                                                                                       |
-| `accent`            | `string`                                                     | Yes      | CSS color value used for themed borders and accents.                                                                                                                                                                  |
-| `playTime`          | `string`                                                     | Yes      | Estimated match duration label (e.g. `"15-30 min"`).                                                                                                                                                                  |
-| `minPlayers`        | `number`                                                     | Yes      | Minimum players required before the host can start a match.                                                                                                                                                           |
-| `maxPlayers`        | `number`                                                     | Yes      | Maximum players allowed in a room.                                                                                                                                                                                    |
-| `isBeta`            | `boolean`                                                    | Yes      | Displays a `BETA` badge across the platform (even in production) when `true`. Set `false` only when completely finished.                                                                                              |
-| `requirements`      | `{ allPlayersReady: boolean; allPlayersConnected: boolean }` | Yes      | Standard platform start-gate rules enforced on both client and server.                                                                                                                                                |
-| `extraRequirements` | `(ctx: StartContext) => UnmetRequirement[]`                  | No       | Optional custom start-gate validation hook.                                                                                                                                                                           |
-| `overview`          | `string[]`                                                   | No       | Detailed paragraphs displayed in the **About** section of the game lobby page.                                                                                                                                        |
-| `genre`             | `string[]`                                                   | No       | Genre/category tags for the game.                                                                                                                                                                                     |
-| `difficulty`        | `string`                                                     | No       | Complexity rating displayed in the game lobby metadata bar.                                                                                                                                                           |
-| `howToPlay`         | `{ step: number; title: string; description: string }[]`     | No       | Numbered step-by-step instructions shown on the lobby page.                                                                                                                                                           |
-| `rulesSummary`      | `string[]`                                                   | No       | Quick bullet list of core match rules.                                                                                                                                                                                |
-| `controls`          | `{ key: string; action: string }[]`                          | No       | Input control hints rendered as keybinding rows.                                                                                                                                                                      |
-| `banner`            | `string`                                                     | No       | Wide hero banner path or URL shown at the top of `/<slug>` (recommended: `"/games/banners/<slug>.webp"`). Falls back to a softened gameplay screenshot, then an adaptive color gradient extracted from the thumbnail. |
-| `screenshots`       | `{ url: string; title: string; caption: string }[]`          | No       | Gallery preview images shown in the lobby screenshot showcase and fullscreen lightbox. Must live strictly inside `/games/ss/<slug>/<name>.webp` (validated at import time).                                           |
+| Field               | Type                                                         | Required | Description                                                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `slug`              | `string`                                                     | Yes      | URL segment (`/<slug>`). Alphanumeric characters and dashes only; must not collide with reserved app routes.                                                                |
+| `name`              | `string`                                                     | Yes      | Display title shown across game cards, lobbies, room headers, and invite previews.                                                                                          |
+| `tagline`           | `string`                                                     | Yes      | Short pitch for game cards.                                                                                                                                                 |
+| `description`       | `string`                                                     | Yes      | Concise game summary used on game cards and as fallback copy on the lobby page.                                                                                             |
+| `accent`            | `string`                                                     | Yes      | CSS color value used for themed borders and accents.                                                                                                                        |
+| `playTime`          | `string`                                                     | Yes      | Estimated match duration label (e.g. `"15-30 min"`).                                                                                                                        |
+| `minPlayers`        | `number`                                                     | Yes      | Minimum players required before the host can start a match.                                                                                                                 |
+| `maxPlayers`        | `number`                                                     | Yes      | Maximum players allowed in a room.                                                                                                                                          |
+| `isBeta`            | `boolean`                                                    | Yes      | Displays a `BETA` badge across the platform (even in production) when `true`. Set `false` only when completely finished.                                                    |
+| `requirements`      | `{ allPlayersReady: boolean; allPlayersConnected: boolean }` | Yes      | Standard platform start-gate rules enforced on both client and server.                                                                                                      |
+| `extraRequirements` | `(ctx: StartContext) => UnmetRequirement[]`                  | No       | Optional custom start-gate validation hook.                                                                                                                                 |
+| `overview`          | `string[]`                                                   | No       | Detailed paragraphs displayed in the **About** section of the game lobby page.                                                                                              |
+| `genre`             | `string[]`                                                   | No       | Genre/category tags for the game.                                                                                                                                           |
+| `difficulty`        | `string`                                                     | No       | Complexity rating displayed in the About tab.                                                                                                                               |
+| `howToPlay`         | `{ step: number; title: string; description: string }[]`     | No       | Numbered step-by-step instructions shown on the lobby page.                                                                                                                 |
+| `rulesSummary`      | `string[]`                                                   | No       | Quick bullet list of core match rules.                                                                                                                                      |
+| `controls`          | `{ key: string; action: string }[]`                          | No       | Input control hints rendered as keybinding rows.                                                                                                                            |
+| `banner`            | `string`                                                     | No       | Wide image used on the game info page. Keep the subject near the center for narrower screens.                                                                               |
+| `screenshots`       | `{ url: string; title: string; caption: string }[]`          | No       | Gallery preview images shown in the lobby screenshot showcase and fullscreen lightbox. Must live strictly inside `/games/ss/<slug>/<name>.webp` (validated at import time). |
 
 #### Game Artwork & Media Assets
 
@@ -193,7 +195,7 @@ apps/web/public/games/
 > - Duplicate screenshot URLs within the same game are rejected.
 
 > [!TIP]
-> **Optional `banner` Fallback**: Only set `banner` in `GAME_DEFINITIONS` once the image file exists in `apps/web/public/games/banners/<slug>.webp` (or another valid path under `apps/web/public/`) to avoid 404 requests. If `banner` is omitted, `/<slug>` automatically falls back to a softened gameplay screenshot (from `screenshots`) or an adaptive gradient extracted from the game's thumbnail. Helper builders (`getGameBannerSrc`, `getGameThumbnailSrc`, `getGameScreenshotSrc`) live in `apps/web/src/lib/game-art.ts`.
+> **Banner fallback**. Set `banner` to a valid public asset. If it is missing or fails to load, the page uses a softened gameplay screenshot and falls back to the game’s accent color. See `apps/web/src/lib/game-art.ts` for path helpers.
 
 ### Step 2: Turn It On (Development Only) — `packages/shared/src/games/config.development.ts`
 
@@ -256,14 +258,14 @@ export const monopolyGameModule: ServerGameModule<MonopolyState> = {
   eventPrefix: "monopoly",
   stateEvent: "monopoly:state",
 
-  createInitialState(players) {
+  createInitialState(players, matchedRoomCode) {
     return {
       players: players.map((p) => ({
         userId: p.userId,
         name: p.name,
         balance: 1500,
       })),
-      phase: "setup", // or "playing"
+      phase: matchedRoomCode ? "playing" : "setup",
       turnIndex: 0,
       winnerId: null as string | null,
       updatedAt: Date.now(),
@@ -389,7 +391,9 @@ export const gameComponents: Record<
 
 ## Match & Game Status Lifecycle (`room.status` & `room.gameStatus`)
 
-Kridora separates **room availability** (`room.status: "lobby" | "in_progress"`) from **match lifecycle** (`room.gameStatus: "idle" | "playing" | "ended"`) so finished matches never leave a stale _"Match in progress / Return to game"_ banner in the room:
+In **matched games**, `ctx.completeMatch` records rewards as usual. The server closes the temporary room and returns players directly to the game page. A departure that leaves too few players ends the match without rewards. Games should clean up a departing player in `onPlayerLeft` and supply `getOutcome` if the departure can decide a winner with enough players remaining.
+
+In **private rooms**, Kridora separates **room availability** (`room.status: "lobby" | "in_progress"`) from **match lifecycle** (`room.gameStatus: "idle" | "playing" | "ended"`) so finished matches never leave a stale _"Match in progress / Return to game"_ banner in the room:
 
 | `room.gameStatus` | `room.status`   | Behavior                                                                                                                                                                                                                                                                                                                                                                                      |
 | ----------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -447,17 +451,18 @@ To build your in-game navigation, player badges, audio controls, or pause menu, 
 
 ## What the Platform Does For You
 
-| Feature                                                                              | Handled By                                        |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------- |
-| Front door (`/<game>`): "Join public room", "Join with code", "Create room"          | `GameLobbyPage.tsx` (generic)                     |
-| Room code, private/public toggle, player list, ready-up, kick, owner transfer, Start | `RoomPage.tsx` (generic)                          |
-| Start button disabled until requirements are met, reasons listed                     | `evaluateStartRequirements`                       |
-| Owner offline 40s -> ownership transfers to earliest-joined online player            | RealtimeHub (`processDeadline`)                   |
-| Game screen mounted once `room.status === "in_progress"`                             | `RoomPage.tsx` -> `<InGameRoomProvider>`          |
-| A `matches` row + `match_players` rows created on start (`room.matchId`)             | `@kridora/db`                                     |
-| End-of-match lifecycle & economy rewards (Rings & XP)                                | `ctx.completeMatch({ winnerUserId, placements })` |
-| Non-rewarded match completion (e.g., debug instant-win)                              | `ctx.markMatchEnded()`                            |
-| In-game "Play Again" with fresh D1 match row & rewards                               | `ctx.restartMatch(nextState)`                     |
+| Feature                                                                   | Handled By                                        |
+| ------------------------------------------------------------------------- | ------------------------------------------------- |
+| Game info (`/<game>`) with Play and Create room                           | `GameLobbyPage.tsx` (generic)                     |
+| Private room code, player list, ready-up, kick, owner transfer, Start     | `RoomPage.tsx` (generic)                          |
+| Start button disabled until requirements are met, reasons listed          | `evaluateStartRequirements`                       |
+| Owner offline 40s -> ownership transfers to earliest-joined online player | RealtimeHub (`processDeadline`)                   |
+| Private game screen mounted once `room.status === "in_progress"`          | `RoomPage.tsx` -> `<InGameRoomProvider>`          |
+| Automatic launch at `/<game>/play`                                        | `MatchedGamePage.tsx` and `Matchmaking`           |
+| A `matches` row + `match_players` rows created on start (`room.matchId`)  | `@kridora/db`                                     |
+| End-of-match lifecycle & economy rewards (Rings & XP)                     | `ctx.completeMatch({ winnerUserId, placements })` |
+| Non-rewarded match completion (e.g., debug instant-win)                   | `ctx.markMatchEnded()`                            |
+| In-game "Play Again" with fresh D1 match row & rewards                    | `ctx.restartMatch(nextState)`                     |
 
 ---
 
