@@ -2,7 +2,6 @@ import {
   displayNameSchema,
   roomCodeSchema,
   ROOM_CODE_LENGTH,
-  type RoomSnapshot,
 } from "@kridora/shared";
 import { ArrowRight, Loader2, LogOut, Users } from "lucide-react";
 import {
@@ -44,9 +43,6 @@ import { useRealtime } from "@/providers/realtime-context";
 interface JoinRoomDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  defaultCode?: string;
-  defaultGameSlug?: string;
-  onJoined?: (room: RoomSnapshot) => void;
 }
 
 function getInitial(name: string): string {
@@ -206,29 +202,13 @@ function OtpCodeInput({
  * Secure by design — does NOT reveal who is playing or leak room rosters.
  * Players simply enter the room code shared by their friend and join directly.
  */
-export function JoinRoomDialog({
-  open,
-  onOpenChange,
-  defaultCode,
-  defaultGameSlug,
-  onJoined,
-}: JoinRoomDialogProps) {
+export function JoinRoomDialog({ open, onOpenChange }: JoinRoomDialogProps) {
   const navigate = useNavigate();
   const { data: session } = authClient.useSession();
   const { googleEnabled } = usePublicConfig();
   const { setActiveRoom } = useRealtime();
 
-  const [code, setCode] = useState(
-    defaultCode ? defaultCode.toUpperCase() : "",
-  );
-  const [prevDefaultCode, setPrevDefaultCode] = useState(defaultCode);
-  if (defaultCode !== prevDefaultCode) {
-    setPrevDefaultCode(defaultCode);
-    if (defaultCode) {
-      setCode(defaultCode.toUpperCase());
-    }
-  }
-
+  const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -243,7 +223,6 @@ export function JoinRoomDialog({
     await waitForSocketConnected();
     const room = await request("room:join", { code: roomCode });
     setActiveRoom(room);
-    onJoined?.(room);
     void navigate(`/${room.gameSlug}/room`);
     onOpenChange(false);
   }
@@ -286,7 +265,7 @@ export function JoinRoomDialog({
 
         if (conflictCode === parsedCode.data) {
           onOpenChange(false);
-          void navigate(`/${conflictSlug || defaultGameSlug || "game"}/room`);
+          void navigate(`/${conflictSlug || "game"}/room`);
           return;
         }
 
@@ -497,9 +476,7 @@ export function JoinRoomDialog({
                     variant="outline"
                     onClick={() => {
                       onOpenChange(false);
-                      void navigate(
-                        `/${conflictRoom.gameSlug || defaultGameSlug || "game"}/room`,
-                      );
+                      void navigate(`/${conflictRoom.gameSlug || "game"}/room`);
                     }}
                   >
                     Go to room

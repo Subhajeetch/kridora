@@ -1,4 +1,9 @@
-import type { RoomSnapshot } from "@kridora/shared";
+import type {
+  RoomSnapshot,
+  MatchmakingState,
+  ErrorPayload,
+  MatchEndedEvent,
+} from "@kridora/shared";
 import {
   useCallback,
   useEffect,
@@ -7,6 +12,8 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { playMatchTimeout } from "@/lib/audio-settings";
+import { toast } from "@/lib/toast";
 import { authClient, notifySessionChanged } from "@/lib/auth-client";
 import { getSocketStatus, socket, subscribeSocketStatus } from "@/lib/socket";
 import {
@@ -33,6 +40,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const connection: ConnectionState = userId ? rawSocketStatus : "idle";
 
   const [roomState, setRoomState] = useState<RoomSnapshot | null>(null);
+  const [matchmaking, setMatchmaking] = useState<MatchmakingState | null>(null);
   const [clockOffset, setClockOffset] = useState<number>(0);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -41,6 +49,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   if (roomUserId !== userId) {
     setRoomUserId(userId);
     setRoomState(null);
+    setMatchmaking(null);
     setClockOffset(0);
     setNotice(null);
   }
@@ -49,6 +58,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const setActiveRoom = useCallback((room: RoomSnapshot | null) => {
     setRoomState(room);
     if (room) {
+      setMatchmaking(null);
       setClockOffset(room.serverTime - Date.now());
     }
   }, []);
@@ -68,6 +78,25 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       if (hasRoom === false) setActiveRoom(null);
     }
 
+    function onSearch(state: MatchmakingState | null) {
+      setMatchmaking(state);
+      if (state) setClockOffset(state.serverTime - Date.now());
+    }
+
+    function onSearchError(error: ErrorPayload) {
+      setMatchmaking(null);
+      toast.error(error.message);
+      if (error.code === "MATCHMAKING_TIMEOUT") playMatchTimeout(error.message);
+    }
+
+    function onMatchEnded({ reason }: MatchEndedEvent) {
+      setActiveRoom(null);
+      if (reason === "abandoned")
+        toast.error("Match ended because too few players remained.");
+      if (reason === "completed")
+        toast.success("Match complete. Check your profile for rewards.");
+    }
+
     function onRoomState(room: RoomSnapshot) {
       setActiveRoom(room);
     }
@@ -85,6 +114,9 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     socket.on("connect", onConnect);
     socket.on("session_expired", notifySessionChanged);
     socket.on("room:state", onRoomState);
+    socket.on("matchmaking:state", onSearch);
+    socket.on("matchmaking:error", onSearchError);
+    socket.on("matchmaking:ended", onMatchEnded);
     socket.on("room:closed", onRoomClosed);
     socket.on("room:kicked", onRoomKicked);
     socket.connect();
@@ -93,6 +125,9 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       socket.off("connect", onConnect);
       socket.off("session_expired", notifySessionChanged);
       socket.off("room:state", onRoomState);
+      socket.off("matchmaking:state", onSearch);
+      socket.off("matchmaking:error", onSearchError);
+      socket.off("matchmaking:ended", onMatchEnded);
       socket.off("room:closed", onRoomClosed);
       socket.off("room:kicked", onRoomKicked);
       socket.disconnect();
@@ -104,12 +139,21 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       socket,
       connection,
       activeRoom,
+      matchmaking,
       setActiveRoom,
       clockOffset,
       notice,
       dismissNotice,
     }),
-    [connection, activeRoom, setActiveRoom, clockOffset, notice, dismissNotice],
+    [
+      connection,
+      activeRoom,
+      matchmaking,
+      setActiveRoom,
+      clockOffset,
+      notice,
+      dismissNotice,
+    ],
   );
 
   return (

@@ -46,8 +46,11 @@ function snapshot(state: BowlingState) {
 }
 
 async function recordResult(ctx: GameActionContext<BowlingState>) {
-  const { winnerId, players } = ctx.state;
-  await ctx.completeMatch({
+  await ctx.completeMatch(bowlingOutcome(ctx.state));
+}
+
+function bowlingOutcome({ winnerId, players }: BowlingState) {
+  return {
     winnerUserId: winnerId,
     placements: bowlingStandings(players).map(({ player, placement }) => ({
       userId: player.userId,
@@ -55,7 +58,7 @@ async function recordResult(ctx: GameActionContext<BowlingState>) {
       xpReward: player.userId === winnerId ? 120 : 40,
       ringsReward: player.userId === winnerId ? 25 : 5,
     })),
-  });
+  };
 }
 
 export const bowlingGameModule: ServerGameModule<BowlingState> = {
@@ -63,9 +66,9 @@ export const bowlingGameModule: ServerGameModule<BowlingState> = {
   eventPrefix: "bowling",
   stateEvent: "bowling:state",
 
-  createInitialState(players) {
+  createInitialState(players, matchedRoomCode) {
     return {
-      phase: "setup",
+      phase: matchedRoomCode ? "playing" : "setup",
       players: players.map((player) => ({
         userId: player.userId,
         name: player.name,
@@ -79,6 +82,8 @@ export const bowlingGameModule: ServerGameModule<BowlingState> = {
       updatedAt: Date.now(),
     };
   },
+
+  getOutcome: bowlingOutcome,
 
   isMatchEnded(state) {
     return state.phase === "finished";

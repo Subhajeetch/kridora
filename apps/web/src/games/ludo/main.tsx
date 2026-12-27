@@ -101,7 +101,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
   useDebugKeySequence({
     onTrigger: () => {
       // User rule: "only the room owner can enable debug mode and when it's enabled, everyone can use it.. if anyone else does, it'll be ignored & wont show any message at all..."
-      if (room.ownerId !== userId) {
+      if (room.matchmade || room.ownerId !== userId) {
         return;
       }
       setDebugEnabled((prev) => {
@@ -492,7 +492,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
   );
 
   const isPaused = offlinePlayers.length > 0;
-  const isRoomOwner = room.ownerId === userId;
+  const isRoomOwner = !room.matchmade && room.ownerId === userId;
 
   // Synchronous + React state action guard preventing double-tap race conditions
   const act = useCallback(
@@ -871,16 +871,22 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
           <button
             type="button"
             onClick={handleBackToRoom}
-            aria-label="Return to room"
-            title="Return to room"
+            aria-label={room.matchmade ? "Leave match" : "Return to room"}
+            title={room.matchmade ? "Leave match" : "Return to room"}
             className="flex w-fit cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-bold text-slate-200 shadow-sm transition-all hover:border-white/20 hover:bg-white/10 hover:text-white active:scale-95 touch-manipulation sm:gap-2 sm:px-3 sm:py-1.5 sm:justify-self-start"
           >
             <ArrowLeft className="size-3.5 shrink-0 text-amber-400" />
-            <span className="sm:hidden">Room</span>
-            <span className="hidden sm:inline">Return to Room</span>
-            <span className="rounded-md border border-amber-400/30 bg-amber-400/15 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-amber-300">
-              {playerCount}/{maxPlayers}
-            </span>
+            {room.matchmade ? (
+              <span>Leave</span>
+            ) : (
+              <>
+                <span className="sm:hidden">Room</span>
+                <span className="hidden sm:inline">Return to Room</span>
+                <span className="rounded-md border border-amber-400/30 bg-amber-400/15 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-amber-300">
+                  {playerCount}/{maxPlayers}
+                </span>
+              </>
+            )}
           </button>
 
           {/* Center: Game Name & Room Code */}
@@ -889,17 +895,23 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
               <Gamepad2 className="size-3.5 shrink-0 text-amber-400" />
               <span>{game.name}</span>
             </div>
-            <button
-              type="button"
-              onClick={handleCopyRoomCode}
-              title="Click to copy Room Code"
-              className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-black/40 px-2.5 py-1 font-mono text-xs font-bold tracking-widest text-amber-400 shadow-inner transition-colors hover:border-amber-400/30 active:scale-95 touch-manipulation"
-            >
-              <span className="hidden font-sans text-[10px] font-semibold tracking-normal text-slate-400 uppercase sm:inline">
-                Code:
+            {room.matchmade ? (
+              <span className="text-xs font-semibold text-amber-300">
+                {playerCount} players
               </span>
-              <span>{copiedCode ? "COPIED!" : roomCode}</span>
-            </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleCopyRoomCode}
+                title="Click to copy Room Code"
+                className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-black/40 px-2.5 py-1 font-mono text-xs font-bold tracking-widest text-amber-400 shadow-inner transition-colors hover:border-amber-400/30 active:scale-95 touch-manipulation"
+              >
+                <span className="hidden font-sans text-[10px] font-semibold tracking-normal text-slate-400 uppercase sm:inline">
+                  Code:
+                </span>
+                <span>{copiedCode ? "COPIED!" : roomCode}</span>
+              </button>
+            )}
           </div>
 
           {/* Right: Audio Mute Toggle */}
@@ -1030,6 +1042,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
         {isPaused && !state.winnerId && (
           <OfflineWaitScreen
             offlinePlayers={offlinePlayers}
+            onLeaveMatch={room.matchmade ? handleBackToRoom : undefined}
             totalMatchPlayers={state.players.length}
             isRoomOwner={isRoomOwner}
             onKickPlayer={handleKickOffline}

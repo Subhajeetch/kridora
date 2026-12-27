@@ -22,6 +22,7 @@ import { DesktopNavRail } from "@/components/DesktopNavRail";
 import { GuestAccountConflictDialog } from "@/components/GuestAccountConflictDialog";
 import { JoinRoomDialog } from "@/components/JoinRoomDialog";
 import { LiquidGlassDock } from "@/components/LiquidGlassDock";
+import { MatchmakingPanel } from "@/components/MatchmakingPanel";
 import { Logo } from "@/components/Logo";
 import { MusicController } from "@/components/MusicController";
 import { NotificationAvatar } from "@/components/notifications/NotificationAvatar";
@@ -99,7 +100,8 @@ export function AppShell() {
   } = useSocialRealtimeSync();
   const { unreadChatCount, latestMessageToast, dismissMessageToast } =
     useChatsRealtimeSync();
-  const { activeRoom, notice, dismissNotice, connection } = useRealtime();
+  const { activeRoom, matchmaking, notice, dismissNotice, connection } =
+    useRealtime();
   const { inGameMode } = useGameLayout();
   const isTabletOrDesktop = useMediaQuery("(min-width: 768px)");
   const isLargeDesktop = useMediaQuery("(min-width: 1081px)");
@@ -442,10 +444,14 @@ export function AppShell() {
   const useFixedViewport = hidePlatformChrome || isFixedWorkspaceLayout;
   const baseToastBottomClass = hidePlatformChrome
     ? "bottom-4 sm:bottom-6"
-    : "bottom-24 md:bottom-6";
+    : matchmaking
+      ? "bottom-52 md:bottom-6"
+      : "bottom-24 md:bottom-6";
   const stackedToastBottomClass = hidePlatformChrome
     ? "bottom-40 sm:bottom-44"
-    : "bottom-60 md:bottom-44";
+    : matchmaking
+      ? "bottom-88 md:bottom-44"
+      : "bottom-60 md:bottom-44";
   const myEffectivePresence =
     myStatus?.effectivePresence ?? myStatus?.presenceMode ?? "online";
 
@@ -700,9 +706,13 @@ export function AppShell() {
             useFixedViewport && "min-h-0 overflow-hidden",
           )}
         >
+          {isMobileActiveChat && matchmaking && (
+            <MatchmakingPanel key={matchmaking.searchId} search={matchmaking} />
+          )}
           <div
             className={cn(
               "w-full min-w-0",
+              matchmaking && !hidePlatformChrome && "mb-28 md:mb-0",
               hidePlatformChrome
                 ? "flex h-full max-h-full min-h-0 w-full flex-1 flex-col overflow-hidden px-0 pb-0"
                 : isFixedWorkspaceLayout

@@ -1050,12 +1050,32 @@ function stripServerSecrets(state: BusinessState): BusinessState {
   return publicState;
 }
 
+function businessOutcome(state: BusinessState) {
+  return {
+    winnerUserId: state.winnerUserId,
+    placements: sortBusinessStandings(state.players)
+      .filter((p) => p.isConnected)
+      .map((p, idx) => {
+        const reward = PLACEMENT_REWARDS[idx]!;
+        return {
+          userId: p.userId,
+          placement: idx + 1,
+          xpReward: reward.xp,
+          ringsReward: reward.rings,
+        };
+      }),
+  };
+}
+
 export const businessGameModule: ServerGameModule<BusinessState> = {
   slug: "business",
   eventPrefix: "business",
   stateEvent: "business:state",
 
-  createInitialState(players: readonly RoomPlayer[]): BusinessState {
+  createInitialState(
+    players: readonly RoomPlayer[],
+    matchedRoomCode,
+  ): BusinessState {
     const properties: Record<number, BusinessPropertyState> = {};
     for (const tile of BUSINESS_BOARD) {
       if (PURCHASABLE_TYPES.has(tile.type)) {
@@ -1086,7 +1106,7 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
     }));
 
     return {
-      phase: "setup",
+      phase: matchedRoomCode ? "playing" : "setup",
       turnSubPhase: "awaiting_roll",
       hostUserId: players[0]?.userId ?? "",
       settings: {
@@ -1105,11 +1125,15 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
       pendingDebt: null,
       lastTransaction: null,
       turnNotices: [],
-      statusMessage: "Waiting for host to start the match...",
+      statusMessage: matchedRoomCode
+        ? "Roll to begin."
+        : "Waiting for host to start the match...",
       winnerUserId: null,
       winReason: null,
     };
   },
+
+  getOutcome: businessOutcome,
 
   isMatchEnded(state: BusinessState): boolean {
     return state.phase === "game_over";
@@ -1210,20 +1234,7 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
       ctx.setState(state);
       ctx.broadcastState();
       if (state.phase === "game_over") {
-        await ctx.completeMatch({
-          winnerUserId: state.winnerUserId,
-          placements: sortBusinessStandings(state.players)
-            .filter((p) => p.isConnected)
-            .map((p, idx) => {
-              const reward = PLACEMENT_REWARDS[idx]!;
-              return {
-                userId: p.userId,
-                placement: idx + 1,
-                xpReward: reward.xp,
-                ringsReward: reward.rings,
-              };
-            }),
-        });
+        await ctx.completeMatch(businessOutcome(state));
       }
       return stripServerSecrets(state);
     }

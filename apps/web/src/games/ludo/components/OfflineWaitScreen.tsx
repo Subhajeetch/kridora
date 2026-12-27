@@ -1,6 +1,6 @@
 import { AlertTriangle, Clock, DoorOpen, UserX, WifiOff } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { RoomPlayer } from "@kridora/shared";
+import { PLAYER_DISCONNECT_GRACE_MS, type RoomPlayer } from "@kridora/shared";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,6 +15,7 @@ interface OfflineWaitScreenProps {
   isRoomOwner: boolean;
   onKickPlayer: (targetUserId: string) => Promise<void>;
   onEndGame: () => Promise<void>;
+  onLeaveMatch?: (() => void) | undefined;
   onTimeout?: (targetUserId: string) => void;
   playerAvatars: Record<string, string | null>;
 }
@@ -25,10 +26,13 @@ export function OfflineWaitScreen({
   isRoomOwner,
   onKickPlayer,
   onEndGame,
+  onLeaveMatch,
   onTimeout,
   playerAvatars,
 }: OfflineWaitScreenProps) {
-  const [secondsRemaining, setSecondsRemaining] = useState(300); // 5 minutes
+  const [secondsRemaining, setSecondsRemaining] = useState(
+    PLAYER_DISCONNECT_GRACE_MS / 1000,
+  );
   const [kickDialogOpen, setKickDialogOpen] = useState(false);
   const [endGameDialogOpen, setEndGameDialogOpen] = useState(false);
   const [endGameCountdown, setEndGameCountdown] = useState(5);
@@ -39,7 +43,7 @@ export function OfflineWaitScreen({
     ? (playerAvatars[primaryOffline.userId] ?? primaryOffline.image)
     : null;
 
-  // 5-minute countdown timer
+  // Match the server disconnect grace period
   useEffect(() => {
     const interval = window.setInterval(() => {
       setSecondsRemaining((prev) => {
@@ -91,7 +95,8 @@ export function OfflineWaitScreen({
   const minutes = Math.floor(secondsRemaining / 60);
   const seconds = secondsRemaining % 60;
   const formattedTime = `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-  const progressPct = ((300 - secondsRemaining) / 300) * 100;
+  const progressPct =
+    100 - (secondsRemaining * 100_000) / PLAYER_DISCONNECT_GRACE_MS;
 
   async function handleKickConfirm() {
     if (isBusy || !primaryOffline) return;
@@ -156,7 +161,7 @@ export function OfflineWaitScreen({
             </div>
           </div>
 
-          {/* 5-Minute Timer Display */}
+          {/* Reconnection timer */}
           <div className="mt-5 rounded-2xl border border-white/10 bg-black/40 p-4">
             <div className="flex items-center justify-between text-xs text-slate-300">
               <span className="flex items-center gap-1.5 font-medium">
@@ -175,13 +180,21 @@ export function OfflineWaitScreen({
             </div>
 
             <p className="mt-2.5 text-[11px] text-slate-400">
-              Waiting for player to reconnect. If they do not return in 5
-              minutes, their pieces will automatically be removed.
+              If the player does not reconnect in time, their pieces will be
+              removed.
             </p>
           </div>
 
           {/* Room Owner Action Controls */}
-          {isRoomOwner ? (
+          {onLeaveMatch ? (
+            <Button
+              className="mt-5"
+              variant="destructive"
+              onClick={onLeaveMatch}
+            >
+              Leave match
+            </Button>
+          ) : isRoomOwner ? (
             <div className="mt-6 flex flex-col gap-2.5">
               <div className="flex items-center gap-2">
                 {/* If > 2 players originally in the game, show Kick Player */}
@@ -245,8 +258,8 @@ export function OfflineWaitScreen({
             <strong className="font-bold text-white">
               all the pieces will be removed
             </strong>
-            . He might join back in 5 min; if he doesn't, their pieces will
-            automatically be removed.
+            . If they don’t reconnect in time, their pieces will automatically
+            be removed.
           </DialogDescription>
 
           <div className="mt-6 flex items-center justify-end gap-2.5">

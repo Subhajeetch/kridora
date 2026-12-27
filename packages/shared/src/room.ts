@@ -3,7 +3,25 @@ import type { GameSlug } from "./games/registry";
 import type { StartCheck } from "./games/requirements";
 import type { EffectivePresence } from "./social";
 
-export type RoomVisibility = "private" | "public";
+export const MATCHMAKING_TIMEOUT_MS = 4 * 60_000;
+
+/** The requesting player's search and aggregate counts only. */
+export interface MatchmakingState {
+  searchId: string;
+  gameSlug: GameSlug;
+  allowMinimum: boolean;
+  playerCount: number;
+  minimumCount: number;
+  startedAt: number;
+  serverTime: number;
+  starting: boolean;
+}
+
+export interface MatchEndedEvent {
+  gameSlug: GameSlug;
+  reason: "completed" | "abandoned" | "left";
+}
+
 /** `lobby` = waiting for the owner to start (including after a match ends), `in_progress` = a game is actively running. */
 export type RoomStatus = "lobby" | "in_progress";
 
@@ -46,7 +64,6 @@ export interface RoomPreview {
     image: string | null;
   };
   status: RoomStatus;
-  visibility: RoomVisibility;
   playerCount: number;
   minPlayers: number;
   maxPlayers: number;
@@ -65,10 +82,10 @@ export interface RoomBannedPlayer {
 
 /** What every client receives. Never contains secrets (such as email addresses or auth tokens). */
 export interface RoomSnapshot {
+  matchmade: boolean;
   code: string;
   gameSlug: GameSlug;
   ownerId: string;
-  visibility: RoomVisibility;
   status: RoomStatus;
   /** Lifecycle of the room's current/most-recent match (`idle` | `playing` | `ended`). */
   gameStatus: GameStatus;

@@ -44,29 +44,23 @@ let lastB: any = null;
 sb.on("room:state", (r) => (lastB = r));
 
 let r = await call(sa, "room:create", { gameSlug: "business" });
-check("create room", r.ok && r.data.visibility === "private" && r.data.players.length === 1, r);
+check("create room", r.ok && !r.data.matchmade && r.data.players.length === 1, r);
 const code = r.data.code as string;
-check("code is 6 chars", /^[A-HJ-NP-Z2-9]{6}$/.test(code), code);
+check("code is 4 chars", /^[A-HJ-NP-Z2-9]{4}$/.test(code), code);
 
 r = await call(sa, "room:create", { gameSlug: "business" });
 check("cannot create second room", !r.ok && r.error.code === "ALREADY_IN_ROOM", r);
 r = await call(sb, "room:create", { gameSlug: "nope" });
 check("unknown game rejected", !r.ok && r.error.code === "GAME_NOT_FOUND", r);
-r = await call(sb, "room:join", { code: "ZZZZZZ" });
+r = await call(sb, "room:join", { code: "ZZZZ" });
 check("join unknown code", !r.ok && r.error.code === "ROOM_NOT_FOUND", r);
 r = await call(sb, "room:join", { code: "bad" });
 check("join malformed code", !r.ok && r.error.code === "VALIDATION_ERROR", r);
 
 r = await call(sb, "room:join", { code: code.toLowerCase() });
 check("join by code (case-insensitive)", r.ok && r.data.players.length === 2, r);
-r = await call(sc, "room:join-public", { gameSlug: "business" });
-check("private room not joinable publicly", !r.ok && r.error.code === "NO_PUBLIC_ROOM", r);
-r = await call(sb, "room:set-visibility", { visibility: "public" });
-check("non-owner cannot change visibility", !r.ok && r.error.code === "NOT_ROOM_OWNER", r);
-r = await call(sa, "room:set-visibility", { visibility: "public" });
-check("owner makes room public", r.ok && r.data.visibility === "public", r);
-r = await call(sc, "room:join-public", { gameSlug: "business" });
-check("join public room", r.ok && r.data.code === code && r.data.players.length === 3, r);
+r = await call(sc, "room:join", { code });
+check("join private room", r.ok && r.data.code === code && r.data.players.length === 3, r);
 
 r = await call(sa, "room:start");
 check("start blocked until ready", !r.ok && r.error.code === "START_REQUIREMENTS_NOT_MET", r);

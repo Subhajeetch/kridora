@@ -215,3 +215,18 @@ export function playPlayerLeaveSound(settings?: AudioSettings) {
     // Fail silently if browser blocks autoplay
   }
 }
+
+/** The text toast also works when speech or automatic audio playback is unavailable. */
+export function playMatchTimeout(message: string) {
+  if (current.muted || current.sfxVolume <= 0) return;
+  playPlayerLeaveSound();
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+  try {
+    const announcement = new SpeechSynthesisUtterance(message);
+    announcement.lang = "en";
+    announcement.volume = current.sfxVolume;
+    window.speechSynthesis.speak(announcement);
+  } catch {
+    // Some browsers restrict speech synthesis even after user interaction.
+  }
+}

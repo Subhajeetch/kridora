@@ -18,6 +18,7 @@ export interface GameActionContext<TState> {
   readonly user: SocketUser;
   readonly roomCode: string;
   readonly ownerId?: string;
+  readonly matchmade?: boolean;
   readonly matchId: string | null;
   readonly players: readonly RoomPlayer[];
   readonly state: TState;
@@ -75,8 +76,13 @@ export interface ServerGameModule<TState = unknown> {
   readonly tickIntervalMs?: number;
   /** Optional grace window (ms) before returning a solo remaining player to lobby. */
   readonly soloWaitGraceMs?: number;
-  /** Creates initial match state when the room owner presses Start. */
-  createInitialState: (players: readonly RoomPlayer[]) => TState;
+  /** Matched rooms start with default rules and bypass host setup. */
+  createInitialState: (
+    players: readonly RoomPlayer[],
+    matchedRoomCode?: string,
+  ) => TState;
+  /** Standings for games that can finish on a multiplayer roster change. */
+  getOutcome?: (state: TState) => MatchCompletionOutcome;
   /** Declarative check indicating whether the current game state represents a finished match. */
   isMatchEnded?: (state: TState) => boolean;
   serializeStateForPlayer?: (state: TState, userId: string) => unknown;

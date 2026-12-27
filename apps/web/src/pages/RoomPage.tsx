@@ -5,7 +5,6 @@ import {
   type GameStatus,
   type RoomPlayer,
   type RoomSnapshot,
-  type RoomVisibility,
 } from "@kridora/shared";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -16,7 +15,6 @@ import {
   Copy,
   Crown,
   Gamepad2,
-  Globe,
   Lock,
   LogOut,
   MessageCircle,
@@ -559,8 +557,6 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [leaveCountdown, setLeaveCountdown] = useState(3);
-  const [publicConfirmOpen, setPublicConfirmOpen] = useState(false);
-  const [publicCountdown, setPublicCountdown] = useState(3);
   const [bannedModalOpen, setBannedModalOpen] = useState(false);
   const [moderationConfirm, setModerationConfirm] = useState<{
     action: ModerationActionKind;
@@ -609,11 +605,6 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
     if (open) setLeaveCountdown(3);
   }
 
-  function handlePublicOpenChange(open: boolean) {
-    setPublicConfirmOpen(open);
-    if (open) setPublicCountdown(3);
-  }
-
   useEffect(() => {
     if (!leaveConfirmOpen) return;
     const interval = setInterval(() => {
@@ -627,20 +618,6 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
     }, 1000);
     return () => clearInterval(interval);
   }, [leaveConfirmOpen]);
-
-  useEffect(() => {
-    if (!publicConfirmOpen) return;
-    const interval = setInterval(() => {
-      setPublicCountdown((prev) => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [publicConfirmOpen]);
 
   // Play notification chimes when players join or leave the room
   const prevPlayerIdsRef = useRef<string[] | null>(null);
@@ -839,16 +816,6 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
     }
   }
 
-  function handleSetVisibility(next: RoomVisibility) {
-    if (busy || room.visibility === next) return;
-    if (next === "public") {
-      setPublicCountdown(3);
-      setPublicConfirmOpen(true);
-      return;
-    }
-    void act(() => request("room:set-visibility", { visibility: next }));
-  }
-
   const emptySeats = Math.max(0, room.maxPlayers - room.players.length);
   const visibleEmptySeats = Math.min(emptySeats, 4);
   const extraEmptySeats = Math.max(0, emptySeats - visibleEmptySeats);
@@ -913,12 +880,8 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                       •
                     </span>
                     <span className="inline-flex items-center gap-1 capitalize">
-                      {room.visibility === "public" ? (
-                        <Globe className="size-3 text-[#1b6b3a]" />
-                      ) : (
-                        <Lock className="size-3 text-[#7d7068]" />
-                      )}
-                      <span>{room.visibility}</span>
+                      <Lock className="size-3 text-[#7d7068]" />
+                      <span>Private</span>
                     </span>
                   </div>
                 </div>
@@ -1201,7 +1164,7 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                     </button>
                   )}
 
-                  {/* Three-Dot More Menu (Visibility, Switch Game, Copy Code, Leave) */}
+                  {/* Three-Dot More Menu */}
                   <DropdownMenu>
                     <DropdownMenuTrigger
                       aria-label="More room options"
@@ -1211,39 +1174,6 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                     </DropdownMenuTrigger>
 
                     <DropdownMenuContent side="top" align="end" sideOffset={12}>
-                      {/* Visibility selection (Private by default) */}
-                      <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Room privacy
-                      </div>
-                      <DropdownMenuItem
-                        disabled={!isOwner || room.status !== "lobby" || busy}
-                        onClick={() => handleSetVisibility("private")}
-                        className="justify-between"
-                      >
-                        <span className="inline-flex items-center gap-2.5">
-                          <Lock className="size-4 text-[#7d7068]" />
-                          <span>Private</span>
-                        </span>
-                        {room.visibility === "private" && (
-                          <Check className="size-4 text-primary" />
-                        )}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        disabled={!isOwner || room.status !== "lobby" || busy}
-                        onClick={() => handleSetVisibility("public")}
-                        className="justify-between"
-                      >
-                        <span className="inline-flex items-center gap-2.5">
-                          <Globe className="size-4 text-[#1b6b3a]" />
-                          <span>Public</span>
-                        </span>
-                        {room.visibility === "public" && (
-                          <Check className="size-4 text-[#1b6b3a]" />
-                        )}
-                      </DropdownMenuItem>
-
-                      <DropdownMenuSeparator />
-
                       {isOwner && room.status === "lobby" && (
                         <DropdownMenuItem
                           disabled={busy}
@@ -1466,76 +1396,6 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                   : room.status === "in_progress"
                     ? "Leave match"
                     : "Leave room"}
-              </span>
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Make Room Public Confirmation Dialog (3s countdown) */}
-      <Dialog open={publicConfirmOpen} onOpenChange={handlePublicOpenChange}>
-        <DialogContent className="max-w-md">
-          <DialogCloseButton onClick={() => setPublicConfirmOpen(false)} />
-
-          <div className="flex items-center gap-3.5 pr-8">
-            <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#dcf5e4] text-[#1b6b3a]">
-              <Globe className="size-5" />
-            </div>
-            <div>
-              <DialogTitle className="font-display text-xl font-bold text-foreground">
-                Make room public?
-              </DialogTitle>
-              <p className="text-xs font-medium text-[#1b6b3a]">
-                Open matchmaking visibility
-              </p>
-            </div>
-          </div>
-
-          <DialogDescription className="mt-4 text-sm leading-relaxed text-muted-foreground">
-            Switching this room to{" "}
-            <strong className="font-semibold text-foreground">Public</strong>{" "}
-            lets anyone browsing {game.name} join open seats directly without a
-            room code or invite link.
-          </DialogDescription>
-
-          <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-emerald-200/80 bg-[#dcf5e4]/60 p-3.5 text-xs text-[#1b6b3a]">
-            <Users className="mt-0.5 size-4 shrink-0" />
-            <span>
-              Open player seats will become available for public matchmaking
-              immediately.
-            </span>
-          </div>
-
-          <div className="mt-6 flex items-center justify-end gap-2.5">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setPublicConfirmOpen(false)}
-            >
-              Cancel
-            </Button>
-
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy || publicCountdown > 0}
-              onClick={() => {
-                setPublicConfirmOpen(false);
-                void act(() =>
-                  request("room:set-visibility", { visibility: "public" }),
-                );
-              }}
-              className={cn(
-                publicCountdown === 0 &&
-                  "bg-gradient-to-b from-[#28a75a] to-[#1d8546] shadow-[0_6px_14px_-4px_rgba(27,107,58,0.4)] hover:brightness-105",
-              )}
-            >
-              <Globe className="size-3.5" />
-              <span>
-                {publicCountdown > 0
-                  ? `Make public (${publicCountdown}s)`
-                  : "Make public"}
               </span>
             </Button>
           </div>

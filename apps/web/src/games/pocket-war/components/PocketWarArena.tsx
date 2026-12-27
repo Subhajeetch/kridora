@@ -32,6 +32,7 @@ export interface PocketWarArenaProps {
   roomPlayers?: readonly RoomPlayer[];
   chatMessages?: readonly PocketWarChatMessage[];
   isRoomOwner?: boolean;
+  matchmade?: boolean;
   soundFx: SoundFX;
   muted: boolean;
   isMobile: boolean;
@@ -143,6 +144,7 @@ export function PocketWarArena({
   roomPlayers = [],
   chatMessages: externalChatMessages,
   isRoomOwner = false,
+  matchmade = false,
   soundFx,
   muted,
   isMobile,
@@ -559,7 +561,7 @@ export function PocketWarArena({
                 onClick={onBackToRoom}
                 className="rounded-xl border border-white/15 bg-slate-800 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-700"
               >
-                Back to Room
+                {matchmade ? "Leave match" : "Back to Room"}
               </button>
             )}
           </div>
@@ -601,7 +603,7 @@ export function PocketWarArena({
         onToggleDebugSpawns={handleToggleDebugSpawns}
         onSpectateStep={handleSpectateStep}
         onOpenChat={onOpenChat}
-        onBackToRoom={onBackToRoom}
+        onBackToRoom={matchmade ? undefined : onBackToRoom}
         onLeaveMatch={onLeaveMatch}
       />
 
@@ -609,6 +611,7 @@ export function PocketWarArena({
       {effectiveSoloWaitEndsAt !== null &&
         (!isPaused || soloBannerDismissed) && (
           <OfflineWaitModal
+            matchmade={matchmade}
             soloWaitEndsAt={effectiveSoloWaitEndsAt}
             soloBannerDismissed={soloBannerDismissed}
             offlinePlayers={offlinePlayers}

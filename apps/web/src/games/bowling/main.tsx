@@ -170,17 +170,23 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
     >
       <nav className={styles.inGameNav} aria-label="Game navigation">
         <div className={styles.navLeft}>
-          <button
-            type="button"
-            className={styles.navBtn}
-            onClick={onBackToRoom}
-            title="Return to room overview"
-          >
-            <ArrowLeft size={14} /> Room
-          </button>
-          <span className={`${styles.navPill} ${styles.navPillCode}`}>
-            ROOM: {roomCode}
-          </span>
+          {room.matchmade ? (
+            <span className={styles.navPill}>Bowling</span>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={styles.navBtn}
+                onClick={onBackToRoom}
+                title="Return to room overview"
+              >
+                <ArrowLeft size={14} /> Room
+              </button>
+              <span className={`${styles.navPill} ${styles.navPillCode}`}>
+                ROOM: {roomCode}
+              </span>
+            </>
+          )}
         </div>
         <div className={styles.navRight}>
           <span
@@ -213,7 +219,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
             className={`${styles.navBtn} ${styles.navBtnDanger}`}
             onClick={onLeaveRoom}
             disabled={isLeaving}
-            aria-label="Leave room"
+            aria-label={room.matchmade ? "Leave match" : "Leave room"}
           >
             <LogOut size={14} />
             <span>{isLeaving ? "Leaving…" : "Leave"}</span>

@@ -2,6 +2,8 @@ import type { RoomSnapshot } from "@kridora/shared";
 import { Gamepad2, Home, MessageCircle, Plus, Radio, User } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { MatchmakingPanel } from "@/components/MatchmakingPanel";
+import { useRealtime } from "@/providers/realtime-context";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
 import {
   resolveActiveNavTab,
@@ -49,6 +51,7 @@ export function LiquidGlassDock({
   onOpenJoin,
   onOpenQuickStatus,
 }: LiquidGlassDockProps) {
+  const { matchmaking } = useRealtime();
   const location = useLocation();
   const navigate = useNavigate();
   const isDesktopPill = useMediaQuery("(min-width: 640px)");
@@ -232,7 +235,7 @@ export function LiquidGlassDock({
         )}
 
         <LiquidGlass
-          radius={isDesktopPill ? 999 : 28}
+          radius={isDesktopPill && !matchmaking ? 999 : 28}
           roundedBottom={isDesktopPill}
           scale={120}
           aberration={20}
@@ -247,6 +250,9 @@ export function LiquidGlassDock({
             "sm:w-auto sm:border sm:border-white/65 sm:shadow-[0_12px_40px_rgb(0_0_0/0.22),inset_0_1px_0_rgb(255_255_255/0.55)]",
           )}
         >
+          {matchmaking && (
+            <MatchmakingPanel key={matchmaking.searchId} search={matchmaking} />
+          )}
           <nav
             aria-label="Primary navigation"
             className={cn(
