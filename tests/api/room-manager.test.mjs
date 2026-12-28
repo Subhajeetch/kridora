@@ -91,3 +91,128 @@ test("a private room transfers ownership after 40 seconds and the old owner rejo
     true,
   );
 });
+
+function createRoster() {
+  const events = [];
+  const rooms = new RoomManager(
+    {},
+    {
+      broadcastToRoom: (_, event, data) => events.push({ event, data }),
+      sendToUser: (id, event, data) => events.push({ id, event, data }),
+      broadcastGameState() {},
+    },
+  );
+  function user(n) {
+    return { id: String(n), name: "Player " + n, isAnonymous: false };
+  }
+  const { code } = rooms.createRoom(user(1), "pocket-war");
+  const join = (n) => rooms.joinRoom(user(n), code);
+  for (let i = 2; i <= 8; i++) join(i);
+  const room = rooms.getRequiredRoomForUser("1");
+  return { events, rooms, room, user, join };
+}
+
+test("a smaller game keeps the host and earliest players, with owner-only seat swaps", () => {
+  const { rooms, room, join } = createRoster();
+  rooms.transferOwner("1", "8");
+  const next = rooms.changeGame("8", "business");
+  assert.deepEqual(
+    next.players.map((p) => p.userId),
+    ["1", "2", "3", "8"],
+  );
+  assert.deepEqual(
+    next.spectators.map((p) => p.userId),
+    ["4", "5", "6", "7"],
+  );
+  assert.equal(
+    next.spectators.some((p) => p.isReady),
+    false,
+  );
+  assert.throws(() => rooms.changeSeat("1", "4", "player", "3"), {
+    code: "NOT_ROOM_OWNER",
+  });
+  assert.throws(() => rooms.changeSeat("8", "4", "player", "8"), {
+    code: "INVALID_TARGET",
+  });
+  assert.throws(() => rooms.changeSeat("8", "4", "player"), {
+    code: "ROOM_FULL",
+  });
+  assert.throws(() => rooms.setReady("4", true), { code: "SPECTATOR_ONLY" });
+  const swapped = rooms.changeSeat("8", "4", "player", "3");
+  assert.deepEqual(
+    swapped.players.map((p) => p.userId),
+    ["1", "2", "4", "8"],
+  );
+  assert.equal(room.spectators.length, 4);
+  for (const id of ["1", "2", "4"]) rooms.setReady(id, true);
+  assert.ok(rooms.toSnapshot(room).start.canStart);
+  rooms.changeSeat("8", "4", "spectator");
+  rooms.changeSeat("8", "7", "player");
+  assert.equal(rooms.toSnapshot(room).start.canStart, false);
+  assert.equal(join(9).spectators.length, 5);
+  rooms.kickPlayer("8", "9");
+  assert.throws(() => join(9), { code: "BANNED_FROM_ROOM" });
+});
+
+test("30 spectator limit is atomic on switching and spectators survive hydration and expire separately", () => {
+  const { rooms, room, join, user } = createRoster();
+  for (let i = 9; i <= 38; i++) join(i);
+  assert.throws(() => join(39), { code: "ROOM_FULL" });
+  assert.throws(() => rooms.changeGame("1", "business"), {
+    code: "SPECTATORS_FULL",
+  });
+  assert.throws(() => rooms.changeSeat("1", "2", "spectator"), {
+    code: "SPECTATORS_FULL",
+  });
+  assert.equal(room.gameSlug, "pocket-war");
+  assert.equal(room.players.length, 8);
+  assert.equal(room.spectators.length, 30);
+  const saved = structuredClone(rooms.serialize());
+  rooms.hydrate(saved, new Set(rooms.userToRoom.keys()));
+  rooms.onUserLastSocketDisconnected("10");
+  rooms.onUserConnected(user(10));
+  rooms.onUserLastSocketDisconnected("11");
+  rooms.processAlarms(Date.now() + 181000);
+  assert.equal(rooms.userToRoom.has("11"), false);
+  assert.equal(rooms.getRequiredRoomForUser("10").spectators.length, 29);
+  for (let i = 1; i <= 8; i++) rooms.leaveRoom(String(i));
+  assert.equal(rooms.userToRoom.size, 0);
+});
+
+test("spectator reconnects and hibernation cannot extend an empty room's lifetime", () => {
+  const { rooms, room, join, user } = createRoster();
+  join(9);
+  for (let i = 1; i <= 8; i++) rooms.onUserLastSocketDisconnected(String(i));
+  assert.ok(room.emptyCloseAt);
+  const deadline = Date.now() + 5000;
+  room.emptyCloseAt = deadline;
+  rooms.onUserLastSocketDisconnected("9");
+  rooms.onUserConnected(user(9));
+  assert.equal(room.emptyCloseAt, deadline);
+  rooms.hydrate(structuredClone(rooms.serialize()), new Set(["9"]));
+  rooms.processAlarms(deadline);
+  assert.equal(rooms.userToRoom.size, 0);
+});
+
+test("match cleanup sends standings without private reward data before releasing all seats", () => {
+  const { rooms, room, events } = createRoster();
+  room.matchmade = true;
+  room.status = "in_progress";
+  room.matchCompleted = true;
+  rooms.markMatchEnded(room, {
+    winnerUserId: "3",
+    placements: [
+      { userId: "3", placement: 1, xpReward: 500, ringsReward: 100 },
+    ],
+  });
+  assert.equal(events.at(-1).event, "matchmaking:ended");
+  const { reason, outcome } = events.at(-1).data;
+  assert.equal(reason, "completed");
+  assert.equal(outcome.winnerUserId, "3");
+  assert.deepEqual(outcome.standings[0], {
+    userId: "3",
+    name: "Player 3",
+    placement: 1,
+  });
+  assert.equal(rooms.userToRoom.size, 0);
+});

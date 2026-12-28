@@ -391,7 +391,9 @@ export const gameComponents: Record<
 
 ## Match & Game Status Lifecycle (`room.status` & `room.gameStatus`)
 
-In **matched games**, `ctx.completeMatch` records rewards as usual. The server closes the temporary room and returns players directly to the game page. A departure that leaves too few players ends the match without rewards. Games should clean up a departing player in `onPlayerLeft` and supply `getOutcome` if the departure can decide a winner with enough players remaining.
+In **matched games**, `ctx.completeMatch` records rewards as usual. The server closes the temporary room and sends the outcome for the shared results dialog. Players return to the game page with **Back to lobby**. A departure that leaves too few players ends the match without rewards. Games should clean up a departing player in `onPlayerLeft` and supply `getOutcome` if the departure can decide a winner with enough players remaining.
+
+Spectators receive the game’s public view and cannot send game actions. Use `isSpectator` from `useInGameRoom()` to hide player controls. Game modules must handle a viewer who is absent from the player list and keep hidden information out of that view.
 
 In **private rooms**, Kridora separates **room availability** (`room.status: "lobby" | "in_progress"`) from **match lifecycle** (`room.gameStatus: "idle" | "playing" | "ended"`) so finished matches never leave a stale _"Match in progress / Return to game"_ banner in the room:
 

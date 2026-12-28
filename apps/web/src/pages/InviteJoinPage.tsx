@@ -227,9 +227,7 @@ export default function InviteJoinPage() {
     }
   }
 
-  const isRoomFull = Boolean(
-    preview && preview.playerCount >= preview.maxPlayers,
-  );
+  const isRoomFull = Boolean(preview?.isFull);
   const isGameRunning = Boolean(preview && preview.status === "in_progress");
   const canJoin =
     !busy &&
@@ -572,9 +570,11 @@ export default function InviteJoinPage() {
                 <>
                   <Users className="size-4" />
                   <span>
-                    {!session
-                      ? "Join as guest"
-                      : `Join ${preview.owner.name}'s room`}
+                    {preview.playerCount >= preview.maxPlayers
+                      ? "Join as spectator"
+                      : !session
+                        ? "Join as guest"
+                        : `Join ${preview.owner.name}'s room`}
                   </span>
                   <ArrowRight className="size-4" />
                 </>

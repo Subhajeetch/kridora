@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { RoomPlayer } from "@kridora/shared";
+import { SPECTATOR_VIEWER, type RoomPlayer } from "@kridora/shared";
 import {
   ArrowLeft,
   Award,
@@ -361,7 +361,9 @@ export function PocketWarMain({
 
   // Show mobile landscape/fullscreen entry guard across setup, arena, and game_over
   const showMobileLandscapeGuard =
-    isMobile && (isPortrait || (!isFullscreen && !mobileGuardAck));
+    Boolean(myPlayer) &&
+    isMobile &&
+    (isPortrait || (!isFullscreen && !mobileGuardAck));
 
   const renderPhaseContent = () => {
     if (myPlayer?.leftMatch && state.phase !== "game_over") {
@@ -392,6 +394,17 @@ export function PocketWarMain({
       );
     }
 
+    if (!myPlayer && state.phase === "setup") {
+      return (
+        <div className="grid h-full place-content-center gap-3 p-4 text-center text-white">
+          <h1 className="text-xl font-bold">Choosing characters</h1>
+          <p className="text-sm text-slate-300">
+            {playersList.filter((p) => p.isReady).length} of{" "}
+            {playersList.length} ready · {selectedMap.name}
+          </p>
+        </div>
+      );
+    }
     if (state.phase === "setup") {
       return (
         <>
@@ -715,7 +728,7 @@ export function PocketWarMain({
 }
 
 export default function PocketWarGame({ room, userId }: GameComponentProps) {
-  const { roomCode, owner, onBackToRoom } = useInGameRoom();
+  const { roomCode, owner, onBackToRoom, isSpectator } = useInGameRoom();
   const { setActiveRoom } = useRealtime();
   const isHost =
     !room.matchmade && (room.ownerId === userId || owner?.userId === userId);
@@ -831,7 +844,7 @@ export default function PocketWarGame({ room, userId }: GameComponentProps) {
   return (
     <PocketWarMain
       state={state}
-      currentUserId={userId}
+      currentUserId={isSpectator ? SPECTATOR_VIEWER : userId}
       isHost={isHost}
       matchmade={room.matchmade}
       roomCode={roomCode}

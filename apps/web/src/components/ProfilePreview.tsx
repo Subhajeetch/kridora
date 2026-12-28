@@ -1,3 +1,4 @@
+import { ActivityCard } from "@/components/profile/GameActivity";
 import type { MutualFriendDTO } from "@kridora/shared";
 import {
   AlertCircle,
@@ -15,7 +16,6 @@ import {
   Trophy,
   User as UserIcon,
   UserX,
-  X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -31,7 +31,6 @@ import {
 } from "@/components/ui/dialog";
 import {
   Drawer,
-  DrawerClose,
   DrawerContent,
   DrawerDescription,
   DrawerHeader,
@@ -280,12 +279,6 @@ export function ProfilePreview({
             aria-hidden="true"
             className="pointer-events-none absolute top-2.5 left-1/2 z-20 h-1 w-10 -translate-x-1/2 rounded-full bg-white/75 shadow-xs backdrop-blur-sm"
           />
-          <DrawerClose
-            aria-label="Close profile preview"
-            className="absolute top-3 right-3 z-20 grid size-8 cursor-pointer place-items-center rounded-full bg-black/35 text-white backdrop-blur-sm transition-colors hover:bg-black/55"
-          >
-            <X className="size-4" />
-          </DrawerClose>
         </>
       )}
     </div>
@@ -472,6 +465,9 @@ export function ProfilePreview({
             </div>
           )}
 
+          {open && !profile.isAnonymous && (
+            <ActivityCard numericId={profile.numericId} />
+          )}
           {/* Active 24h Custom Status Note */}
           {activeCustomStatus && (
             <p className="text-[13px] font-medium leading-snug text-[#2c221d]">

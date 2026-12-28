@@ -26,7 +26,9 @@ export function ChatModal({
     <>
       <div className="relative flex shrink-0 items-center px-5 py-4">
         <Title>{title}</Title>
-        <DialogCloseButton onClick={onClose} className="top-3 size-9" />
+        {desktop && (
+          <DialogCloseButton onClick={onClose} className="top-3 size-9" />
+        )}
       </div>
       <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5">
         {children}

@@ -1,5 +1,8 @@
 import { Suspense } from "react";
 import { Route, Routes } from "react-router";
+import { SpectatorGame } from "@/components/rooms/SpectatorGame";
+import { MatchResult } from "@/components/MatchResult";
+import { authClient } from "@/lib/auth-client";
 import { AppShell } from "@/components/AppShell";
 import { lazyWithRetry } from "@/lib/chunk-reload";
 import {
@@ -52,7 +55,11 @@ function App() {
 }
 
 function AppRoutes() {
-  const { activeRoom } = useRealtime();
+  const { activeRoom, matchResult } = useRealtime();
+  const { data: session } = authClient.useSession();
+  if (matchResult) return <MatchResult result={matchResult} />;
+  if (activeRoom?.watchingFriend && session)
+    return <SpectatorGame room={activeRoom} userId={session.user.id} />;
   if (activeRoom?.matchmade)
     return <MatchedGamePage key={activeRoom.matchId} room={activeRoom} />;
   return (

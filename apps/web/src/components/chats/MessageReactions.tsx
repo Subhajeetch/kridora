@@ -42,6 +42,8 @@ export function MessageReactions({
   const [panel, setPanel] = useState<"quick" | "picker" | "details" | null>(
     null,
   );
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const [hovered, setHovered] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
   const press = useRef<{ x: number; y: number; timer: number } | null>(null);
 
@@ -52,10 +54,41 @@ export function MessageReactions({
     press.current = null;
   }, []);
 
-  useEffect(() => cancelPress, [cancelPress]);
+  useEffect(
+    () => () => {
+      cancelPress();
+      window.clearTimeout(hoverTimer.current);
+    },
+    [cancelPress],
+  );
+
+  function enterBubble(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType !== "mouse" || !enabled || busy || event.buttons)
+      return;
+    window.clearTimeout(hoverTimer.current);
+    if (panel) return;
+    hoverTimer.current = window.setTimeout(() => {
+      setHovered(true);
+      setPanel("quick");
+    }, 180);
+  }
+
+  function leaveBubble(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType !== "mouse") return;
+    window.clearTimeout(hoverTimer.current);
+    if (!hovered) return;
+    // Allow the pointer to cross the gap to the portaled popup.
+    hoverTimer.current = window.setTimeout(() => {
+      setPanel((current) => (current === "quick" ? null : current));
+      setHovered(false);
+    }, 220);
+  }
 
   function startPress(e: PointerEvent<HTMLDivElement>) {
     cancelPress();
+    window.clearTimeout(hoverTimer.current);
+    if (e.pointerType === "mouse") return;
+    setHovered(false);
     if (
       !enabled ||
       busy ||
@@ -95,6 +128,8 @@ export function MessageReactions({
           "w-fit max-w-[88%] rounded-[20px] outline-none focus-visible:ring-2 focus-visible:ring-primary/60 sm:max-w-[78%]",
           enabled && "select-none [-webkit-touch-callout:none]",
         )}
+        onPointerEnter={enterBubble}
+        onPointerLeave={leaveBubble}
         onPointerDown={startPress}
         onPointerMove={(e) => {
           const start = press.current;
@@ -112,7 +147,7 @@ export function MessageReactions({
             e.preventDefault();
         }}
         tabIndex={enabled ? 0 : undefined}
-        aria-label={enabled ? "Hold or press Enter to react" : undefined}
+        aria-label={enabled ? "Hover, hold or press Enter to react" : undefined}
         role="group"
         onKeyDown={(e) => {
           if (
@@ -122,6 +157,8 @@ export function MessageReactions({
             (e.key === "Enter" || e.key === " ")
           ) {
             e.preventDefault();
+            window.clearTimeout(hoverTimer.current);
+            setHovered(false);
             setPanel("quick");
           }
         }}
@@ -162,6 +199,10 @@ export function MessageReactions({
               className="z-50"
             >
               <Popover.Popup
+                initialFocus={hovered ? false : undefined}
+                finalFocus={hovered ? false : undefined}
+                onPointerEnter={() => window.clearTimeout(hoverTimer.current)}
+                onPointerLeave={leaveBubble}
                 aria-label="Quick reactions"
                 className="flex w-[min(19rem,calc(100vw-1rem))] items-center rounded-full border border-[#eadfd6] bg-white p-1.5 shadow-xl outline-none"
               >

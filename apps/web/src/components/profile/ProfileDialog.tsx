@@ -38,7 +38,7 @@ export function ProfileDialog({
       >
         <DialogTitle className="sr-only">Player Profile</DialogTitle>
         <DialogDescription className="sr-only">
-          Manage your Kridora profile, status, sessions, security, stats, and
+          Manage your Kridora profile, account, sessions, security, stats, and
           audio settings.
         </DialogDescription>
         <DialogCloseButton

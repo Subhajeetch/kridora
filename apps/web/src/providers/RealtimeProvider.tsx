@@ -41,6 +41,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
 
   const connection: ConnectionState = userId ? rawSocketStatus : "idle";
 
+  const [matchResult, setMatchResult] = useState<MatchEndedEvent | null>(null);
+  const dismissResult = useCallback(() => setMatchResult(null), []);
   const [roomState, setRoomState] = useState<RoomSnapshot | null>(null);
   const [matchmaking, setMatchmaking] = useState<MatchmakingState | null>(null);
   const [clockOffset, setClockOffset] = useState<number>(0);
@@ -51,6 +53,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   if (roomUserId !== userId) {
     setRoomUserId(userId);
     setRoomState(null);
+    setMatchResult(null);
     setMatchmaking(null);
     setClockOffset(0);
     setNotice(null);
@@ -60,6 +63,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const setActiveRoom = useCallback((room: RoomSnapshot | null) => {
     setRoomState(room);
     if (room) {
+      setMatchResult(null);
       setMatchmaking(null);
       setClockOffset(room.serverTime - Date.now());
     }
@@ -91,12 +95,14 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       if (error.code === "MATCHMAKING_TIMEOUT") playMatchTimeout(error.message);
     }
 
-    function onMatchEnded({ reason }: MatchEndedEvent) {
+    function onMatchEnded(event: MatchEndedEvent) {
       setActiveRoom(null);
-      if (reason === "abandoned")
-        toast.error("Match ended because too few players remained.");
-      if (reason === "completed")
-        toast.success("Match complete. Check your profile for rewards.");
+      if (event.reason !== "left") setMatchResult(event);
+    }
+
+    function onStopWatching({ message }: { message: string }) {
+      setActiveRoom(null);
+      if (message) toast.success(message);
     }
 
     // The room closes before D1 finishes granting rewards. Refresh only after the award.
@@ -120,11 +126,16 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
 
     function onRoomKicked(payload: { code: string }) {
       setActiveRoom(null);
-      setNotice(`You were removed from room ${payload.code} by the host.`);
+      setNotice(
+        payload.code
+          ? `You were removed from room ${payload.code} by the host.`
+          : "The host stopped your viewing session.",
+      );
     }
 
     socket.on("connect", onConnect);
     socket.on("session_expired", notifySessionChanged);
+    socket.on("spectating:ended", onStopWatching);
     socket.on("room:state", onRoomState);
     socket.on("matchmaking:state", onSearch);
     socket.on("matchmaking:error", onSearchError);
@@ -137,6 +148,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     return () => {
       socket.off("connect", onConnect);
       socket.off("session_expired", notifySessionChanged);
+      socket.off("spectating:ended", onStopWatching);
       socket.off("room:state", onRoomState);
       socket.off("matchmaking:state", onSearch);
       socket.off("matchmaking:error", onSearchError);
@@ -152,6 +164,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     () => ({
       socket,
       connection,
+      matchResult,
+      dismissResult,
       activeRoom,
       matchmaking,
       setActiveRoom,
@@ -161,6 +175,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     }),
     [
       connection,
+      matchResult,
+      dismissResult,
       activeRoom,
       matchmaking,
       setActiveRoom,

@@ -78,6 +78,7 @@ export default function ChatsPage() {
       : "messages";
   const [adding, setAdding] = useState(false);
 
+  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [desktopProfileOpen, setDesktopProfileOpen] = useState(true);
@@ -337,9 +338,31 @@ export default function ChatsPage() {
         <h1 className="font-display text-2xl font-bold tracking-tight">
           Chats
         </h1>
-        <Button size="sm" className="h-9" onClick={() => setAdding(true)}>
-          <UserPlus /> Add friend
-        </Button>
+        <div className="flex items-center gap-2">
+          {!isDesktop && (
+            <Button
+              variant="secondary"
+              size="icon"
+              aria-expanded={searchOpen}
+              aria-label={
+                searchOpen ? "Hide search" : "Search chats and friends"
+              }
+              onClick={() => {
+                setSearchOpen(!searchOpen);
+                setSearchQuery("");
+              }}
+            >
+              {searchOpen ? <X /> : <Search />}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            className="h-10 md:h-9"
+            onClick={() => setAdding(true)}
+          >
+            <UserPlus /> Add friend
+          </Button>
+        </div>
       </div>
       {adding && (
         <AddFriend
@@ -360,6 +383,7 @@ export default function ChatsPage() {
             aria-pressed={id === tab}
             onClick={() => {
               setSearchQuery("");
+              setSearchOpen(false);
               setOpenError(null);
               setParams(id === "messages" ? {} : { tab: id }, {
                 replace: true,
@@ -378,41 +402,50 @@ export default function ChatsPage() {
           </button>
         ))}
       </div>
-      <div className="mx-4 mt-3 mb-1 flex h-11 shrink-0 items-center gap-2 rounded-2xl border border-border bg-white px-3 focus-within:ring-2 focus-within:ring-primary/20">
-        <Search className="size-4 shrink-0 text-muted-foreground" />
-        <input
-          type="text"
-          aria-label="Search chats and players"
-          placeholder={
-            tab === "messages"
-              ? "Search chats or friends"
-              : "Search by name or ID"
-          }
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="min-w-0 flex-1 bg-transparent text-base outline-none md:text-sm"
-        />
-        {searchQuery ? (
-          <button
-            type="button"
-            aria-label="Clear search"
-            onClick={() => setSearchQuery("")}
-            className="grid size-8 cursor-pointer place-items-center rounded-full hover:bg-secondary"
-          >
-            <X className="size-4" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            aria-label="Refresh chats and friends"
-            disabled={chats.conversationsLoading || social.loading}
-            onClick={refresh}
-            className="grid size-8 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-secondary disabled:animate-spin"
-          >
-            <RefreshCw className="size-3.5" />
-          </button>
-        )}
-      </div>
+      {(isDesktop || searchOpen) && (
+        <div className="mx-4 mt-3 mb-1 flex h-11 shrink-0 items-center gap-2 rounded-2xl border border-border bg-white px-3 focus-within:ring-2 focus-within:ring-primary/20">
+          <Search className="size-4 shrink-0 text-muted-foreground" />
+          <input
+            type="text"
+            autoFocus={!isDesktop}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setSearchOpen(false);
+                setSearchQuery("");
+              }
+            }}
+            aria-label="Search chats and players"
+            placeholder={
+              tab === "messages"
+                ? "Search chats or friends"
+                : "Search by name or ID"
+            }
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="min-w-0 flex-1 bg-transparent text-base outline-none md:text-sm"
+          />
+          {searchQuery ? (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearchQuery("")}
+              className="grid size-8 cursor-pointer place-items-center rounded-full hover:bg-secondary"
+            >
+              <X className="size-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              aria-label="Refresh chats and friends"
+              disabled={chats.conversationsLoading || social.loading}
+              onClick={refresh}
+              className="grid size-8 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-secondary disabled:animate-spin"
+            >
+              <RefreshCw className="size-3.5" />
+            </button>
+          )}
+        </div>
+      )}
       <div
         key={tab}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-3"
@@ -442,7 +475,6 @@ export default function ChatsPage() {
             query={normalizedSearch}
             openingId={openingFriendId}
             onMessage={(id) => void handleOpenFriendChat(id)}
-            onAdd={() => setAdding(true)}
           />
         ) : (
           <>
@@ -473,16 +505,6 @@ export default function ChatsPage() {
                       ? "Try a different name or player ID."
                       : "Add a friend to start a conversation."}
                   </p>
-                  {!normalizedSearch && (
-                    <Button
-                      variant="secondary"
-                      className="mt-4"
-                      onClick={() => setAdding(true)}
-                    >
-                      <UserPlus />
-                      Add friend
-                    </Button>
-                  )}
                 </div>
               )
             ) : (

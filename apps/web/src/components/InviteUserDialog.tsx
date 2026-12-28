@@ -33,6 +33,7 @@ import { sendRoomInviteToFriend } from "@/hooks/useChats";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useSocial } from "@/hooks/useSocial";
 import { describeError, request } from "@/lib/socket";
+import { useRealtime } from "@/providers/realtime-context";
 import { cn } from "@/lib/utils";
 
 interface InviteUserDialogProps {
@@ -99,13 +100,14 @@ export function InviteUserDialog({
     };
   }, []);
 
+  const { activeRoom } = useRealtime();
   const roomNumericIds = useMemo(() => {
     const set = new Set<string>();
-    for (const p of roomPlayers) {
+    for (const p of [...roomPlayers, ...(activeRoom?.spectators ?? [])]) {
       if (p.numericId) set.add(p.numericId);
     }
     return set;
-  }, [roomPlayers]);
+  }, [roomPlayers, activeRoom?.spectators]);
 
   const onlineFriends = useMemo(() => {
     return friends

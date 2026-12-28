@@ -1,77 +1,38 @@
 import { passwordSchema } from "@kridora/shared";
-import { AlertCircle, Loader2, ShieldCheck } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { Loader2, ShieldCheck } from "lucide-react";
+import { useState, type FormEvent } from "react";
 import { GoogleIcon } from "@/components/AuthPanel";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
 import { toast } from "@/lib/toast";
-import { GuestProgressPrompt } from "../GuestProgressPrompt";
+import { AccountContent } from "./AccountSection";
+import type { AccountDetails } from "@kridora/shared";
 import { extractAuthErrorMessage } from "../profile-helpers";
 import type { ProfileSectionContext } from "../profile-types";
-
-interface LinkedProvider {
-  id: string;
-  providerId: string;
-}
 
 export function SecuritySection({
   identity,
   onOpenAuthDialog,
 }: ProfileSectionContext) {
-  const [providers, setProviders] = useState<LinkedProvider[] | null>(null);
-  const [providersError, setProvidersError] = useState<string | null>(null);
+  return (
+    <AccountContent identity={identity} onOpenAuthDialog={onOpenAuthDialog}>
+      {({ providers }) => <PasswordSettings providers={providers} />}
+    </AccountContent>
+  );
+}
 
+function PasswordSettings({ providers }: Pick<AccountDetails, "providers">) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [revokeOtherSessions, setRevokeOtherSessions] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (providersError) toast.error(providersError);
-  }, [providersError]);
-
-  useEffect(() => {
-    if (identity.isGuest) return;
-    let active = true;
-    void authClient
-      .listAccounts()
-      .then((res) => {
-        if (!active) return;
-        if (res.error) {
-          setProvidersError(
-            extractAuthErrorMessage(
-              res.error,
-              "Could not verify linked sign-in providers.",
-            ),
-          );
-          return;
-        }
-        setProviders(
-          (res.data ?? []).map((item) => ({
-            id: item.id,
-            providerId: item.providerId,
-          })),
-        );
-        setProvidersError(null);
-      })
-      .catch(() => {
-        if (!active) return;
-        setProvidersError("Could not verify linked sign-in providers.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [identity.id, identity.isGuest]);
-
-  if (identity.isGuest)
-    return <GuestProgressPrompt onOpenAuthDialog={onOpenAuthDialog} />;
-
   const hasCredential = Boolean(
-    providers?.some((p) => p.providerId === "credential"),
+    providers.some((p) => p.providerId === "credential"),
   );
-  const hasGoogle = Boolean(providers?.some((p) => p.providerId === "google"));
+  const hasGoogle = Boolean(providers.some((p) => p.providerId === "google"));
 
   async function handleChangePassword(e: FormEvent) {
     e.preventDefault();
@@ -133,21 +94,7 @@ export function SecuritySection({
 
   return (
     <div>
-      {providersError ? (
-        <div
-          role="alert"
-          className="flex items-center gap-2 py-3 text-xs text-rose-700"
-        >
-          <AlertCircle className="size-4 shrink-0" />
-          <span>{providersError}</span>
-        </div>
-      ) : providers === null ? (
-        <div className="space-y-4">
-          <div className="h-4 w-36 animate-pulse rounded-full bg-[#f4eae1]" />
-          <div className="h-10 animate-pulse rounded-xl bg-[#f7efe7]" />
-          <div className="h-10 animate-pulse rounded-xl bg-[#f7efe7]" />
-        </div>
-      ) : hasCredential ? (
+      {hasCredential ? (
         <form
           onSubmit={(e) => void handleChangePassword(e)}
           className="space-y-5"
@@ -248,7 +195,7 @@ export function SecuritySection({
       ) : (
         <div className="flex items-start gap-2.5 border-b border-[#7c4e2e]/10 pb-5 text-xs text-muted-foreground">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
-          <span>Your account authentication is active and protected.</span>
+          <span>No password is available to change for this account.</span>
         </div>
       )}
     </div>

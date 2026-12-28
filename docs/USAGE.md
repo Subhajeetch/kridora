@@ -184,9 +184,13 @@ Kridora's multiplayer features rely on Cloudflare Durable Objects using the **We
 
 **Play** starts a search for the selected game. The hub fills seats in arrival order without using skill or XP. A full group starts automatically. Where a game supports smaller groups, players can opt in to start once enough other players have made the same choice. Each search ends after four minutes. Cancelling, signing out or disconnecting the last socket removes that player from the queue.
 
-A matched game opens at `/<slug>/play` with default settings. Reloading with the same session restores a live seat. Leaving voluntarily gives up the seat. If the roster falls below the minimum, the server abandons the match without rewards. Normal completion uses the usual XP and Rings rules and returns players to the game info page.
+A matched game opens at `/<slug>/play` with default settings. Reloading with the same session restores a live seat. Leaving voluntarily gives up the seat. If the roster falls below the minimum, the server abandons the match without rewards. Normal completion uses the usual XP and Rings rules. A result dialog shows the winner or draw and available placements until **Back to lobby** is selected. Abandoned matches explain why play stopped.
 
 **Create room** opens a private room with a code and invite link. Use Home or the navigation’s Join button to enter a friend’s code. Cancel any current search first.
+
+Each private room supports the game's player limit plus 30 spectators. The grid shows one seat per player the game supports. Select an empty seat to invite someone. When every seat is taken, new members join as spectators below the grid. Switching to a smaller game keeps the host and the earliest seated players. A switch that would exceed the spectator limit is rejected without changing the room. Use the menu on a member’s card between matches to move them or swap a spectator with a seated player. Spectators share the room lobby and can use **Back to room** while watching. Spectators do not ready up, take turns, affect disconnect timers for players or earn match rewards.
+
+Under **Profile → Game activity**, choose Off, Friends (default) or Public. **Let friends spectate** is on by default. Only friends who can see the activity can start watching from a profile. Appearing offline hides activity. Watching from a profile grants access to the current match only and never shares the private room code or room chat. Changing these preferences does not affect existing room members. Preferences use the existing profile settings JSON, so no database migration is needed.
 
 To test locally, use separate browser profiles for different players. Tabs in the same session share a seat. Run `node --test tests/api/matchmaking.test.mjs tests/integration/matchmaking.test.mjs` for queue and WebSocket integration tests.
 

@@ -169,7 +169,7 @@ function isSameBusinessState(a: BusinessState, b: BusinessState): boolean {
 const GAME_OVER_MODAL_DELAY_MS = 1200;
 
 export default function BusinessGame({ userId }: GameComponentProps) {
-  const { onBackToRoom, onLeaveRoom, isLeaving, roomCode, room } =
+  const { onBackToRoom, onLeaveRoom, isLeaving, roomCode, room, isSpectator } =
     useInGameRoom();
   const { isMuted, toggleMute } = useGameAudio();
 
@@ -1310,7 +1310,13 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         <div className="flex flex-1 items-center justify-center p-4">
           {isHost ? (
             <div className="w-full max-w-md space-y-5 rounded-3xl border border-white/15 bg-[#2a2832]/95 p-6 shadow-2xl backdrop-blur-xl">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div
+                className={
+                  isSpectator
+                    ? "hidden"
+                    : "flex items-center justify-between border-b border-white/10 pb-3"
+                }
+              >
                 <button
                   type="button"
                   onClick={onBackToRoom}
@@ -1424,7 +1430,13 @@ export default function BusinessGame({ userId }: GameComponentProps) {
             </div>
           ) : (
             <div className="w-full max-w-sm space-y-6 rounded-3xl border border-white/15 bg-[#2a2832]/95 p-6 text-center shadow-2xl backdrop-blur-xl">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div
+                className={
+                  isSpectator
+                    ? "hidden"
+                    : "flex items-center justify-between border-b border-white/10 pb-3"
+                }
+              >
                 <button
                   type="button"
                   onClick={onBackToRoom}
@@ -1491,7 +1503,7 @@ export default function BusinessGame({ userId }: GameComponentProps) {
           )}
         </div>
 
-        {roomChat.canChat && (
+        {!isSpectator && roomChat.canChat && (
           <BusinessChatBar
             messages={roomChat.messages}
             activePopup={roomChat.latestPopup}
@@ -1518,7 +1530,10 @@ export default function BusinessGame({ userId }: GameComponentProps) {
     : "Call once before rolling when you and another player own a place";
   return (
     <div className={`${styles.arenaBg} ${styles.arena} select-none text-white`}>
-      <header className={styles.header}>
+      <header
+        className={styles.header}
+        style={isSpectator ? { visibility: "hidden" } : undefined}
+      >
         <button
           type="button"
           onClick={onBackToRoom}
@@ -1787,41 +1802,50 @@ export default function BusinessGame({ userId }: GameComponentProps) {
             </div>
           </div>
         </div>
-        <div className={styles.controls}>
-          <button
-            type="button"
-            disabled={!canInspect || !ownedCount || Boolean(state.auctionTrade)}
-            aria-pressed={sheet === "portfolio"}
-            onClick={() =>
-              openSheet(sheet === "portfolio" ? null : "portfolio")
-            }
-          >
-            <Building2 />
-            My places
-          </button>
-          <button
-            type="button"
-            disabled={!canRollNow}
-            onClick={handleRollDie}
-            className={canRollNow ? styles.rollBtnPulse : ""}
-          >
-            <Dices /> Roll
-          </button>
-          <button
-            type="button"
-            aria-pressed={sheet === "call"}
-            disabled={!canCall}
-            title={auctionHint}
-            onClick={() => openSheet(sheet === "call" ? null : "call")}
-          >
-            <Gavel />
-            {me?.hasCalledAuction ? "Call used" : "Call auction"}
-          </button>
-        </div>
+        {isSpectator ? (
+          <p className="text-center text-sm font-semibold text-slate-200">
+            Turn {state.turnNumber} · {activePlayer?.username} · Target{" "}
+            {formatBusinessCash(state.settings.targetNetWorth)}
+          </p>
+        ) : (
+          <div className={styles.controls}>
+            <button
+              type="button"
+              disabled={
+                !canInspect || !ownedCount || Boolean(state.auctionTrade)
+              }
+              aria-pressed={sheet === "portfolio"}
+              onClick={() =>
+                openSheet(sheet === "portfolio" ? null : "portfolio")
+              }
+            >
+              <Building2 />
+              My places
+            </button>
+            <button
+              type="button"
+              disabled={!canRollNow}
+              onClick={handleRollDie}
+              className={canRollNow ? styles.rollBtnPulse : ""}
+            >
+              <Dices /> Roll
+            </button>
+            <button
+              type="button"
+              aria-pressed={sheet === "call"}
+              disabled={!canCall}
+              title={auctionHint}
+              onClick={() => openSheet(sheet === "call" ? null : "call")}
+            >
+              <Gavel />
+              {me?.hasCalledAuction ? "Call used" : "Call auction"}
+            </button>
+          </div>
+        )}
       </main>
 
       {/* Ephemeral Chat Bar */}
-      {roomChat.canChat && (
+      {!isSpectator && roomChat.canChat && (
         <div className={styles.chat}>
           <BusinessChatBar
             messages={roomChat.messages}

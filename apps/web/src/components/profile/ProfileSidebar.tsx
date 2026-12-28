@@ -35,13 +35,11 @@ export function ProfileSidebar({
     identity.image && failedAvatarSrc !== identity.image,
   );
 
-  const subtitle = identity.email
-    ? identity.email
-    : identity.numericId
-      ? `Player ID #${identity.numericId}`
-      : identity.isGuest
-        ? "Guest session"
-        : "Kridora Player";
+  const subtitle = identity.numericId
+    ? `Player ID #${identity.numericId}`
+    : identity.isGuest
+      ? "Guest session"
+      : "Kridora player";
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-transparent">

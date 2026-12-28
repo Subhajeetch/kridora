@@ -1,16 +1,12 @@
 import type { ConversationDTO } from "@kridora/shared";
 import { useState } from "react";
 import { ChatPeerProfile } from "@/components/chats/ChatPeerProfile";
-import { buttonVariants } from "@/components/ui/button";
 import {
   Drawer,
-  DrawerClose,
   DrawerContent,
   DrawerDescription,
-  DrawerFooter,
   DrawerTitle,
 } from "@/components/ui/drawer";
-import { cn } from "@/lib/utils";
 
 export interface ChatDetailsModalProps {
   conversation: ConversationDTO | null;
@@ -47,7 +43,10 @@ export function ChatDetailsModal({
           Player profile details and chat actions for {conversation.peer.name}
         </DrawerDescription>
 
-        <div ref={setDropdownContainer} className="relative px-4 pt-3">
+        <div
+          ref={setDropdownContainer}
+          className="relative px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]"
+        >
           <ChatPeerProfile
             key={conversation.id}
             conversation={conversation}
@@ -58,14 +57,6 @@ export function ChatDetailsModal({
             variant="drawer"
           />
         </div>
-
-        <DrawerFooter className="pt-3">
-          <DrawerClose
-            className={cn(buttonVariants({ variant: "secondary" }), "w-full")}
-          >
-            Close
-          </DrawerClose>
-        </DrawerFooter>
       </DrawerContent>
     </Drawer>
   );

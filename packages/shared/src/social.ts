@@ -348,7 +348,7 @@ export const reactionEmojiSchema = z
   );
 
 export const updateMyStatusSchema = z
-  .object({
+  .strictObject({
     presenceMode: presenceModeSchema.optional(),
     customText: z
       .string()

@@ -1,6 +1,6 @@
 import {
   MonitorSmartphone,
-  Radio,
+  ContactRound,
   ShieldCheck,
   Trophy,
   User as UserIcon,
@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 
 export type ProfileSectionId =
-  "overview" | "status" | "sessions" | "security" | "stats" | "audio";
+  "overview" | "account" | "sessions" | "security" | "stats" | "audio";
 
 export type ProfileSectionGroupId = "account" | "gaming" | "preferences";
 
@@ -19,7 +19,6 @@ export interface ProfileSectionGroup {
 }
 
 export interface ProfileNavBadgeContext {
-  hasActiveCustomStatus: boolean;
   audioMuted: boolean;
 }
 
@@ -41,7 +40,7 @@ export interface ProfileSectionConfig {
 export const DEFAULT_PROFILE_SECTION: ProfileSectionId = "overview";
 
 export const PROFILE_SECTION_GROUPS: readonly ProfileSectionGroup[] = [
-  { id: "account", label: "Account" },
+  { id: "account", label: "Personal" },
   { id: "gaming", label: "Gaming" },
   { id: "preferences", label: "Preferences" },
 ];
@@ -58,12 +57,10 @@ export const PROFILE_SECTIONS: readonly ProfileSectionConfig[] = [
     icon: UserIcon,
   },
   {
-    id: "status",
-    label: "Live Status",
+    id: "account",
+    label: "Account",
     group: "account",
-    icon: Radio,
-    getBadge: (ctx) =>
-      ctx.hasActiveCustomStatus ? { label: "Active", tone: "success" } : null,
+    icon: ContactRound,
   },
   {
     id: "sessions",

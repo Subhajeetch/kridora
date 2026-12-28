@@ -25,6 +25,7 @@ import styles from "./bowling.module.css";
 export default function BowlingGame({ room, userId }: GameComponentProps) {
   const {
     onBackToRoom,
+    isSpectator,
     onLeaveRoom,
     isLeaving,
     roomCode,
@@ -168,7 +169,11 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
       onPointerDownCapture={sound.unlock}
       onKeyDownCapture={sound.unlock}
     >
-      <nav className={styles.inGameNav} aria-label="Game navigation">
+      <nav
+        style={isSpectator ? { visibility: "hidden" } : undefined}
+        className={styles.inGameNav}
+        aria-label="Game navigation"
+      >
         <div className={styles.navLeft}>
           {room.matchmade ? (
             <span className={styles.navPill}>Bowling</span>
@@ -308,7 +313,9 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
                     ? `${state.players.find((player) => player.userId === state.lastThrow?.userId)?.name ?? "Player"} knocked down ${state.lastThrow.knocked.length} pin${state.lastThrow.knocked.length === 1 ? "" : "s"}!`
                     : myTurn
                       ? "Pick a board and hook, then time your release."
-                      : "Watch the shot, then get ready for yours."}
+                      : isSpectator
+                        ? "Watching the lane"
+                        : "Watch the shot, then get ready for yours."}
             </p>
             {state.phase === "setup" &&
               (isHost ? (
@@ -325,7 +332,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
                   Waiting for {owner?.name ?? "the host"} to start the match.
                 </div>
               ))}
-            {state.phase === "playing" && (
+            {!isSpectator && state.phase === "playing" && (
               <ShotConsole
                 key={state.serverThrowAt + ":" + String(canAim)}
                 aim={aim}

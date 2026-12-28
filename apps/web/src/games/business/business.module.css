@@ -187,6 +187,9 @@
   font: 650 clamp(19px, 4vw, 23px)/1 var(--font-display);
   box-shadow: 0 4px 0 #379774;
 }
+.controls button:nth-child(2):enabled:hover {
+  background: #82e8b5;
+}
 .controls button:nth-child(2):disabled {
   background: #496678;
   color: #e8f2f8;

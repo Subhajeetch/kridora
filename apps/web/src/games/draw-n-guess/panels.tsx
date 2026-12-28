@@ -492,7 +492,7 @@ export function Standings({ state }: { state: DrawView }) {
         <p>Final scores</p>
         <Scoreboard state={state} />
         {room.matchmade ? (
-          <p>Returning to the game page…</p>
+          <p>Finalizing results…</p>
         ) : (
           <button className={s.primary} onClick={onBackToRoom}>
             Return to room <ArrowRight />

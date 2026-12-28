@@ -100,7 +100,7 @@ function Composer({
 // Keep draft updates out of the chat render path.
 export const Guesses = memo(
   function Guesses({ state, submit, busy }: TurnProps) {
-    const { userId, room, roomCode } = useInGameRoom();
+    const { userId, room, roomCode, isSpectator } = useInGameRoom();
     const chat = useRoomChat({ roomCode, isVisible: true });
     const [privateGuesses, setPrivateGuesses] = useState<LocalGuess[]>([]);
     const feed = useRef<HTMLDivElement>(null);
@@ -189,7 +189,7 @@ export const Guesses = memo(
       <section className={s.guesses}>
         <h3>
           <MessagesSquare /> {playing ? "Guesses" : "Chat"}
-          {!chat.canChat && <small>Private guesses</small>}
+          {!isSpectator && !chat.canChat && <small>Private guesses</small>}
         </h3>
         <div
           className={s.feed}
@@ -241,7 +241,7 @@ export const Guesses = memo(
             ),
           )}
         </div>
-        {chat.canChat || audience === "guess" ? (
+        {isSpectator ? null : chat.canChat || audience === "guess" ? (
           <Composer
             key={privateChat ? "private" : "public"}
             state={state}

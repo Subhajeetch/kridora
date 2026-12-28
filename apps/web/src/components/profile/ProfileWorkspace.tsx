@@ -30,7 +30,6 @@ import { invalidatePublicProfileCache } from "@/hooks/usePublicProfile";
 import { resetSocialStore, useSocial } from "@/hooks/useSocial";
 import { useAudioSettings } from "@/lib/audio-settings";
 import { authClient } from "@/lib/auth-client";
-import { getActiveCustomStatus } from "@/lib/social-api";
 import { request } from "@/lib/socket";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -234,17 +233,9 @@ export function ProfileWorkspace({
 
   const currentName = me?.user.name || session.user.name || "Player";
   const isGuest = session.user.isAnonymous ?? me?.user.isAnonymous ?? true;
-  const isVerified = Boolean(
-    !isGuest && (me?.user.emailVerified ?? session.user.emailVerified),
-  );
-  const email = me?.user.email ?? (isGuest ? null : session.user.email) ?? null;
   const numericId = me?.user.numericId || me?.profile.numericId || null;
   const serverPresence: PresenceMode =
     social.myStatus?.presenceMode ?? "online";
-  const hasActiveCustomStatus = Boolean(
-    getActiveCustomStatus(social.myStatus?.customStatus),
-  );
-
   const rawSessionCreatedAt =
     "createdAt" in session.user && session.user.createdAt
       ? session.user.createdAt instanceof Date
@@ -258,16 +249,13 @@ export function ProfileWorkspace({
     image: me?.user.image ?? session.user.image ?? null,
     bannerImage: me?.profile.bannerImage ?? null,
     bannerColor: me?.profile.bannerColor ?? null,
-    email,
     numericId,
     isGuest,
-    isVerified,
     presence: serverPresence,
     createdAt: me?.user.createdAt ?? rawSessionCreatedAt,
   };
 
   const badgeContext: ProfileNavBadgeContext = {
-    hasActiveCustomStatus,
     audioMuted: audio.muted,
   };
 
