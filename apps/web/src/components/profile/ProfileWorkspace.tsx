@@ -267,7 +267,6 @@ export function ProfileWorkspace({
   };
 
   const badgeContext: ProfileNavBadgeContext = {
-    incomingRequestCount: social.incomingRequests.length,
     hasActiveCustomStatus,
     audioMuted: audio.muted,
   };

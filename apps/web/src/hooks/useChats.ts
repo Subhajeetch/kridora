@@ -1194,6 +1194,10 @@ export function useChats(activeConversationId: string | null) {
     activeThread,
     typingState,
     refreshConversations,
+    retryThread: async () => {
+      if (userId && activeConversationId)
+        await loadConversationMessages(userId, activeConversationId, true);
+    },
     openOrCreateDm: openOrCreateDmConversation,
     loadMore,
     sendMessage,

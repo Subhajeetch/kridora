@@ -38,8 +38,8 @@ export function ProfileDialog({
       >
         <DialogTitle className="sr-only">Player Profile</DialogTitle>
         <DialogDescription className="sr-only">
-          Manage your Kridora profile, status, sessions, security, friends,
-          stats, and audio settings.
+          Manage your Kridora profile, status, sessions, security, stats, and
+          audio settings.
         </DialogDescription>
         <DialogCloseButton
           onClick={() => onOpenChange(false)}

@@ -264,7 +264,7 @@ export function RoomInviteCard({
       <div
         title={title}
         className={cn(
-          "w-[min(100%,310px)] sm:w-[325px] overflow-hidden rounded-[22px] border text-left transition-all",
+          "w-[310px] max-w-full sm:w-[325px] overflow-hidden rounded-[22px] border text-left transition-all",
           isExpired
             ? "border-[#7c4e2e]/12 bg-[#faf5ef] shadow-[0_2px_10px_-6px_rgba(96,52,24,0.12)]"
             : "border-[#7c4e2e]/14 bg-white shadow-[0_8px_24px_-12px_rgba(96,52,24,0.22)]",

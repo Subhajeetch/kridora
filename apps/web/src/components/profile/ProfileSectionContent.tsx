@@ -2,7 +2,6 @@ import { SocialAccountPrompt } from "@/components/social/SocialAccountPrompt";
 import type { ProfileSectionId } from "./profile-sections";
 import type { ProfileSectionContext } from "./profile-types";
 import { AudioSettingsSection } from "./sections/AudioSettingsSection";
-import { FriendsSection } from "./sections/FriendsSection";
 import { LiveStatusSection } from "./sections/LiveStatusSection";
 import { PlayerStatsSection } from "./sections/PlayerStatsSection";
 import { ProfileOverviewSection } from "./sections/ProfileOverviewSection";
@@ -18,10 +17,7 @@ export function ProfileSectionContent({
   sectionId,
   context,
 }: ProfileSectionContentProps) {
-  if (
-    context.identity.isGuest &&
-    (sectionId === "friends" || sectionId === "status")
-  ) {
+  if (context.identity.isGuest && sectionId === "status") {
     return (
       <SocialAccountPrompt
         feature={sectionId}
@@ -39,8 +35,6 @@ export function ProfileSectionContent({
       return <SessionsSection {...context} />;
     case "security":
       return <SecuritySection {...context} />;
-    case "friends":
-      return <FriendsSection {...context} />;
     case "stats":
       return <PlayerStatsSection {...context} />;
     case "audio":

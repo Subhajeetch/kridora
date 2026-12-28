@@ -11,13 +11,12 @@ import {
   RotateCcw,
   SendHorizontal,
   Smile,
-  SmilePlus,
   UserPlus,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
-  useCallback,
+  useLayoutEffect,
   useEffect,
   useMemo,
   useRef,
@@ -25,16 +24,13 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { EmojiPickerPopover } from "@/components/chats/EmojiPickerPopover";
+import { ChatModal } from "./ChatModal";
+import { EmojiPicker } from "./EmojiPicker";
+import { MessageReactions } from "./MessageReactions";
 import { RoomInviteCard } from "@/components/chats/RoomInviteCard";
 import { PresenceAvatar } from "@/components/social/PresenceAvatar";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import {
-  Bubble,
-  BubbleContent,
-  BubbleGroup,
-  BubbleReactions,
-} from "@/components/ui/bubble";
+import { BubbleGroup } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import {
   Message,
@@ -48,6 +44,7 @@ import type {
   ClientChatMessage,
   TypingIndicatorState,
 } from "@/hooks/useChats";
+import { useProfile } from "@/hooks/useProfile";
 import { useInvitePreviews } from "@/hooks/useInvitePreviews";
 import { getPlayerInitial } from "@/lib/profile-utils";
 import {
@@ -69,12 +66,12 @@ interface MessageCluster {
 
 function groupMessagesIntoClusters(
   messages: readonly ClientChatMessage[],
-  myNumericId: string | null,
+  peerNumericId: string,
 ): MessageCluster[] {
   const clusters: MessageCluster[] = [];
 
   for (const msg of messages) {
-    const isSelf = Boolean(myNumericId && msg.senderNumericId === myNumericId);
+    const isSelf = msg.senderNumericId !== peerNumericId;
     const prev = clusters[clusters.length - 1];
     const lastInPrev = prev?.messages[prev.messages.length - 1];
     const msgTime = Date.parse(msg.createdAt) || 0;
@@ -119,6 +116,7 @@ export interface ChatThreadProps {
   onBack?: () => void;
   onOpenDetails: () => void;
   onToggleProfilePanel?: () => void;
+  onRetry: () => Promise<void>;
   onLoadMore: () => Promise<void>;
   onSendMessage: (body: string, existingClientId?: string) => Promise<boolean>;
   onRemoveFailedMessage: (conversationId: string, clientId: string) => void;
@@ -140,37 +138,30 @@ export function ChatThread({
   onBack,
   onOpenDetails,
   onToggleProfilePanel,
+  onRetry,
   onLoadMore,
   onSendMessage,
   onRemoveFailedMessage,
   onToggleReaction,
   onSendTyping,
 }: ChatThreadProps) {
+  const { me, refresh: refreshProfile } = useProfile();
   const [draft, setDraft] = useState("");
-  const [reactionError, setReactionError] = useState<string | null>(null);
-  const [reactingKey, setReactingKey] = useState<string | null>(null);
-  const [prevConvId, setPrevConvId] = useState(conversation.id);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [reacting, setReacting] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const shouldReduceMotion = useReducedMotion();
-
-  if (prevConvId !== conversation.id) {
-    setPrevConvId(conversation.id);
-    setDraft("");
-    setReactionError(null);
-    setReactingKey(null);
-  }
-
+  const threadRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const bottomAnchorRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastTypingSentAtRef = useRef<number>(0);
   const typingStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wasNearBottomRef = useRef<boolean>(true);
-  const lastScrolledConvRef = useRef<string | null>(null);
-  const prevMessageCountRef = useRef<number>(0);
-
   const clusters = useMemo(
-    () => groupMessagesIntoClusters(thread.messages, myNumericId),
-    [thread.messages, myNumericId],
+    () =>
+      groupMessagesIntoClusters(thread.messages, conversation.peer.numericId),
+    [thread.messages, conversation.peer.numericId],
   );
 
   const inviteTokens = useMemo(
@@ -220,56 +211,64 @@ export function ChatThread({
 
   // Auto-dismiss transient reaction error banners (e.g., REACTION_LIMIT_REACHED)
   useEffect(() => {
-    if (!reactionError) return;
-    const timer = setTimeout(() => setReactionError(null), 4500);
+    if (!actionError) return;
+    const timer = setTimeout(() => setActionError(null), 4500);
     return () => clearTimeout(timer);
-  }, [reactionError]);
+  }, [actionError]);
 
-  // Smart scroll-to-bottom on initial load or new messages near bottom
-  useEffect(() => {
+  // Invite previews, images and typing indicators can resize after the messages arrive.
+  // Follow the bottom only while the reader is there, including when the keyboard opens.
+  useLayoutEffect(() => {
     const container = scrollContainerRef.current;
-    if (!container) return;
-
-    const switchedConv = lastScrolledConvRef.current !== conversation.id;
-    const msgCount = thread.messages.length;
-    const prevCount = prevMessageCountRef.current;
-    prevMessageCountRef.current = msgCount;
-
-    if (switchedConv && thread.loaded) {
-      lastScrolledConvRef.current = conversation.id;
-      wasNearBottomRef.current = true;
-      bottomAnchorRef.current?.scrollIntoView({ behavior: "instant" });
-      return;
+    const content = contentRef.current;
+    if (!container || !content || !thread.loaded) return;
+    function followBottom() {
+      if (container && wasNearBottomRef.current)
+        container.scrollTop = container.scrollHeight;
     }
+    followBottom();
+    const observer = new ResizeObserver(followBottom);
+    observer.observe(content);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [thread.loaded]);
 
-    const grew = !switchedConv && msgCount > prevCount;
-    if (grew && wasNearBottomRef.current) {
-      bottomAnchorRef.current?.scrollIntoView({ behavior: "smooth" });
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    const root = threadRef.current;
+    if (!viewport || !root || !showBackButton) return;
+    function syncViewport() {
+      if (!root || !viewport || viewport.scale !== 1) return;
+      root.style.height = viewport.height + "px";
+      root.style.marginTop = viewport.offsetTop + "px";
     }
-  }, [conversation.id, thread.loaded, thread.messages.length]);
-
-  const syncBottomDuringTypingAnimation = useCallback(() => {
-    const container = scrollContainerRef.current;
-    if (!container || !wasNearBottomRef.current) return;
-    container.scrollTop = container.scrollHeight - container.clientHeight;
-  }, []);
+    syncViewport();
+    viewport.addEventListener("resize", syncViewport);
+    viewport.addEventListener("scroll", syncViewport);
+    return () => {
+      viewport.removeEventListener("resize", syncViewport);
+      viewport.removeEventListener("scroll", syncViewport);
+    };
+  }, [showBackButton]);
 
   function handleScroll() {
     const el = scrollContainerRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    wasNearBottomRef.current = distanceFromBottom < 120;
+    wasNearBottomRef.current = distanceFromBottom < 40;
   }
 
   async function handleLoadOlderClick() {
     const el = scrollContainerRef.current;
     const prevHeight = el?.scrollHeight ?? 0;
     const prevTop = el?.scrollTop ?? 0;
+    wasNearBottomRef.current = false;
     await onLoadMore();
     requestAnimationFrame(() => {
       if (el) {
         const delta = el.scrollHeight - prevHeight;
         el.scrollTop = prevTop + delta;
+        handleScroll();
       }
     });
   }
@@ -307,7 +306,7 @@ export function ChatThread({
 
   async function handleSubmit(e?: FormEvent) {
     e?.preventDefault();
-    if (!conversation.canMessage) return;
+    if (!conversation.canMessage || !myNumericId || !thread.loaded) return;
     const trimmed = draft.trim();
     if (!trimmed) return;
 
@@ -323,35 +322,46 @@ export function ChatThread({
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void handleSubmit();
     }
   }
 
   function handleInsertEmoji(emoji: string) {
-    const next = `${draft}${emoji}`.slice(0, CHAT_MESSAGE_MAX_LENGTH);
+    const input = textareaRef.current;
+    if (!input) return;
+    const start = input.selectionStart;
+    const next =
+      draft.slice(0, start) + emoji + draft.slice(input.selectionEnd);
+    setPickerOpen(false);
+    if (next.length > CHAT_MESSAGE_MAX_LENGTH) {
+      setActionError("This emoji won’t fit. Shorten your message first.");
+      return;
+    }
     setDraft(next);
     scheduleTypingSignal(next);
-    textareaRef.current?.focus();
+    requestAnimationFrame(() => {
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
   }
 
   async function handleToggleReaction(messageId: string, emoji: string) {
     if (!conversation.canMessage) return;
-    const key = `${messageId}:${emoji}`;
-    if (reactingKey === key) return;
-    setReactingKey(key);
-    setReactionError(null);
+    if (reacting) return;
+    setReacting(true);
+    setActionError(null);
     try {
       await onToggleReaction(conversation.id, messageId, emoji);
     } catch (err) {
-      setReactionError(
+      setActionError(
         err instanceof Error
           ? err.message
           : "Could not update reaction. Please try again.",
       );
     } finally {
-      setReactingKey(null);
+      setReacting(false);
     }
   }
 
@@ -369,25 +379,18 @@ export function ChatThread({
 
   return (
     <div
-      className={cn(
-        "flex h-full min-h-0 w-full flex-col",
-        showBackButton ? "bg-white" : "bg-transparent",
-      )}
+      ref={threadRef}
+      className="flex h-full min-h-0 w-full flex-col bg-[#fffaf6]"
     >
       {/* Chat Header */}
-      <header
-        className={cn(
-          "flex shrink-0 items-center justify-between gap-2 border-b border-[#7c4e2e]/10 px-3 py-2.5 sm:px-5 sm:py-3",
-          showBackButton ? "bg-white/95 backdrop-blur-sm" : "bg-transparent",
-        )}
-      >
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#7c4e2e]/10 bg-white px-3 py-2.5 sm:px-5 sm:py-3">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {showBackButton && onBack && (
             <button
               type="button"
               onClick={onBack}
               aria-label="Back to chats"
-              className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#433730] transition-colors hover:bg-[#f7efe7] active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#433730] transition-colors hover:bg-[#f7efe7] active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             >
               <ArrowLeft className="size-5" />
             </button>
@@ -453,7 +456,7 @@ export function ChatThread({
             isProfilePanelOpen !== undefined ? isProfilePanelOpen : undefined
           }
           className={cn(
-            "inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+            "inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
             isProfilePanelOpen
               ? "bg-[#fde5cf]/80 text-primary hover:bg-[#fde5cf]"
               : "text-[#5e5149] hover:bg-[#f7efe7] hover:text-foreground",
@@ -468,19 +471,19 @@ export function ChatThread({
       </header>
 
       {/* Transient Reaction Error Banner (e.g., 10 distinct emojis reached) */}
-      {reactionError && (
+      {actionError && (
         <div
           role="alert"
           className="flex shrink-0 items-center justify-between gap-2 border-b border-rose-200/80 bg-rose-50 px-4 py-2 text-xs text-rose-700"
         >
           <div className="flex min-w-0 items-center gap-2">
             <AlertCircle className="size-3.5 shrink-0" />
-            <span className="truncate">{reactionError}</span>
+            <span className="wrap-anywhere">{actionError}</span>
           </div>
           <button
             type="button"
             aria-label="Dismiss error"
-            onClick={() => setReactionError(null)}
+            onClick={() => setActionError(null)}
             className="shrink-0 cursor-pointer rounded-full p-0.5 hover:bg-rose-100"
           >
             <X className="size-3.5" />
@@ -492,27 +495,36 @@ export function ChatThread({
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
-        className={cn(
-          "flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6",
-          showBackButton ? "bg-[#fffcf9]" : "bg-transparent",
-        )}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-5"
       >
-        {thread.loading && !thread.loaded ? (
+        {!thread.loaded && !thread.error ? (
           <div className="flex h-full items-center justify-center">
             <div className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-xs font-semibold text-muted-foreground shadow-xs ring-1 ring-[#7c4e2e]/10">
               <Loader2 className="size-4 animate-spin text-primary" />
               <span>Loading messages...</span>
             </div>
           </div>
-        ) : thread.error && thread.messages.length === 0 ? (
+        ) : !thread.loaded && thread.error ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
             <AlertCircle className="size-7 text-rose-500" />
             <p className="text-sm font-medium text-foreground">
               {thread.error}
             </p>
+            <Button onClick={() => void onRetry()}>Try again</Button>
           </div>
         ) : (
-          <div className="mx-auto flex min-h-full w-full max-w-[1600px] flex-col justify-end">
+          <div
+            ref={contentRef}
+            className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-end"
+          >
+            {thread.error && (
+              <p
+                role="alert"
+                className="mb-3 text-center text-sm text-rose-700"
+              >
+                {thread.error}
+              </p>
+            )}
             {/* Load Older Messages */}
             {thread.hasMore && (
               <div className="flex justify-center pb-5">
@@ -553,13 +565,12 @@ export function ChatThread({
                 </p>
                 <p className="mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">
                   {conversation.canMessage
-                    ? "Say hello! Messages here support text and Unicode emojis."
+                    ? "Send a message to start the conversation."
                     : "You can view past messages here, but sending new messages is currently unavailable."}
                 </p>
               </div>
             )}
 
-            {/* Shadcn MessageGroup + Message + BubbleGroup + BubbleReactions */}
             {clusters.length > 0 && (
               <MessageGroup className="gap-3.5">
                 {clusters.map((cluster) => {
@@ -573,44 +584,47 @@ export function ChatThread({
                     !isFailed &&
                     lastMsg.id === latestDeliveredSelfMsgId;
 
-                  const footerNode = cluster.isSelf ? (
-                    isSending ? (
-                      <MessageFooter>Sending...</MessageFooter>
-                    ) : isFailed ? (
-                      <MessageFooter className="gap-2 text-rose-600">
+                  const footerNode = isSending ? (
+                    <MessageFooter>Sending...</MessageFooter>
+                  ) : isFailed ? (
+                    <MessageFooter className="gap-2 text-rose-600">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void onSendMessage(
+                            lastMsg.body,
+                            lastMsg.clientId ?? undefined,
+                          )
+                        }
+                        className="inline-flex cursor-pointer items-center gap-1 font-semibold hover:underline"
+                      >
+                        <RotateCcw className="size-3" />
+                        <span>Failed to send · Tap to retry</span>
+                      </button>
+                      {lastMsg.clientId && (
                         <button
                           type="button"
+                          aria-label="Remove failed message"
                           onClick={() =>
-                            void onSendMessage(
-                              lastMsg.body,
-                              lastMsg.clientId ?? undefined,
+                            onRemoveFailedMessage(
+                              conversation.id,
+                              lastMsg.clientId!,
                             )
                           }
-                          className="inline-flex cursor-pointer items-center gap-1 font-semibold hover:underline"
+                          className="inline-flex size-5 cursor-pointer items-center justify-center rounded-full hover:bg-rose-100"
                         >
-                          <RotateCcw className="size-3" />
-                          <span>Failed to send · Tap to retry</span>
+                          <X className="size-3" />
                         </button>
-                        {lastMsg.clientId && (
-                          <button
-                            type="button"
-                            aria-label="Remove failed message"
-                            onClick={() =>
-                              onRemoveFailedMessage(
-                                conversation.id,
-                                lastMsg.clientId!,
-                              )
-                            }
-                            className="inline-flex size-5 cursor-pointer items-center justify-center rounded-full hover:bg-rose-100"
-                          >
-                            <X className="size-3" />
-                          </button>
-                        )}
-                      </MessageFooter>
-                    ) : showDelivered ? (
-                      <MessageFooter>Delivered</MessageFooter>
-                    ) : null
-                  ) : null;
+                      )}
+                    </MessageFooter>
+                  ) : (
+                    <MessageFooter className="px-1 text-[11px]">
+                      <time dateTime={lastMsg.createdAt}>
+                        {formatMessageTimestamp(lastMsg.createdAt)}
+                      </time>
+                      {showDelivered && " · Delivered"}
+                    </MessageFooter>
+                  );
 
                   return (
                     <Message
@@ -619,9 +633,11 @@ export function ChatThread({
                     >
                       {!cluster.isSelf && (
                         <MessageAvatar
-                          className={cn(
-                            lastMsg.reactions.length > 0 && "-translate-y-4",
-                          )}
+                          className={
+                            lastMsg.reactions.length
+                              ? "group-has-data-[slot=message-footer]/message:-translate-y-12"
+                              : "group-has-data-[slot=message-footer]/message:-translate-y-5"
+                          }
                         >
                           <Avatar size="default">
                             {peer.image && (
@@ -634,15 +650,16 @@ export function ChatThread({
                         </MessageAvatar>
                       )}
 
-                      <MessageContent>
+                      <MessageContent className="gap-1">
                         <BubbleGroup className="w-full gap-1.5">
                           {cluster.messages.map((msg) => {
-                            const hasReactions = msg.reactions.length > 0;
                             const isPending =
                               msg.deliveryState === "sending" ||
                               msg.deliveryState === "failed";
                             const canReact =
-                              conversation.canMessage && !isPending;
+                              conversation.canMessage &&
+                              !!myNumericId &&
+                              !isPending;
                             const timeTitle = formatMessageTimestamp(
                               msg.createdAt,
                             );
@@ -651,107 +668,44 @@ export function ChatThread({
                               msg.kind === "room_invite" && msg.invite !== null;
 
                             return (
-                              <div
+                              <MessageReactions
                                 key={msg.id}
-                                className={cn(
-                                  "group/row flex w-full items-center gap-1.5",
-                                  cluster.isSelf
-                                    ? "flex-row-reverse justify-start"
-                                    : "flex-row justify-start",
-                                  hasReactions && "mb-4",
-                                )}
+                                peer={peer}
+                                mine={cluster.isSelf}
+                                myImage={me?.user.image ?? null}
+                                reactions={msg.reactions}
+                                enabled={canReact}
+                                busy={reacting}
+                                onReact={(emoji) =>
+                                  void handleToggleReaction(msg.id, emoji)
+                                }
                               >
-                                <Bubble
-                                  variant={
-                                    isRoomInvite
-                                      ? "ghost"
-                                      : cluster.isSelf
-                                        ? "default"
-                                        : "muted"
-                                  }
-                                  align={cluster.isSelf ? "end" : "start"}
-                                  className={cn(
-                                    isRoomInvite
-                                      ? "max-w-[88%] sm:max-w-[335px]"
-                                      : "max-w-[78%] sm:max-w-[72%]",
-                                    isPending && "opacity-75",
-                                    msg.deliveryState === "failed" &&
-                                      "rounded-3xl ring-2 ring-rose-300",
-                                  )}
-                                >
-                                  {isRoomInvite && msg.invite ? (
-                                    <RoomInviteCard
-                                      invite={msg.invite}
-                                      previewState={
-                                        invitePreviews[msg.invite.inviteToken]
-                                      }
-                                      title={timeTitle}
-                                    />
-                                  ) : (
-                                    <BubbleContent
-                                      title={timeTitle}
-                                      className="whitespace-pre-wrap"
-                                    >
-                                      {msg.body}
-                                    </BubbleContent>
-                                  )}
-
-                                  {hasReactions && (
-                                    <BubbleReactions
-                                      side="bottom"
-                                      align={cluster.isSelf ? "end" : "start"}
-                                      className="max-w-[260px] flex-wrap gap-1 border border-[#7c4e2e]/12 bg-white px-1.5 py-0.5 shadow-xs ring-2 ring-[#fffbf7]"
-                                    >
-                                      {msg.reactions.map((reaction) => (
-                                        <button
-                                          key={reaction.emoji}
-                                          type="button"
-                                          disabled={!canReact}
-                                          onClick={() =>
-                                            void handleToggleReaction(
-                                              msg.id,
-                                              reaction.emoji,
-                                            )
-                                          }
-                                          title={
-                                            reaction.reactedByMe
-                                              ? "Remove your reaction"
-                                              : "Add reaction"
-                                          }
-                                          className={cn(
-                                            "inline-flex cursor-pointer items-center gap-1 rounded-full px-1.5 py-0.5 text-xs leading-none font-semibold transition-colors disabled:cursor-default",
-                                            reaction.reactedByMe
-                                              ? "bg-[#fde5cf] text-[#b83e0e]"
-                                              : "bg-[#f7efe7] text-[#433730] hover:bg-[#efe2d5]",
-                                          )}
-                                        >
-                                          <span className="text-[13px]">
-                                            {reaction.emoji}
-                                          </span>
-                                          <span className="tabular-nums text-[11px]">
-                                            {reaction.count}
-                                          </span>
-                                        </button>
-                                      ))}
-                                    </BubbleReactions>
-                                  )}
-                                </Bubble>
-
-                                {/* Inline Quick-React Trigger */}
-                                {canReact && (
-                                  <EmojiPickerPopover
-                                    showQuickBar
-                                    side="top"
-                                    align={cluster.isSelf ? "end" : "start"}
-                                    triggerLabel="React to message"
-                                    onSelect={(emoji) =>
-                                      void handleToggleReaction(msg.id, emoji)
+                                {isRoomInvite && msg.invite ? (
+                                  <RoomInviteCard
+                                    invite={msg.invite}
+                                    previewState={
+                                      invitePreviews[msg.invite.inviteToken]
                                     }
-                                    trigger={<SmilePlus className="size-4" />}
-                                    triggerClassName="size-7 shrink-0 text-[#a39489] opacity-70 transition-all hover:bg-[#f4eae1] hover:text-primary hover:opacity-100 sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-visible:opacity-100"
+                                    title={timeTitle}
                                   />
+                                ) : (
+                                  <div
+                                    title={timeTitle}
+                                    dir="auto"
+                                    className={cn(
+                                      "chat-text rounded-[20px] px-3.5 py-2 text-[15px] leading-[1.45] wrap-anywhere whitespace-pre-wrap shadow-xs",
+                                      cluster.isSelf
+                                        ? "rounded-br-md bg-[#ce440e] text-white"
+                                        : "rounded-bl-md border border-[#efe3d9] bg-white text-foreground",
+                                      isPending && "opacity-75",
+                                      msg.deliveryState === "failed" &&
+                                        "ring-2 ring-rose-300",
+                                    )}
+                                  >
+                                    {msg.body}
+                                  </div>
                                 )}
-                              </div>
+                              </MessageReactions>
                             );
                           })}
                         </BubbleGroup>
@@ -792,8 +746,6 @@ export function ChatThread({
                           opacity: { duration: 0.18, ease: "easeOut" },
                         }
                   }
-                  onUpdate={syncBottomDuringTypingAnimation}
-                  onAnimationComplete={syncBottomDuringTypingAnimation}
                   className="overflow-hidden"
                 >
                   <motion.div
@@ -849,34 +801,50 @@ export function ChatThread({
                 </motion.div>
               )}
             </AnimatePresence>
-
-            <div ref={bottomAnchorRef} />
           </div>
         )}
       </div>
 
-      {/* Composer or Contextual Restriction Bar */}
-      <div
-        className={cn(
-          "shrink-0 border-t border-[#7c4e2e]/10 px-3 pt-2.5 pb-[calc(0.65rem+env(safe-area-inset-bottom,0px))] sm:px-5 sm:py-3",
-          showBackButton ? "bg-white" : "bg-transparent",
-        )}
+      <ChatModal
+        open={pickerOpen && conversation.canMessage}
+        onClose={() => setPickerOpen(false)}
+        title="Choose an emoji"
       >
+        <EmojiPicker onSelect={handleInsertEmoji} />
+      </ChatModal>
+      {conversation.canMessage && !myNumericId && thread.loaded && (
+        <div
+          className="flex items-center justify-center gap-2 bg-secondary px-3 py-1 text-xs"
+          role="status"
+        >
+          Waiting for your player ID to send messages.
+          <Button
+            size="sm"
+            variant="link"
+            onClick={() => void refreshProfile()}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+      {/* Composer or Contextual Restriction Bar */}
+      <div className="shrink-0 border-t border-[#7c4e2e]/10 bg-white px-3 pt-2.5 pb-[calc(0.65rem+env(safe-area-inset-bottom,0px))] sm:px-5 sm:py-3">
         {conversation.canMessage ? (
           <form
             onSubmit={(e) => void handleSubmit(e)}
-            className="mx-auto flex w-full max-w-[1600px] items-end gap-2.5"
+            className="mx-auto flex w-full max-w-3xl items-end gap-2"
           >
-            <EmojiPickerPopover
-              side="top"
-              align="start"
-              triggerLabel="Insert emoji"
-              onSelect={handleInsertEmoji}
-              trigger={<Smile className="size-5" />}
-              triggerClassName="size-10 shrink-0 border border-[#7c4e2e]/12 bg-[#fcf7f2] text-[#6e5d53] hover:bg-[#fff3e8] hover:text-primary"
-            />
-
-            <div className="flex min-h-10 flex-1 items-center rounded-[22px] border border-[#7c4e2e]/14 bg-[#fcf7f2] px-3.5 py-2 transition-all focus-within:border-primary focus-within:bg-white focus-within:ring-3 focus-within:ring-primary/12">
+            <div className="flex min-h-11 min-w-0 flex-1 items-end rounded-[24px] border border-[#7c4e2e]/10 bg-[#f8f3ef] pl-1 pr-4 focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Insert emoji"
+                className="mb-px"
+                onClick={() => setPickerOpen(true)}
+              >
+                <Smile className="size-5" />
+              </Button>
               <textarea
                 ref={textareaRef}
                 rows={1}
@@ -889,16 +857,17 @@ export function ChatThread({
                 onKeyDown={handleKeyDown}
                 maxLength={CHAT_MESSAGE_MAX_LENGTH}
                 placeholder={`Message ${peer.name}...`}
-                className="max-h-28 w-full resize-none bg-transparent text-sm leading-snug text-foreground placeholder:text-muted-foreground/75 outline-none"
+                aria-label="Message"
+                className="chat-text max-h-28 min-h-[42px] min-w-0 flex-1 resize-none bg-transparent py-2.5 text-base leading-[22px] text-foreground placeholder:text-muted-foreground/75 outline-none [field-sizing:content] md:text-[15px]"
               />
             </div>
 
             <Button
               type="submit"
               size="icon"
-              disabled={!draft.trim()}
+              disabled={!draft.trim() || !myNumericId || !thread.loaded}
               aria-label="Send message"
-              className="size-10 shrink-0"
+              className="size-11 shrink-0"
             >
               <SendHorizontal className="size-4.5" />
             </Button>

@@ -1,0 +1,11 @@
+@import "@fontsource/noto-color-emoji";
+
+.chat-emoji {
+  font-family: "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji", emoji;
+}
+
+.chat-text {
+  font-family:
+    "Inter Variable", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji",
+    sans-serif;
+}

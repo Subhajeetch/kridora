@@ -4,22 +4,14 @@ import {
   ShieldCheck,
   Trophy,
   User as UserIcon,
-  Users,
   Volume2,
   type LucideIcon,
 } from "lucide-react";
 
 export type ProfileSectionId =
-  | "overview"
-  | "status"
-  | "sessions"
-  | "security"
-  | "friends"
-  | "stats"
-  | "audio";
+  "overview" | "status" | "sessions" | "security" | "stats" | "audio";
 
-export type ProfileSectionGroupId =
-  "account" | "social" | "gaming" | "preferences";
+export type ProfileSectionGroupId = "account" | "gaming" | "preferences";
 
 export interface ProfileSectionGroup {
   id: ProfileSectionGroupId;
@@ -27,7 +19,6 @@ export interface ProfileSectionGroup {
 }
 
 export interface ProfileNavBadgeContext {
-  incomingRequestCount: number;
   hasActiveCustomStatus: boolean;
   audioMuted: boolean;
 }
@@ -51,7 +42,6 @@ export const DEFAULT_PROFILE_SECTION: ProfileSectionId = "overview";
 
 export const PROFILE_SECTION_GROUPS: readonly ProfileSectionGroup[] = [
   { id: "account", label: "Account" },
-  { id: "social", label: "Social" },
   { id: "gaming", label: "Gaming" },
   { id: "preferences", label: "Preferences" },
 ];
@@ -86,22 +76,6 @@ export const PROFILE_SECTIONS: readonly ProfileSectionConfig[] = [
     label: "Password & Security",
     group: "account",
     icon: ShieldCheck,
-  },
-  {
-    id: "friends",
-    label: "Friends",
-    group: "social",
-    icon: Users,
-    getBadge: (ctx) =>
-      ctx.incomingRequestCount > 0
-        ? {
-            label:
-              ctx.incomingRequestCount > 99
-                ? "99+"
-                : String(ctx.incomingRequestCount),
-            tone: "primary",
-          }
-        : null,
   },
   {
     id: "stats",
