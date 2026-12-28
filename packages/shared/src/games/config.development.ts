@@ -7,4 +7,5 @@ export const developmentGames: readonly GameSlug[] = [
   "ludo",
   "business",
   "pocket-war",
+  "draw-n-guess",
 ];
