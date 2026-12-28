@@ -4,11 +4,13 @@ import { ludoGameModule } from "./ludo";
 import { businessGameModule } from "./business";
 import { pocketWarGameModule } from "./pocket-war";
 import { bowlingGameModule } from "./bowling";
+import { drawGameModule } from "./draw-n-guess";
 import type { ServerGameModule } from "./types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const SERVER_GAME_MODULES: Record<GameSlug, ServerGameModule<any>> = {
   bowling: bowlingGameModule,
+  "draw-n-guess": drawGameModule,
   ludo: ludoGameModule,
   fatebyai: fateByAiGameModule,
   business: businessGameModule,

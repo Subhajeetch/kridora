@@ -10,4 +10,5 @@ export const productionGames: readonly GameSlug[] = [
   "ludo",
   "business",
   "pocket-war",
+  "draw-n-guess",
 ];

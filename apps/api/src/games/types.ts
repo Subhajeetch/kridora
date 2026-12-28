@@ -1,4 +1,9 @@
-import type { GameSlug, RoomPlayer, SocketUser } from "@kridora/shared";
+import type {
+  GameSlug,
+  RoomChatMessage,
+  RoomPlayer,
+  SocketUser,
+} from "@kridora/shared";
 import type { Env } from "../types";
 
 export interface PlayerPlacementReward {
@@ -27,7 +32,7 @@ export interface GameActionContext<TState> {
   /** Broadcasts the current state to all room members (using serializeStateForPlayer if defined). */
   broadcastState: () => void;
   /** Routes legacy game chat through the same access checks and limits as room chat. */
-  sendRoomChat: (text: string) => void;
+  sendRoomChat: (text: string) => RoomChatMessage;
   /** Broadcasts a custom game event to all room members. */
   broadcastEvent: (event: string, payload: unknown) => void;
   /** Sends a private game event to a specific player (for secret cards/prompts). */

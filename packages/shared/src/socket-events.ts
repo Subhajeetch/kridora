@@ -33,6 +33,13 @@ import type {
   PocketWarState,
 } from "./games/pocket-war";
 import type { BowlingState } from "./games/bowling";
+import type {
+  DrawView,
+  DrawUpdate,
+  DrawAction,
+  DrawReply,
+  InkPacket,
+} from "./games/draw-n-guess";
 
 export const createRoomSchema = z.object({
   gameSlug: z.string().min(1).max(40),
@@ -196,6 +203,11 @@ export type PocketWarUpdateSettingsPayload = z.input<
 export type EmptyPayload = z.input<typeof emptySchema>;
 
 export interface ClientToServerEvents {
+  "draw-n-guess:get-state": (
+    payload: EmptyPayload,
+    ack: AckFn<DrawView>,
+  ) => void;
+  "draw-n-guess:action": (payload: DrawAction, ack: AckFn<DrawReply>) => void;
   "bowling:get-state": (
     payload: EmptyPayload,
     ack: AckFn<BowlingState>,
@@ -331,6 +343,10 @@ export interface ClientToServerEvents {
 export type ClientToServerEventName = keyof ClientToServerEvents;
 
 export interface ServerToClientEvents {
+  "draw-n-guess:update": (data: DrawUpdate) => void;
+  "draw-n-guess:state": (state: DrawView) => void;
+  "draw-n-guess:ink": (packet: InkPacket) => void;
+  "draw-n-guess:ink-error": (error: ErrorPayload) => void;
   "bowling:state": (state: BowlingState) => void;
   "matchmaking:state": (state: MatchmakingState | null) => void;
   "matchmaking:error": (error: ErrorPayload) => void;

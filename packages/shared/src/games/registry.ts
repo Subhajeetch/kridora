@@ -11,6 +11,89 @@ import type { GameDefinition } from "./types";
  * React component in apps/web/src/games/registry.ts.
  */
 export const GAME_DEFINITIONS = {
+  "draw-n-guess": {
+    slug: "draw-n-guess",
+    name: "Draw N' Guess",
+    tagline: "A doodle or a sentence. Can they guess your word?",
+    description:
+      "Sketch a secret word or describe it in a sentence. Race your friends to solve each clue before the clock runs out.",
+    accent: "#7352de",
+    playTime: "10–45 min",
+    minPlayers: 2,
+    maxPlayers: 8,
+    isBeta: true,
+    requirements: { allPlayersReady: true, allPlayersConnected: true },
+    genre: ["Drawing", "Word game", "Party", "Guessing"],
+    difficulty: "Easy",
+    banner: "/games/banners/draw-n-guess.webp",
+    overview: [
+      "A few circles and a wobbly line might be all it takes. Each round, everyone gets a turn to give clues. Pick a word in private, then draw it live or tell the group what it does, where it lives or how it feels.",
+      "Play starts a three-round match with three choices and two minutes per turn. A letter appears at 40 seconds and another at 80 seconds. In a private room, the host can also change the pace, stick to one clue style or allow your own words.",
+    ],
+    howToPlay: [
+      {
+        step: 1,
+        title: "Pick a secret",
+        description:
+          "You have 20 seconds to pick a word. If time runs out, the first suggestion is selected.",
+      },
+      {
+        step: 2,
+        title: "Give a clue",
+        description:
+          "Switch between Draw and Write while the clock runs. Try the fill bucket, draw a shape or write up to three clues. Everyone sees your words as you type.",
+      },
+      {
+        step: 3,
+        title: "Guess in the chat",
+        description:
+          "Press Enter to guess. A guess one letter off gets a “very close” notice. After you solve, only the drawer and other solvers can see your green messages. Guests guess privately.",
+      },
+      {
+        step: 4,
+        title: "Collect points",
+        description:
+          "A quick solve earns up to 300 points. The clue giver earns 100 points for each solver. Highest total wins.",
+      },
+    ],
+    rulesSummary: [
+      "Everyone gives one clue per round. A turn ends when everyone solves it or time runs out.",
+      "A word offered once stays out of the deck for the rest of the match.",
+      "Up to three letters appear as time passes. Short words always keep at least one letter hidden.",
+      "Spaces and capitalization do not affect guesses. Never spell out the answer on the canvas.",
+      "Chat while the next player picks a word. During play, tap a thumb to rate the drawing. Votes don’t affect scores.",
+    ],
+    controls: [
+      { key: "Drag / Touch", action: "Draw a line or stretch a shape" },
+      { key: "Tap", action: "Choose a preset color or fill an area" },
+      { key: "Ctrl / ⌘ + Z", action: "Undo the last mark. Add Shift to redo." },
+      { key: "Enter", action: "Send a guess or a written clue" },
+    ],
+    screenshots: [
+      {
+        url: "/games/ss/draw-n-guess/gameplay.webp",
+        title: "Your turn to draw",
+        caption: "Build a picture with brushes, shapes and a splash of color.",
+      },
+      {
+        url: "/games/ss/draw-n-guess/guess.webp",
+        title: "Beat the clock",
+        caption:
+          "Watch the sketch come together and send a guess in the room chat.",
+      },
+      {
+        url: "/games/ss/draw-n-guess/write.webp",
+        title: "Say it another way",
+        caption:
+          "Follow each sentence live and guess before the writer finishes.",
+      },
+      {
+        url: "/games/ss/draw-n-guess/recap.webp",
+        title: "See who solved it",
+        caption: "Check the points earned on this word before the next turn.",
+      },
+    ],
+  },
   bowling: {
     slug: "bowling",
     name: "Bowling",

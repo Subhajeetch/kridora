@@ -1,0 +1,159 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { connect, setupWorker, signIn } from "../helpers/worker.mjs";
+
+setupWorker();
+const gameSlug = "draw-n-guess";
+const read = async (socket) =>
+  (await socket.send(gameSlug + ":get-state")).data;
+const send = (socket, data) => socket.send(gameSlug + ":action", data);
+
+test("private guesses never enter room history, even on a second socket", async (t) => {
+  const guest = await signIn();
+  const login = () =>
+    signIn("sign-up/email", {
+      email: crypto.randomUUID() + "@example.org",
+      password: crypto.randomUUID(),
+    });
+  const account = await login();
+  const host = await connect(t, await login());
+  const visitor = await connect(t, guest);
+  const member = await connect(t, account);
+  const observer = await connect(t, await login());
+  const { code } = (await host.send("room:create", { gameSlug })).data;
+  for (const player of [member, observer, visitor]) {
+    assert.ok((await player.send("room:join", { code })).ok);
+    await player.send("room:set-ready", { ready: true });
+  }
+  assert.ok((await host.send("room:start")).ok);
+  const settings = (await read(host)).settings;
+  assert.ok(
+    (
+      await send(host, {
+        type: "settings",
+        settings: { ...settings, custom: true },
+      })
+    ).ok,
+  );
+  assert.ok((await send(host, { type: "start" })).ok);
+  const { turn, choices } = await read(host);
+  assert.equal(choices.length, 3);
+  assert.deepEqual((await read(member)).choices, []);
+  const word = "purple hat";
+  assert.ok(
+    (await send(observer, { type: "room", turn, text: "Good luck!" })).ok,
+  );
+  assert.ok((await send(host, { type: "pick", word, turn })).ok);
+  assert.ok((await send(member, { type: "vote", turn, vote: "like" })).ok);
+  assert.ok((await send(observer, { type: "vote", turn, vote: "dislike" })).ok);
+  const reactions = (await read(host)).votes.reactions;
+  assert.deepEqual(
+    reactions.map((r) => r.vote),
+    ["like", "dislike"],
+  );
+  assert.equal(reactions[0].userId, account.user.id);
+  assert.deepEqual((await read(visitor)).votes.reactions, reactions);
+  assert.ok((await send(host, { type: "mode", mode: "write", turn })).ok);
+  assert.ok(
+    (await send(host, { type: "preview", turn, index: 0, text: "Wear me" })).ok,
+  );
+  assert.equal((await read(observer)).draft, "Wear me");
+  await read(visitor);
+  assert.ok(
+    visitor.events.some(
+      (e) => e.event === "draw-n-guess:update" && e.data.text === "Wear me",
+    ),
+  );
+  assert.equal(
+    (
+      await send(host, {
+        type: "preview",
+        turn,
+        index: 0,
+        text: "A purple hat",
+      })
+    ).error.code,
+    "VALIDATION_ERROR",
+  );
+  assert.equal(
+    (await send(host, { type: "clue", turn, text: "A purple-hat" })).error.code,
+    "VALIDATION_ERROR",
+  );
+  assert.ok(
+    (await send(host, { type: "clue", turn, text: "Wear me on your head" })).ok,
+  );
+  assert.equal(
+    (await send(observer, { type: "guess", turn, text: "purple hot" })).data,
+    "miss",
+  );
+  assert.equal(
+    (await send(member, { type: "guess", turn, text: "Purplehat" })).data,
+    "correct",
+  );
+  const chat = { type: "chat", turn, text: "Excellent sketch" };
+  assert.equal((await send(observer, chat)).error.code, "FORBIDDEN");
+  assert.equal((await send(visitor, chat)).error.code, "ACCOUNT_REQUIRED");
+  assert.ok((await send(member, chat)).ok);
+  assert.ok((await send(host, { ...chat, text: "Thanks!" })).ok);
+  const reconnected = await connect(t, account);
+  for (const socket of [host, member, reconnected]) {
+    assert.deepEqual(
+      (await read(socket)).messages.map((m) => m.text),
+      ["Excellent sketch", "Thanks!"],
+    );
+  }
+  for (const socket of [observer, visitor]) {
+    assert.deepEqual((await read(socket)).messages, []);
+    assert.ok(!JSON.stringify(socket.events).includes("Excellent sketch"));
+    assert.ok(!JSON.stringify(socket.events).includes("Thanks!"));
+  }
+  for (const socket of [member, observer, reconnected]) {
+    const view = await read(socket);
+    const history = (await socket.send("room:chat-history")).data;
+    assert.deepEqual(view.closeIds, [history.at(-1).id]);
+    assert.deepEqual(view.votes.reactions, reactions);
+    assert.equal(view.word, "______ ___");
+    assert.deepEqual(view.clues, ["Wear me on your head"]);
+    assert.deepEqual(
+      history.map((m) => m.text),
+      ["Good luck!", "purple hot"],
+    );
+    assert.ok(
+      !JSON.stringify(socket.events).toLowerCase().includes("purple hat"),
+    );
+  }
+  await host.send("room:leave");
+  assert.equal((await read(member)).phase, "reveal");
+});
+
+test("matched games launch directly and guests can solve without chat permissions", async (t) => {
+  const [a, b] = await Promise.all([signIn(), signIn()]);
+  const artist = await connect(t, a);
+  const solver = await connect(t, b);
+  for (const player of [artist, solver])
+    assert.ok(
+      (await player.send("matchmaking:join", { gameSlug, allowMinimum: true }))
+        .ok,
+    );
+  const s = await read(artist);
+  assert.equal(s.phase, "choose");
+  assert.equal(s.settings.custom, false);
+  assert.equal(s.settings.rounds, 3);
+  assert.equal(s.settings.seconds, 120);
+  assert.equal(
+    (await send(artist, { type: "start" })).error.code,
+    "MATCH_RESTRICTED",
+  );
+  const word = s.choices[0];
+  assert.ok((await send(artist, { type: "pick", turn: s.turn, word })).ok);
+  assert.equal(
+    (await send(solver, { type: "guess", text: word, turn: s.turn })).data,
+    "correct",
+  );
+  assert.equal((await read(solver)).phase, "reveal");
+  assert.equal(
+    (await solver.send("room:chat-history")).error.code,
+    "ACCOUNT_REQUIRED",
+  );
+  await solver.send("room:leave");
+});
