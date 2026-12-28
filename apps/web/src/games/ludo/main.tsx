@@ -66,7 +66,7 @@ const EMOTE_DURATION_MS = 2000;
 export default function LudoGame({ room, userId }: GameComponentProps) {
   const audio = useAudioSettings();
   const { setActiveRoom } = useRealtime();
-  const { onBackToRoom, playerCount, maxPlayers, roomCode, game } =
+  const { onBackToRoom, playerCount, maxPlayers, roomCode, game, isSpectator } =
     useInGameRoom();
   const { isMuted, toggleMute } = useGameAudio();
 
@@ -863,6 +863,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
       <div className="relative z-10 flex h-full min-h-0 min-w-0 flex-1 flex-col items-center justify-center pt-[60px] pb-[calc(200px+env(safe-area-inset-bottom,0px))] min-[421px]:pb-[calc(212px+env(safe-area-inset-bottom,0px))] md:pt-[68px] md:pb-4 lg:pb-5">
         {/* Floating In-Game HUD Bar (centered cleanly over the play arena) */}
         <header
+          style={isSpectator ? { display: "none" } : undefined}
           role="region"
           aria-label="In-Game Controls"
           className="pointer-events-auto absolute top-2.5 left-1/2 z-30 flex w-[calc(100%-1.25rem)] max-w-2xl -translate-x-1/2 items-center justify-between gap-2 rounded-2xl border border-white/12 bg-[#141624]/85 px-2.5 py-1.5 shadow-[0_8px_32px_rgba(0,0,0,0.65)] backdrop-blur-md select-none sm:top-3.5 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:px-4 sm:py-2"
@@ -1004,7 +1005,9 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
             }
             onRoll={handleRoll}
             onPass={handlePass}
-            onEmote={roomChat.canChat ? handleSendEmote : undefined}
+            onEmote={
+              !isSpectator && roomChat.canChat ? handleSendEmote : undefined
+            }
             activeEmotes={activeEmotes}
             playerAvatars={playerAvatars}
             onOpenChat={!isDesktopChatDocked ? handleOpenChat : undefined}
@@ -1029,7 +1032,9 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
           }
           onRoll={handleRoll}
           onPass={handlePass}
-          onEmote={roomChat.canChat ? handleSendEmote : undefined}
+          onEmote={
+            !isSpectator && roomChat.canChat ? handleSendEmote : undefined
+          }
           activeEmotes={activeEmotes}
           playerAvatars={playerAvatars}
           unreadChatCount={roomChat.unreadCount}
@@ -1057,7 +1062,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
         )}
 
         {/* Pill to reopen Debug Panel when minimized/closed during active debug mode */}
-        {debugEnabled && !debugBoxVisible && (
+        {!isSpectator && debugEnabled && !debugBoxVisible && (
           <button
             type="button"
             onClick={() => setDebugBoxVisible(true)}
@@ -1086,7 +1091,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
       </div>
 
       {/* REGION 2: DOCKED RIGHT-SIDE ROOM CHAT RAIL ON DESKTOP (lg+, 1024px+) */}
-      {roomChat.canChat && isDesktopChatDocked && (
+      {!isSpectator && roomChat.canChat && isDesktopChatDocked && (
         <aside
           aria-label="Room Chat"
           className="relative z-20 flex h-full min-h-0 w-[264px] shrink-0 flex-col border-l border-white/10 bg-[#0f111c]/90 backdrop-blur-xl xl:w-[300px] 2xl:w-[340px]"
@@ -1264,7 +1269,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
       </Dialog>
 
       {/* FLOATING DEBUG CONSOLE (Lazy-loaded on demand only when debug mode is enabled) */}
-      {debugEnabled && debugBoxVisible && (
+      {!isSpectator && debugEnabled && debugBoxVisible && (
         <Suspense fallback={null}>
           <DebugPanel
             state={state}

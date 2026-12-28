@@ -164,6 +164,73 @@ async function profile(account) {
   return (await request("me", account.cookie)).json();
 }
 
+test("account details are private, session-scoped and limited to safe provider fields", async () => {
+  const unauthenticated = await request("me/account");
+  assert.equal(unauthenticated.status, 401);
+  assert.equal((await unauthenticated.json()).error.code, "UNAUTHENTICATED");
+  await denied(await request("me/account", guest.cookie));
+  const response = await request(
+    "me/account?userId=" + friend.user.id,
+    member.cookie,
+  );
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("Cache-Control"), /private, no-store/);
+  const account = await response.json();
+  assert.equal(account.providers.length, 1);
+  const linkedAt = account.providers[0].linkedAt;
+  assert.ok(Number.isFinite(Date.parse(linkedAt)));
+  assert.deepEqual(account, {
+    userId: member.user.id,
+    email: "player@example.org",
+    emailVerified: member.user.emailVerified,
+    providers: [{ providerId: "credential", linkedAt }],
+  });
+  const { user } = await profile(member);
+  const publicView = await (
+    await request("users/" + user.numericId, friend.cookie)
+  ).json();
+  assert.equal(publicView.user.email, undefined);
+  assert.equal(publicView.user.providers, undefined);
+});
+
+test("live presence updates preserve chat notes and expiry, including concurrent edits", async () => {
+  const change = async (patch) => {
+    const response = await request("me/status", friend.cookie, patch, "PATCH");
+    assert.equal(response.status, 200);
+    return (await response.json()).status;
+  };
+  const note = await change({ customText: "Available later" });
+  const idle = await change({ presenceMode: "idle" });
+  assert.equal(idle.presenceMode, "idle");
+  assert.deepEqual(idle.customStatus, note.customStatus);
+  await Promise.all([
+    change({ customText: "In a meeting" }),
+    change({ presenceMode: "offline" }),
+  ]);
+  const { status } = await (await request("me/status", friend.cookie)).json();
+  assert.equal(status.presenceMode, "offline");
+  assert.equal(status.customStatus.text, "In a meeting");
+  assert.equal((await change({ customText: null })).presenceMode, "offline");
+  const unauthStatus = await request(
+    "me/status",
+    undefined,
+    { presenceMode: "idle" },
+    "PATCH",
+  );
+  assert.equal(unauthStatus.status, 401);
+  assert.equal((await unauthStatus.json()).error.code, "UNAUTHENTICATED");
+  for (const input of [
+    { presenceMode: "invalid" },
+    { presenceMode: "online", userId: member.user.id },
+    {},
+    null,
+  ]) {
+    const res = await request("me/status", friend.cookie, input, "PATCH");
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error.code, "VALIDATION_ERROR");
+  }
+});
+
 test("social routes deny guests before payload validation and reject guest recipients", async () => {
   const { cookie } = guest;
   const targetNumericId = (await profile(guest)).user.numericId;

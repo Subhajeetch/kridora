@@ -234,7 +234,7 @@ export function useRoomChat({
   }, [isVisible, messages, seenIds]);
 
   return {
-    canChat: Boolean(userId),
+    canChat: Boolean(normalizedCode),
     messages,
     latestPopup,
     unreadCount,

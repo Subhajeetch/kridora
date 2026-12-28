@@ -569,43 +569,45 @@ export function PocketWarArena({
       )}
 
       {/* Zero-Overlap Mobile & Desktop HUD Overlay */}
-      <ArenaHud
-        telemetry={telemetry}
-        scoreRows={scoreRows}
-        killFeed={killFeed}
-        chatFeed={chatFeed}
-        touchVisual={touchVisual}
-        currentUserId={currentUserId}
-        mapName={mapDef.name}
-        isMobile={isMobile}
-        isFullscreen={isFullscreen}
-        isPaused={isPaused}
-        scoreboardOpen={scoreboardOpen}
-        muted={muted}
-        volumes={volumes}
-        debug={debug}
-        debugCoordToast={debugCoordToast}
-        fps={fps}
-        spectatingName={spectatingRow?.username ?? null}
-        onReload={handleReload}
-        onThrowBomb={handleThrowBomb}
-        onMelee={handleMelee}
-        onPickup={handlePickup}
-        onSwitchWeapon={handleSwitchWeapon}
-        onToggleScope={handleToggleScope}
-        onBindMoveStick={handleBindMoveStick}
-        onBindAimStick={handleBindAimStick}
-        onTogglePause={handleTogglePause}
-        onToggleMute={onToggleMute}
-        onVolumeChange={handleVolumeChange}
-        onToggleFullscreen={onToggleFullscreen}
-        onToggleDebugCollisions={handleToggleDebugCollisions}
-        onToggleDebugSpawns={handleToggleDebugSpawns}
-        onSpectateStep={handleSpectateStep}
-        onOpenChat={onOpenChat}
-        onBackToRoom={matchmade ? undefined : onBackToRoom}
-        onLeaveMatch={onLeaveMatch}
-      />
+      {state.players[currentUserId] && (
+        <ArenaHud
+          telemetry={telemetry}
+          scoreRows={scoreRows}
+          killFeed={killFeed}
+          chatFeed={chatFeed}
+          touchVisual={touchVisual}
+          currentUserId={currentUserId}
+          mapName={mapDef.name}
+          isMobile={isMobile}
+          isFullscreen={isFullscreen}
+          isPaused={isPaused}
+          scoreboardOpen={scoreboardOpen}
+          muted={muted}
+          volumes={volumes}
+          debug={debug}
+          debugCoordToast={debugCoordToast}
+          fps={fps}
+          spectatingName={spectatingRow?.username ?? null}
+          onReload={handleReload}
+          onThrowBomb={handleThrowBomb}
+          onMelee={handleMelee}
+          onPickup={handlePickup}
+          onSwitchWeapon={handleSwitchWeapon}
+          onToggleScope={handleToggleScope}
+          onBindMoveStick={handleBindMoveStick}
+          onBindAimStick={handleBindAimStick}
+          onTogglePause={handleTogglePause}
+          onToggleMute={onToggleMute}
+          onVolumeChange={handleVolumeChange}
+          onToggleFullscreen={onToggleFullscreen}
+          onToggleDebugCollisions={handleToggleDebugCollisions}
+          onToggleDebugSpawns={handleToggleDebugSpawns}
+          onSpectateStep={handleSpectateStep}
+          onOpenChat={onOpenChat}
+          onBackToRoom={matchmade ? undefined : onBackToRoom}
+          onLeaveMatch={onLeaveMatch}
+        />
+      )}
 
       {/* Ludo-style Offline / Last-Player Wait Screen (stays strictly inside room on leave) */}
       {effectiveSoloWaitEndsAt !== null &&

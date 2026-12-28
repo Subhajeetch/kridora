@@ -216,6 +216,7 @@ export class PocketWarNetClient {
     callbacks: NetClientCallbacks,
   ) {
     this.localUserId = localUserId;
+    this.localAlive = Boolean(initialState.players[localUserId]);
     this.rules = { ...DEFAULT_POCKET_WAR_SETTINGS, ...initialState.settings };
     this.callbacks = callbacks;
     this.map = MAP_CATALOG[initialState.settings.mapId];
@@ -561,6 +562,7 @@ export class PocketWarNetClient {
     shootPressed = false,
     flushMovement = false,
   ): void {
+    if (!this.rosterMeta.has(this.localUserId)) return;
     const wState = this.resolveLocalWeaponState(frame, nowEpochMs);
     const wDef = WEAPON_CATALOG[wState.weaponId];
     const canLocalShootNow =

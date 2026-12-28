@@ -16,6 +16,9 @@ export interface InternalRoom {
   /** Explicit lifecycle of the match inside this room (`idle` | `playing` | `ended`). */
   gameStatus: GameStatus;
   players: RoomPlayer[];
+  spectators: RoomPlayer[];
+  /** Only profile-based spectators are scoped to a single player and match. */
+  watchTargets: Record<string, string>;
   bannedUserIds: string[];
   bannedPlayers: RoomBannedPlayer[];
   createdAt: number;

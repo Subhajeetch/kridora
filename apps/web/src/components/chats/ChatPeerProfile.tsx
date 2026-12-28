@@ -1,3 +1,4 @@
+import { ActivityCard } from "@/components/profile/GameActivity";
 import type { ConversationDTO, MutualFriendDTO } from "@kridora/shared";
 import {
   AlertCircle,
@@ -472,6 +473,9 @@ export function ChatPeerProfile({
             </div>
           )}
 
+          {enabled && !isBlockedEitherWay && (
+            <ActivityCard numericId={peer.numericId} />
+          )}
           {/* Bio / 24h Status Note */}
           {activeCustomStatus && (
             <div className="rounded-2xl border border-[#7c4e2e]/10 bg-white px-3.5 py-3 shadow-[0_6px_18px_-14px_rgba(124,68,32,0.12)]">

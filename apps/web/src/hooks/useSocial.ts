@@ -52,6 +52,7 @@ interface SocialStoreState {
   error: string | null;
   statusLoading: boolean;
   statusLoaded: boolean;
+  statusError: string | null;
   quickStatusOpen: boolean;
 }
 
@@ -69,6 +70,7 @@ const EMPTY_STATE: SocialStoreState = {
   error: null,
   statusLoading: false,
   statusLoaded: false,
+  statusError: null,
   quickStatusOpen: false,
 };
 
@@ -225,11 +227,19 @@ export async function loadMyStatus(
     return inFlightStatus.promise;
   }
 
-  setStore({ userId, statusLoading: true });
+  setStore({ userId, statusLoading: true, statusError: null });
 
   const promise = fetchMyStatusApi()
     .then((status) => {
-      if (store.userId !== userId) return;
+      if (store.userId !== userId || inFlightStatus?.promise !== promise)
+        return;
+      if (
+        store.myStatus &&
+        Date.parse(store.myStatus.updatedAt) > Date.parse(status.updatedAt)
+      ) {
+        setStore({ statusLoading: false });
+        return;
+      }
       setStore({
         myStatus: {
           ...status,
@@ -239,9 +249,16 @@ export async function loadMyStatus(
         statusLoaded: true,
       });
     })
-    .catch(() => {
-      if (store.userId !== userId) return;
-      setStore({ statusLoading: false });
+    .catch((err) => {
+      if (store.userId !== userId || inFlightStatus?.promise !== promise)
+        return;
+      setStore({
+        statusLoading: false,
+        statusError:
+          err instanceof Error
+            ? err.message
+            : "Couldn’t load your status. Try again.",
+      });
     })
     .finally(() => {
       if (inFlightStatus?.promise === promise) {
@@ -256,15 +273,20 @@ export async function loadMyStatus(
 export async function saveMyStatus(
   input: UpdateMyStatusInput,
 ): Promise<MyStatusDTO> {
+  const userId = store.userId;
   const updated = await updateMyStatusApi(input);
   const normalized: MyStatusDTO = {
     ...updated,
     customStatus: getActiveCustomStatus(updated.customStatus),
   };
-  setStore({
-    myStatus: normalized,
-    statusLoaded: true,
-  });
+  if (
+    userId &&
+    userId === store.userId &&
+    (!store.myStatus ||
+      Date.parse(store.myStatus.updatedAt) <= Date.parse(updated.updatedAt))
+  ) {
+    setStore({ myStatus: normalized, statusLoaded: true, statusError: null });
+  }
   return normalized;
 }
 
@@ -431,8 +453,14 @@ export function useSocialRealtimeSync() {
     }
 
     function onSelfStatusUpdated(payload: MyStatusDTO) {
-      if (store.userId !== activeUserId) return;
+      if (
+        store.userId !== activeUserId ||
+        (store.myStatus &&
+          Date.parse(payload.updatedAt) < Date.parse(store.myStatus.updatedAt))
+      )
+        return;
       setStore({
+        statusError: null,
         myStatus: {
           ...payload,
           customStatus: getActiveCustomStatus(payload.customStatus),
@@ -519,6 +547,7 @@ export function useSocial() {
     initialized: isMatched ? snapshot.initialized : false,
     error: isMatched ? snapshot.error : null,
     statusLoading: isMatched ? snapshot.statusLoading : false,
+    statusError: isMatched ? snapshot.statusError : null,
     refresh,
     saveMyStatus,
     sendFriendRequest: sendFriendRequestAction,

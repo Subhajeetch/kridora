@@ -1,8 +1,7 @@
-import { SocialAccountPrompt } from "@/components/social/SocialAccountPrompt";
 import type { ProfileSectionId } from "./profile-sections";
 import type { ProfileSectionContext } from "./profile-types";
 import { AudioSettingsSection } from "./sections/AudioSettingsSection";
-import { LiveStatusSection } from "./sections/LiveStatusSection";
+import { AccountSection } from "./sections/AccountSection";
 import { PlayerStatsSection } from "./sections/PlayerStatsSection";
 import { ProfileOverviewSection } from "./sections/ProfileOverviewSection";
 import { SecuritySection } from "./sections/SecuritySection";
@@ -17,24 +16,21 @@ export function ProfileSectionContent({
   sectionId,
   context,
 }: ProfileSectionContentProps) {
-  if (context.identity.isGuest && sectionId === "status") {
-    return (
-      <SocialAccountPrompt
-        feature={sectionId}
-        isGuest
-        onAuth={context.onOpenAuthDialog}
-      />
-    );
-  }
   switch (sectionId) {
     case "overview":
-      return <ProfileOverviewSection {...context} />;
-    case "status":
-      return <LiveStatusSection {...context} />;
+      return <ProfileOverviewSection key={context.identity.id} {...context} />;
+    case "account":
+      return (
+        <AccountSection
+          key={context.identity.id}
+          identity={context.identity}
+          onOpenAuthDialog={context.onOpenAuthDialog}
+        />
+      );
     case "sessions":
       return <SessionsSection {...context} />;
     case "security":
-      return <SecuritySection {...context} />;
+      return <SecuritySection key={context.identity.id} {...context} />;
     case "stats":
       return <PlayerStatsSection {...context} />;
     case "audio":

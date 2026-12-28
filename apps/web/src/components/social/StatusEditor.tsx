@@ -1,8 +1,4 @@
-import {
-  CUSTOM_STATUS_MAX_LENGTH,
-  type MyStatusDTO,
-  type PresenceMode,
-} from "@kridora/shared";
+import { CUSTOM_STATUS_MAX_LENGTH, type MyStatusDTO } from "@kridora/shared";
 import { Clock3, Loader2, Trash2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -14,34 +10,21 @@ import {
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
-const presenceOptions = [
-  { mode: "online", label: "Online", dot: "bg-emerald-500" },
-  { mode: "idle", label: "Idle", dot: "bg-amber-400" },
-  { mode: "offline", label: "Offline", dot: "bg-[#a39489]" },
-] as const;
-
 interface StatusEditorProps {
   status: MyStatusDTO | null;
-  showPresence?: boolean;
   onSaved?: () => void;
 }
 
-export function StatusEditor({
-  status,
-  showPresence,
-  onSaved,
-}: StatusEditorProps) {
+export function StatusEditor({ status, onSaved }: StatusEditorProps) {
   const noteId = useId();
   const [now, setNow] = useState(() => Date.now());
   const [draft, setDraft] = useState<string | null>(null);
-  const [mode, setMode] = useState<PresenceMode | null>(null);
   const [saving, setSaving] = useState<"save" | "clear" | null>(null);
   const current = getActiveCustomStatus(status?.customStatus, now);
   const text = draft ?? current?.text ?? "";
   const cleaned = text.replace(/\s+/g, " ").trim();
   const noteChanged = cleaned !== (current?.text ?? "");
   const removingNote = !!current && !cleaned;
-  const presenceChanged = mode !== null && mode !== status?.presenceMode;
   const remaining =
     current && !noteChanged
       ? formatStatusTimeRemaining(current.expiresAt, now)
@@ -54,21 +37,12 @@ export function StatusEditor({
   }, [current]);
 
   async function submit(clear: boolean) {
-    if (saving || (!clear && !noteChanged && !presenceChanged)) return;
+    if (saving || (!clear && !noteChanged)) return;
     setSaving(clear ? "clear" : "save");
     try {
-      // Sending unchanged text would restart the 24-hour timer on a presence change.
-      await saveMyStatus(
-        clear
-          ? { customText: null }
-          : {
-              ...(presenceChanged ? { presenceMode: mode } : {}),
-              ...(noteChanged ? { customText: cleaned || null } : {}),
-            },
-      );
+      await saveMyStatus({ customText: clear ? null : cleaned || null });
       setNow(Date.now());
       setDraft(null);
-      if (!clear) setMode(null);
       toast.success(
         clear || removingNote ? "Status cleared." : "Status updated.",
       );
@@ -92,51 +66,8 @@ export function StatusEditor({
         void submit(false);
       }}
     >
-      {showPresence && (
-        <fieldset
-          disabled={!!saving}
-          className="space-y-3 border-b border-border pb-6"
-        >
-          <legend className="font-display text-lg font-semibold">
-            Appear as
-          </legend>
-          <div className="grid grid-cols-3 gap-1 rounded-full bg-secondary p-1">
-            {presenceOptions.map((option) => {
-              const selected =
-                (mode ?? status?.presenceMode ?? "online") === option.mode;
-              return (
-                <button
-                  key={option.mode}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => {
-                    setMode(option.mode);
-                  }}
-                  className={cn(
-                    "flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-2 sm:text-sm",
-                    selected
-                      ? "bg-white text-foreground shadow-xs"
-                      : "text-[#68584e] hover:bg-white/50",
-                  )}
-                >
-                  <span className={cn("size-2 rounded-full", option.dot)} />
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
-        </fieldset>
-      )}
-
       <div>
-        <label
-          htmlFor={noteId}
-          className={
-            showPresence
-              ? "mb-3 block font-display text-lg font-semibold"
-              : "sr-only"
-          }
-        >
+        <label htmlFor={noteId} className="sr-only">
           Status note
         </label>
         <div className="rounded-[20px] border border-input bg-[#fcf8f4] px-4 pt-4 pb-3 transition-colors focus-within:border-primary/65 focus-within:bg-white focus-within:ring-4 focus-within:ring-primary/10">
@@ -144,7 +75,7 @@ export function StatusEditor({
             id={noteId}
             aria-describedby={noteId + "-expiry"}
             rows={3}
-            autoFocus={!showPresence}
+            autoFocus
             enterKeyHint="done"
             placeholder="What’s on your mind?"
             maxLength={CUSTOM_STATUS_MAX_LENGTH}
@@ -203,13 +134,13 @@ export function StatusEditor({
         )}
         <Button
           type="submit"
-          disabled={!!saving || (!noteChanged && !presenceChanged)}
-          className={cn("h-11", showPresence ? "sm:min-w-36" : "flex-1")}
+          disabled={!!saving || !noteChanged}
+          className="h-11 flex-1"
         >
           {saving === "save" && <Loader2 className="size-4 animate-spin" />}
           {saving === "save"
             ? "Saving…"
-            : removingNote && !presenceChanged
+            : removingNote
               ? "Clear status"
               : "Save status"}
         </Button>

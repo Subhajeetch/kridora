@@ -335,67 +335,52 @@ export async function upsertUserStatus(
     customText?: string | null;
   },
 ): Promise<ResolvedUserStatus> {
-  const existing = await getUserStatus(db, userId);
-  const now = new Date();
-
-  const nextPresenceMode: PresenceMode =
-    input.presenceMode ?? existing.presenceMode;
-
-  let nextCustomText: string | null = existing.customStatus?.text ?? null;
-  let nextExpiresAt: Date | null = existing.customStatus?.expiresAt ?? null;
-
-  if (input.customText !== undefined) {
-    if (input.customText === null) {
-      nextCustomText = null;
-      nextExpiresAt = null;
-    } else {
-      const cleaned = input.customText.replace(/\s+/g, " ").trim();
-      if (!cleaned) {
-        nextCustomText = null;
-        nextExpiresAt = null;
-      } else {
-        if (cleaned.length > CUSTOM_STATUS_MAX_LENGTH) {
-          throw new SocialServiceError(
-            "VALIDATION_ERROR",
-            `Status note must be at most ${CUSTOM_STATUS_MAX_LENGTH} characters.`,
-          );
-        }
-        nextCustomText = cleaned;
-        nextExpiresAt = new Date(now.getTime() + CUSTOM_STATUS_TTL_MS);
-      }
-    }
+  if (input.presenceMode === undefined && input.customText === undefined) {
+    throw new SocialServiceError(
+      "VALIDATION_ERROR",
+      "Provide a presence mode or status note to update.",
+    );
   }
+  const now = new Date();
+  const note = input.customText?.replace(/\s+/g, " ").trim() || null;
+  if (note && note.length > CUSTOM_STATUS_MAX_LENGTH) {
+    throw new SocialServiceError(
+      "VALIDATION_ERROR",
+      `Status note must be at most ${CUSTOM_STATUS_MAX_LENGTH} characters.`,
+    );
+  }
+  // Presence and chat notes can be changed in separate tabs. Only write the
+  // requested fields so a presence change never resets the note or its expiry.
+  const patch = {
+    ...(input.presenceMode !== undefined && {
+      presenceMode: input.presenceMode,
+    }),
+    ...(input.customText !== undefined && {
+      customText: note,
+      customTextExpiresAt: note
+        ? new Date(now.getTime() + CUSTOM_STATUS_TTL_MS)
+        : null,
+    }),
+    updatedAt: now,
+  };
 
   const [saved] = await db
     .insert(userStatuses)
-    .values({
-      userId,
-      presenceMode: nextPresenceMode,
-      customText: nextCustomText,
-      customTextExpiresAt: nextExpiresAt,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: userStatuses.userId,
-      set: {
-        presenceMode: nextPresenceMode,
-        customText: nextCustomText,
-        customTextExpiresAt: nextExpiresAt,
-        updatedAt: now,
-      },
-    })
+    .values({ userId, ...patch })
+    .onConflictDoUpdate({ target: userStatuses.userId, set: patch })
     .returning();
 
+  if (!saved) throw new Error("Status update did not return a row.");
   const activeCustom = extractActiveCustomStatus(
-    saved?.customText ?? nextCustomText,
-    saved?.customTextExpiresAt ?? nextExpiresAt,
+    saved.customText,
+    saved.customTextExpiresAt,
     now.getTime(),
   );
 
   return {
-    presenceMode: saved?.presenceMode ?? nextPresenceMode,
+    presenceMode: saved.presenceMode,
     customStatus: activeCustom,
-    updatedAt: saved?.updatedAt ?? now,
+    updatedAt: saved.updatedAt,
   };
 }
 

@@ -1,10 +1,10 @@
+import { LiveStatusSection } from "./LiveStatusSection";
+import { ActivityCard, ActivityPreferences } from "../GameActivity";
 import { DISPLAY_NAME_MAX_LENGTH } from "@kridora/shared";
 import {
-  AlertCircle,
   ArrowUpRight,
   Camera,
   Images,
-  Check,
   Coins,
   Zap,
   Copy,
@@ -12,7 +12,6 @@ import {
   Gamepad2,
   Hash,
   Loader2,
-  Mail,
   Palette,
   Pencil,
   Trophy,
@@ -20,7 +19,6 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { GoogleIcon } from "@/components/AuthPanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -30,7 +28,6 @@ import {
 import { invalidateProfileCache } from "@/hooks/useProfile";
 import { useProfileMedia } from "@/hooks/useProfileMedia";
 import { invalidatePublicProfileCache } from "@/hooks/usePublicProfile";
-import { authClient } from "@/lib/auth-client";
 import {
   getPlayerInitial,
   updatePlayerDisplayName,
@@ -41,18 +38,11 @@ import { formatMemberFullDate } from "@/lib/user-profile";
 import { AvatarPickerDialog } from "../AvatarPickerDialog";
 import { BannerPickerDialog } from "../BannerPickerDialog";
 import { GuestProgressPrompt } from "../GuestProgressPrompt";
-import { formatSessionTimestamp } from "../profile-helpers";
 import type { ProfileSectionContext } from "../profile-types";
-
-interface LinkedAccountItem {
-  id: string;
-  providerId: string;
-  accountId: string;
-  createdAt: Date | string;
-}
 
 export function ProfileOverviewSection({
   identity,
+  social,
   me,
   refreshProfile,
   refetchSession,
@@ -65,9 +55,6 @@ export function ProfileOverviewSection({
   const [isEditingName, setIsEditingName] = useState(false);
   const [nameInput, setNameInput] = useState("");
   const [savingName, setSavingName] = useState(false);
-
-  const [accounts, setAccounts] = useState<LinkedAccountItem[] | null>(null);
-  const [accountsError, setAccountsError] = useState<string | null>(null);
 
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [bannerPickerOpen, setBannerPickerOpen] = useState(false);
@@ -89,35 +76,6 @@ export function ProfileOverviewSection({
   useEffect(() => {
     if (mediaError) toast.error(mediaError);
   }, [mediaError]);
-
-  useEffect(() => {
-    if (accountsError) toast.error(accountsError);
-  }, [accountsError]);
-
-  useEffect(() => {
-    if (identity.isGuest) return;
-    let active = true;
-    void authClient
-      .listAccounts()
-      .then((res) => {
-        if (!active) return;
-        if (res.error) {
-          setAccountsError(
-            res.error.message || "Could not load linked sign-in methods.",
-          );
-          return;
-        }
-        setAccounts(res.data ?? []);
-        setAccountsError(null);
-      })
-      .catch(() => {
-        if (!active) return;
-        setAccountsError("Could not load linked sign-in methods.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [identity.id, identity.isGuest]);
 
   const hasAvatar = Boolean(
     identity.image && failedAvatarSrc !== identity.image,
@@ -514,77 +472,13 @@ export function ProfileOverviewSection({
           <GuestProgressPrompt onOpenAuthDialog={onOpenAuthDialog} />
         ) : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-5 text-sm">
-              <span className="flex min-w-0 items-center gap-2 font-medium">
-                <Mail className="size-4 shrink-0 text-primary" />
-                <span className="truncate">
-                  {identity.email || "Email not provided"}
-                </span>
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {identity.isVerified
-                  ? "Email verified"
-                  : "Pending verification"}
-              </span>
-            </div>
-            <h2 className="mt-5 text-sm font-semibold">Connected accounts</h2>
-            {accountsError ? (
-              <div
-                role="alert"
-                className="flex items-center gap-2 py-3 text-xs text-rose-700"
-              >
-                <AlertCircle className="size-4 shrink-0" />
-                <span>{accountsError}</span>
+            {identity.numericId && (
+              <div className="mb-3 empty:hidden">
+                <ActivityCard numericId={identity.numericId} />
               </div>
-            ) : accounts === null ? (
-              <div className="space-y-3 py-2">
-                <div className="h-10 w-64 animate-pulse rounded-xl bg-[#f7efe7]" />
-              </div>
-            ) : accounts.length === 0 ? (
-              <p className="py-3 text-xs text-muted-foreground">
-                No linked sign-in methods found.
-              </p>
-            ) : (
-              <ul className="divide-y divide-[#7c4e2e]/10">
-                {accounts.map((acc) => {
-                  const isGoogle = acc.providerId === "google";
-                  const isCredential = acc.providerId === "credential";
-                  return (
-                    <li
-                      key={acc.id}
-                      className="flex flex-wrap items-center justify-between gap-3 py-3.5"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span className="grid size-8 shrink-0 place-items-center text-[#5e5149]">
-                          {isGoogle ? (
-                            <GoogleIcon className="size-4.5" />
-                          ) : (
-                            <Mail className="size-4 text-primary" />
-                          )}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="truncate font-display text-sm font-semibold text-foreground">
-                            {isGoogle
-                              ? "Google"
-                              : isCredential
-                                ? "Email & Password"
-                                : acc.providerId}
-                          </p>
-                          <p className="truncate text-[11px] text-muted-foreground">
-                            Linked {formatSessionTimestamp(acc.createdAt)}
-                          </p>
-                        </div>
-                      </div>
-
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#dcf5e4] px-2.5 py-0.5 text-[11px] font-semibold text-[#1b6b3a]">
-                        <Check className="size-3" />
-                        <span>Connected</span>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
             )}
+            <LiveStatusSection social={social} />
+            <ActivityPreferences />
           </>
         )}
       </div>

@@ -3,6 +3,7 @@ import type { AckFn, ErrorPayload } from "./errors";
 import type { NotificationDTO } from "./notifications";
 import type {
   MatchmakingState,
+  GameActivity,
   MatchEndedEvent,
   RoomChatMessage,
   RoomChatSendPayload,
@@ -65,6 +66,18 @@ export type BowlingRollPayload = z.input<typeof bowlingRollSchema>;
 export const setReadySchema = z.object({ ready: z.boolean() });
 export const targetPlayerSchema = z.object({
   userId: z.string().min(1).max(128),
+});
+export const changeSeatSchema = targetPlayerSchema.extend({
+  role: z.enum(["player", "spectator"]),
+  swapUserId: z.string().min(1).max(128).optional(),
+});
+export const activitySettingsSchema = z.strictObject({
+  activityVisibility: z.enum(["off", "friends", "public"]),
+  letFriendsSpectate: z.boolean(),
+});
+export type ActivitySettings = z.infer<typeof activitySettingsSchema>;
+export const activityTargetSchema = z.strictObject({
+  numericId: z.string().regex(/^\d{4,10}$/, "Enter a valid player ID."),
 });
 export const ludoMoveSchema = z.object({
   tokenIndex: z.number().int().min(0).max(3),
@@ -220,6 +233,26 @@ export interface ClientToServerEvents {
     payload: BowlingRollPayload,
     ack: AckFn<BowlingState>,
   ) => void;
+  "activity:settings": (
+    payload: EmptyPayload,
+    ack: AckFn<ActivitySettings>,
+  ) => void;
+  "activity:update": (
+    payload: ActivitySettings,
+    ack: AckFn<ActivitySettings>,
+  ) => void;
+  "activity:get": (
+    payload: z.input<typeof activityTargetSchema>,
+    ack: AckFn<GameActivity | null>,
+  ) => void;
+  "activity:spectate": (
+    payload: z.input<typeof activityTargetSchema>,
+    ack: AckFn<RoomSnapshot>,
+  ) => void;
+  "room:change-seat": (
+    payload: z.input<typeof changeSeatSchema>,
+    ack: AckFn<RoomSnapshot>,
+  ) => void;
   "room:create": (payload: CreateRoomPayload, ack: AckFn<RoomSnapshot>) => void;
   "room:join": (payload: JoinRoomPayload, ack: AckFn<RoomSnapshot>) => void;
   "matchmaking:join": (
@@ -351,6 +384,7 @@ export interface ServerToClientEvents {
   "matchmaking:state": (state: MatchmakingState | null) => void;
   "matchmaking:error": (error: ErrorPayload) => void;
   "matchmaking:ended": (data: MatchEndedEvent) => void;
+  "spectating:ended": (payload: { message: string }) => void;
   /** Full room state. Sent after every change and when a socket (re)connects while the user is in a room. */
   "room:state": (room: RoomSnapshot) => void;
   /** Ephemeral room chat message broadcast to every member of the current room (lobby + in-game). */

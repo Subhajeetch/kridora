@@ -8,6 +8,7 @@ import {
   OWNER_TRANSFER_DELAY_MS,
   PLAYER_DISCONNECT_GRACE_MS,
   ROOM_CHAT_MAX_HISTORY,
+  MAX_SPECTATORS,
   sanitizeRoomChatText,
   type AppEnvironment,
   type EffectivePresence,
@@ -29,6 +30,25 @@ import { ApiError } from "../lib/errors";
 import { sanitizePublicImageUrl } from "../lib/rate-limit";
 import type { Env } from "../types";
 import type { InternalRoom } from "./types";
+
+export function roomMembers(room: InternalRoom) {
+  return [...room.players, ...room.spectators];
+}
+
+function assertSpectatorSpace(room: InternalRoom, count = 1) {
+  if (room.spectators.length + count > MAX_SPECTATORS)
+    throw new ApiError(
+      "SPECTATORS_FULL",
+      `A room can have at most ${MAX_SPECTATORS} spectators. Free up space first.`,
+    );
+}
+
+function roomIsFull(room: InternalRoom) {
+  return (
+    room.players.length >= getGameDefinition(room.gameSlug).maxPlayers &&
+    room.spectators.length >= MAX_SPECTATORS
+  );
+}
 
 export interface RoomBroadcaster {
   abandonMatch: (id: string) => void;
@@ -68,16 +88,18 @@ export class RoomManager {
       if (!room || room.players.length === 0) {
         continue;
       }
-      for (const p of room.players) {
+      room.spectators ??= [];
+      room.watchTargets ??= {};
+      for (const p of roomMembers(room)) {
         p.connected = activeUserIds.has(p.userId);
         p.presence = this.resolvePresence(p.userId, p.connected);
         this.userToRoom.set(p.userId, code);
         // Live sockets take precedence over timers saved before hibernation.
         if (p.connected) {
           delete room.disconnectDeadlines[p.userId];
-          room.emptyCloseAt = null;
+          if (room.players.includes(p)) room.emptyCloseAt = null;
           if (p.userId === room.ownerId) room.ownerTransferAt = null;
-        } else if (room.matchmade) {
+        } else if (room.matchmade || room.spectators.includes(p)) {
           room.disconnectDeadlines[p.userId] ??=
             Date.now() + PLAYER_DISCONNECT_GRACE_MS;
         }
@@ -155,6 +177,16 @@ export class RoomManager {
         this.destroyRoom(room, true);
         dirty = true;
         continue;
+      }
+
+      for (const spectator of [...room.spectators]) {
+        if (
+          !spectator.connected &&
+          (room.disconnectDeadlines[spectator.userId] ?? Infinity) <= now
+        ) {
+          this.removeSpectator(room, spectator.userId);
+          roomChanged = true;
+        }
       }
 
       if (room.status === "lobby") {
@@ -274,7 +306,7 @@ export class RoomManager {
       return null;
     }
 
-    const player = room.players.find((p) => p.userId === user.id);
+    const player = roomMembers(room).find((p) => p.userId === user.id);
     if (!player) {
       this.userToRoom.delete(user.id);
       return null;
@@ -287,13 +319,14 @@ export class RoomManager {
     player.image = user.image;
     player.isAnonymous = user.isAnonymous;
     delete room.disconnectDeadlines[user.id];
-    room.emptyCloseAt = null;
+    if (room.players.includes(player)) room.emptyCloseAt = null;
 
     if (room.ownerId === user.id) {
       room.ownerTransferAt = null;
     }
 
-    this.notifyPresenceChange(room, Date.now());
+    if (room.players.includes(player))
+      this.notifyPresenceChange(room, Date.now());
     this.broadcastRoomState(room);
     return room;
   }
@@ -305,7 +338,7 @@ export class RoomManager {
     const room = this.rooms.get(code);
     if (!room) return false;
 
-    const player = room.players.find((p) => p.userId === userId);
+    const player = roomMembers(room).find((p) => p.userId === userId);
     if (!player) return false;
 
     const now = Date.now();
@@ -315,7 +348,7 @@ export class RoomManager {
     if (room.ownerId === userId) {
       room.ownerTransferAt = now + OWNER_TRANSFER_DELAY_MS;
     }
-    if (room.status === "lobby") {
+    if (room.status === "lobby" || room.spectators.includes(player)) {
       room.disconnectDeadlines[userId] = now + PLAYER_DISCONNECT_GRACE_MS;
     } else if (room.status === "in_progress") {
       // 3-minute offline grace period during match
@@ -323,10 +356,10 @@ export class RoomManager {
     }
 
     if (!room.players.some((p) => p.connected)) {
-      room.emptyCloseAt = now + EMPTY_ROOM_CLOSE_DELAY_MS;
+      room.emptyCloseAt ??= now + EMPTY_ROOM_CLOSE_DELAY_MS;
     }
 
-    this.notifyPresenceChange(room, now);
+    if (room.players.includes(player)) this.notifyPresenceChange(room, now);
     this.broadcastRoomState(room);
     return true;
   }
@@ -445,7 +478,7 @@ export class RoomManager {
     const room = this.rooms.get(code);
     if (!room) return false;
 
-    const player = room.players.find((p) => p.userId === userId);
+    const player = roomMembers(room).find((p) => p.userId === userId);
     if (!player) return false;
 
     const nextPresence = computeEffectivePresence(
@@ -468,14 +501,18 @@ export class RoomManager {
     const room = this.rooms.get(code);
     if (!room) return false;
 
-    const player = room.players.find((p) => p.userId === userId);
+    const player = roomMembers(room).find((p) => p.userId === userId);
     if (!player) return false;
 
     let changed = false;
     if (patch.name !== undefined && player.name !== patch.name) {
       player.name = patch.name;
       changed = true;
-      if (room.status === "in_progress" && room.gameState !== null) {
+      if (
+        room.players.includes(player) &&
+        room.status === "in_progress" &&
+        room.gameState !== null
+      ) {
         const gameModule = getServerGameModule(room.gameSlug);
         const gameChanged = gameModule.onPlayerRenamed?.(
           room.gameState,
@@ -539,7 +576,7 @@ export class RoomManager {
       playerCount: room.players.length,
       minPlayers: def.minPlayers,
       maxPlayers: def.maxPlayers,
-      isFull: room.players.length >= def.maxPlayers,
+      isFull: roomIsFull(room),
       players: room.players.map((p) => ({
         name: p.name,
         image: sanitizePublicImageUrl(p.image),
@@ -577,7 +614,7 @@ export class RoomManager {
     const code = this.userToRoom.get(userId);
     if (!code) return null;
     const room = this.rooms.get(code);
-    if (!room || room.matchmade) return null;
+    if (!room || room.matchmade || room.watchTargets[userId]) return null;
     const def = getGameDefinition(room.gameSlug);
     return {
       code: room.code,
@@ -585,9 +622,9 @@ export class RoomManager {
       gameSlug: room.gameSlug,
       gameName: def.name,
       status: room.status,
-      isFull: room.players.length >= def.maxPlayers,
+      isFull: roomIsFull(room),
       targetAlreadyInRoom: targetUserId
-        ? room.players.some((p) => p.userId === targetUserId)
+        ? roomMembers(room).some((p) => p.userId === targetUserId)
         : false,
       targetBanned: targetUserId
         ? room.bannedUserIds.includes(targetUserId)
@@ -619,6 +656,11 @@ export class RoomManager {
       this.userToRoom.delete(userId);
       return;
     }
+    if (currentRoom.watchTargets[userId] || currentRoom.matchmade)
+      throw new ApiError(
+        "ALREADY_IN_ROOM",
+        "Leave your current match before joining another.",
+      );
     if (targetRoomCode && currentCode === targetRoomCode) return;
 
     throw new ApiError(
@@ -685,6 +727,8 @@ export class RoomManager {
       status: "lobby",
       gameStatus: "idle",
       players,
+      spectators: [],
+      watchTargets: {},
       bannedUserIds: [],
       bannedPlayers: [],
       createdAt: now,
@@ -782,20 +826,9 @@ export class RoomManager {
       );
     }
 
-    const existingPlayer = room.players.find((p) => p.userId === user.id);
-    if (existingPlayer) {
-      existingPlayer.connected = true;
-      existingPlayer.presence = this.resolvePresence(user.id, true);
-      existingPlayer.numericId =
-        user.numericId ?? existingPlayer.numericId ?? null;
-      existingPlayer.name = user.name;
-      existingPlayer.image = user.image;
-      delete room.disconnectDeadlines[user.id];
-      room.emptyCloseAt = null;
-      if (room.ownerId === user.id) room.ownerTransferAt = null;
-      this.notifyPresenceChange(room, Date.now());
-      this.broadcastRoomState(room);
-      return this.toSnapshot(room);
+    if (roomMembers(room).some((p) => p.userId === user.id)) {
+      this.onUserConnected(user);
+      return this.toSnapshot(room, user.id);
     }
 
     if (room.status !== "lobby") {
@@ -804,28 +837,77 @@ export class RoomManager {
         "A match is already in progress in this room.",
       );
     }
+    if (roomIsFull(room))
+      throw new ApiError(
+        "ROOM_FULL",
+        "All player and spectator spots are taken.",
+      );
+    return this.addMember(
+      room,
+      user,
+      room.players.length >= getGameDefinition(room.gameSlug).maxPlayers,
+    );
+  }
 
-    const def = getGameDefinition(room.gameSlug);
-    if (room.players.length >= def.maxPlayers) {
-      throw new ApiError("ROOM_FULL", "This room is already full.");
-    }
+  watchFriend(
+    user: SocketUser,
+    room: InternalRoom,
+    targetId: string,
+  ): RoomSnapshot {
+    this.assertNotInAnotherRoom(user.id);
+    if (room.bannedUserIds.includes(user.id))
+      throw new ApiError(
+        "BANNED_FROM_ROOM",
+        "You were removed from this room by the owner.",
+      );
+    if (
+      this.rooms.get(room.code) !== room ||
+      room.status !== "in_progress" ||
+      !room.players.some((p) => p.userId === targetId && p.connected)
+    )
+      throw new ApiError(
+        "SPECTATE_UNAVAILABLE",
+        "This match is no longer available to watch.",
+      );
+    assertSpectatorSpace(room);
+    room.watchTargets[user.id] = targetId;
+    return this.addMember(room, user, true);
+  }
 
-    room.players.push({
+  private addMember(room: InternalRoom, user: SocketUser, spectator: boolean) {
+    const roster = spectator ? room.spectators : room.players;
+    roster.push({
       userId: user.id,
       numericId: user.numericId ?? null,
       name: user.name,
       image: user.image,
       isAnonymous: user.isAnonymous,
-      joinedAt: Date.now(),
+      // Keep join order stable across seat swaps even for simultaneous arrivals.
+      joinedAt: Math.max(
+        Date.now(),
+        ...roomMembers(room).map((member) => member.joinedAt + 1),
+      ),
       isReady: false,
       connected: true,
       presence: this.resolvePresence(user.id, true),
     });
-    room.emptyCloseAt = null;
+    if (!spectator) room.emptyCloseAt = null;
     this.userToRoom.set(user.id, room.code);
 
     this.broadcastRoomState(room);
-    return this.toSnapshot(room);
+    return this.toSnapshot(room, user.id);
+  }
+
+  private removeSpectator(room: InternalRoom, id: string) {
+    room.spectators = room.spectators.filter((p) => p.userId !== id);
+    delete room.watchTargets[id];
+    delete room.disconnectDeadlines[id];
+    this.userToRoom.delete(id);
+  }
+
+  stopWatching(room: InternalRoom, id: string, message: string) {
+    this.removeSpectator(room, id);
+    this.broadcaster.sendToUser(id, "spectating:ended", { message });
   }
 
   leaveRoom(userId: string): null {
@@ -835,6 +917,13 @@ export class RoomManager {
     const room = this.rooms.get(code);
     this.userToRoom.delete(userId);
     if (!room) return null;
+
+    if (room.spectators.some((p) => p.userId === userId)) {
+      this.removeSpectator(room, userId);
+      this.broadcaster.sendToUser(userId, "spectating:ended", { message: "" });
+      this.broadcastRoomState(room);
+      return null;
+    }
 
     if (room.matchmade) {
       this.broadcaster.sendToUser(userId, "matchmaking:ended", {
@@ -878,10 +967,15 @@ export class RoomManager {
     if (room.status !== "lobby") {
       throw new ApiError("ROOM_IN_PROGRESS", "Match has already started.");
     }
-    const player = room.players.find((p) => p.userId === userId);
+    const player = roomMembers(room).find((p) => p.userId === userId);
     if (!player) {
       throw new ApiError("NOT_IN_ROOM", "You are not in this room.");
     }
+    if (room.spectators.includes(player))
+      throw new ApiError(
+        "SPECTATOR_ONLY",
+        "Spectators don’t need to ready up.",
+      );
     player.isReady = room.ownerId === userId ? true : ready;
 
     this.broadcastRoomState(room);
@@ -931,12 +1025,15 @@ export class RoomManager {
     if (targetUserId === userId) {
       throw new ApiError("INVALID_TARGET", "You cannot kick yourself.");
     }
-    const target = room.players.find((p) => p.userId === targetUserId);
+    const target = roomMembers(room).find((p) => p.userId === targetUserId);
     if (!target) {
       throw new ApiError("INVALID_TARGET", "Player is not in the room.");
     }
 
-    room.players = room.players.filter((p) => p.userId !== targetUserId);
+    const spectator = room.spectators.includes(target);
+    const external = Boolean(room.watchTargets[targetUserId]);
+    if (spectator) this.removeSpectator(room, targetUserId);
+    else room.players = room.players.filter((p) => p.userId !== targetUserId);
     delete room.disconnectDeadlines[targetUserId];
     if (!room.bannedUserIds.includes(targetUserId)) {
       room.bannedUserIds.push(targetUserId);
@@ -953,12 +1050,12 @@ export class RoomManager {
     }
     this.userToRoom.delete(targetUserId);
 
-    if (room.status === "in_progress") {
+    if (!spectator && room.status === "in_progress") {
       this.handleMidMatchPlayerRemoved(room, targetUserId, Date.now());
     }
 
     this.broadcaster.sendToUser(targetUserId, "room:kicked", {
-      code: room.code,
+      code: external ? "" : room.code,
     });
     if (!room.players.some((p) => p.connected) && room.emptyCloseAt === null) {
       room.emptyCloseAt = Date.now() + EMPTY_ROOM_CLOSE_DELAY_MS;
@@ -999,9 +1096,12 @@ export class RoomManager {
    * to `status: "lobby"` while keeping `matchId` and `gameState` intact so players
    * currently viewing the Victory / Results screen can inspect standings and return cleanly.
    */
-  markMatchEnded(room: InternalRoom): RoomSnapshot {
+  markMatchEnded(
+    room: InternalRoom,
+    outcome?: MatchCompletionOutcome,
+  ): RoomSnapshot {
     if (room.matchmade) {
-      this.destroyRoom(room, true);
+      this.destroyRoom(room, true, outcome);
       return this.toSnapshot(room);
     }
     if (room.gameStatus === "ended" && room.status === "lobby") {
@@ -1032,19 +1132,7 @@ export class RoomManager {
         "MATCH_RESTRICTED",
         "Search again to play another match.",
       );
-    const roomCode = room.code;
-    const matchId = await withDb(this.env, (db) =>
-      createMatch(db, {
-        gameSlug: room.gameSlug,
-        roomCode,
-        playerIds: room.players.map((p) => p.userId),
-      }),
-    );
-
-    if (!this.rooms.has(roomCode)) {
-      return this.toSnapshot(room);
-    }
-
+    const matchId = await this.createPrivateMatch(room);
     room.status = "in_progress";
     room.gameStatus = "playing";
     room.matchId = matchId;
@@ -1103,6 +1191,58 @@ export class RoomManager {
     return this.endMatch(room);
   }
 
+  changeSeat(
+    userId: string,
+    targetId: string,
+    role: "player" | "spectator",
+    swapId?: string,
+  ): RoomSnapshot {
+    const room = this.getRequiredRoomForUser(userId);
+    if (room.ownerId !== userId)
+      throw new ApiError("NOT_ROOM_OWNER", "Only the host can assign seats.");
+    if (room.matchmade || room.status !== "lobby")
+      throw new ApiError(
+        "ROOM_IN_PROGRESS",
+        "Seats can only change between matches.",
+      );
+    const promoting = role === "player";
+    const source = promoting ? room.spectators : room.players;
+    const destination = promoting ? room.players : room.spectators;
+    const target = source.find((p) => p.userId === targetId);
+    const swap = destination.find((p) => p.userId === swapId);
+    if (!target || (swapId && !swap))
+      throw new ApiError(
+        "INVALID_TARGET",
+        "The roster changed. Choose a member again.",
+      );
+    if (targetId === userId || swapId === userId)
+      throw new ApiError(
+        "INVALID_TARGET",
+        "Transfer ownership before moving the host.",
+      );
+    if (!swap) {
+      if (
+        promoting &&
+        room.players.length >= getGameDefinition(room.gameSlug).maxPlayers
+      )
+        throw new ApiError("ROOM_FULL", "Choose a player to swap seats with.");
+      if (!promoting) assertSpectatorSpace(room);
+    }
+    if (room.gameStatus === "ended") this.endMatch(room);
+    source.splice(source.indexOf(target), 1);
+    if (swap) {
+      destination.splice(destination.indexOf(swap), 1);
+      swap.isReady = false;
+      source.push(swap);
+    }
+    target.isReady = false;
+    destination.push(target);
+    for (const list of [source, destination])
+      list.sort((a, b) => a.joinedAt - b.joinedAt);
+    this.broadcastRoomState(room);
+    return this.toSnapshot(room);
+  }
+
   changeGame(userId: string, newSlug: string): RoomSnapshot {
     const room = this.getRequiredRoomForUser(userId);
     if (room.ownerId !== userId) {
@@ -1122,11 +1262,16 @@ export class RoomManager {
     }
 
     const newDef = getGameDefinition(newSlug);
-    if (room.players.length > newDef.maxPlayers) {
-      throw new ApiError(
-        "ROOM_FULL",
-        `${newDef.name} supports at most ${newDef.maxPlayers} players (currently ${room.players.length} in room).`,
-      );
+    const overflow = room.players.length - newDef.maxPlayers;
+    if (overflow > 0) {
+      assertSpectatorSpace(room, overflow);
+      const moved = room.players
+        .filter((p) => p.userId !== room.ownerId)
+        .slice(-overflow);
+      for (const p of moved) p.isReady = false;
+      room.players = room.players.filter((p) => !moved.includes(p));
+      room.spectators.push(...moved);
+      room.spectators.sort((a, b) => a.joinedAt - b.joinedAt);
     }
 
     room.gameSlug = newSlug;
@@ -1162,7 +1307,7 @@ export class RoomManager {
       );
     }
     const def = getGameDefinition(room.gameSlug);
-    if (room.players.length >= def.maxPlayers) {
+    if (roomIsFull(room)) {
       throw new ApiError("ROOM_FULL", "This room is already full.");
     }
 
@@ -1194,7 +1339,7 @@ export class RoomManager {
         `${target.name} was removed from this room and cannot be invited.`,
       );
     }
-    if (room.players.some((p) => p.userId === target.userId)) {
+    if (roomMembers(room).some((p) => p.userId === target.userId)) {
       throw new ApiError(
         "INVALID_TARGET",
         `${target.name} is already in your room.`,
@@ -1212,6 +1357,48 @@ export class RoomManager {
     });
 
     return { ok: true, targetName: target.name };
+  }
+
+  private async createPrivateMatch(room: InternalRoom) {
+    // D1 yields to other socket actions. Never start or pay a different roster
+    // from the one recorded for the match.
+    const { gameSlug, ownerId, matchId: previousMatchId, status } = room;
+    const roster = room.players.map(({ userId, connected, isReady }) => ({
+      userId,
+      connected,
+      isReady,
+    }));
+    const matchId = await withDb(this.env, (db) =>
+      createMatch(db, {
+        gameSlug,
+        roomCode: room.code,
+        playerIds: roster.map((p) => p.userId),
+      }),
+    );
+    if (
+      this.rooms.get(room.code) !== room ||
+      room.gameSlug !== gameSlug ||
+      room.ownerId !== ownerId ||
+      room.status !== status ||
+      room.matchId !== previousMatchId ||
+      room.players.length !== roster.length ||
+      room.players.some((p, i) => {
+        const before = roster[i];
+        return (
+          !before ||
+          before.userId !== p.userId ||
+          before.connected !== p.connected ||
+          before.isReady !== p.isReady
+        );
+      })
+    ) {
+      this.broadcaster.abandonMatch(matchId);
+      throw new ApiError(
+        "ROOM_BUSY",
+        "The room changed while starting. Check the seats and try again.",
+      );
+    }
+    return matchId;
   }
 
   async startGame(userId: string): Promise<RoomSnapshot> {
@@ -1239,14 +1426,7 @@ export class RoomManager {
       );
     }
 
-    const matchId = await withDb(this.env, (db) =>
-      createMatch(db, {
-        gameSlug: room.gameSlug,
-        roomCode: room.code,
-        playerIds: room.players.map((p) => p.userId),
-      }),
-    );
-
+    const matchId = await this.createPrivateMatch(room);
     const gameModule = getServerGameModule(room.gameSlug);
     room.status = "in_progress";
     room.gameStatus = "playing";
@@ -1272,7 +1452,7 @@ export class RoomManager {
       throw new ApiError("VALIDATION_ERROR", "Message cannot be empty.");
     }
 
-    const member = room.players.find((p) => p.userId === user.id);
+    const member = roomMembers(room).find((p) => p.userId === user.id);
     const message: RoomChatMessage = {
       id: `rchat_${Date.now().toString(36)}_${generateSecureToken(6)}`,
       roomCode: room.code,
@@ -1295,21 +1475,43 @@ export class RoomManager {
     return message;
   }
 
-  destroyRoom(room: InternalRoom, notifyClosed: boolean): void {
+  destroyRoom(
+    room: InternalRoom,
+    notifyClosed: boolean,
+    outcome?: MatchCompletionOutcome,
+  ): void {
     getServerGameModule(room.gameSlug).onRoomDestroyed?.(room.code);
     if (room.matchmade) {
       this.broadcaster.broadcastToRoom(room, "matchmaking:ended", {
         gameSlug: room.gameSlug,
-        reason: room.matchCompleted ? "completed" : "abandoned",
+        reason: outcome || room.matchCompleted ? "completed" : "abandoned",
+        ...(outcome && {
+          outcome: {
+            winnerUserId: outcome.winnerUserId,
+            standings: room.players
+              .map(({ userId, name }) => ({
+                userId,
+                name,
+                placement:
+                  outcome.placements?.find((p) => p.userId === userId)
+                    ?.placement ?? (outcome.winnerUserId === userId ? 1 : null),
+              }))
+              .sort(
+                (a, b) => (a.placement ?? Infinity) - (b.placement ?? Infinity),
+              ),
+          },
+        }),
       });
       if (room.matchId && !room.matchCompleted)
         this.broadcaster.abandonMatch(room.matchId);
-    } else if (notifyClosed) {
+    } else if (notifyClosed || room.spectators.length) {
+      for (const id of Object.keys(room.watchTargets))
+        this.stopWatching(room, id, "The match has ended.");
       this.broadcaster.broadcastToRoom(room, "room:closed", {
         code: room.code,
       });
     }
-    for (const p of room.players) {
+    for (const p of roomMembers(room)) {
       if (this.userToRoom.get(p.userId) === room.code) {
         this.userToRoom.delete(p.userId);
       }
@@ -1319,17 +1521,20 @@ export class RoomManager {
     this.rooms.delete(room.code);
   }
 
-  toSnapshot(room: InternalRoom): RoomSnapshot {
+  toSnapshot(room: InternalRoom, viewerId?: string): RoomSnapshot {
+    const external = Boolean(viewerId && room.watchTargets[viewerId]);
     const def = getGameDefinition(room.gameSlug);
     return {
-      code: room.code,
+      code: external ? "" : room.code,
+      ...(external && { watchingFriend: true }),
       gameSlug: room.gameSlug,
       ownerId: room.ownerId,
       status: room.status,
       gameStatus: room.gameStatus,
       matchmade: room.matchmade ?? false,
       players: room.players,
-      bannedPlayers: room.bannedPlayers,
+      spectators: external ? [] : room.spectators,
+      bannedPlayers: external ? [] : room.bannedPlayers,
       minPlayers: def.minPlayers,
       maxPlayers: def.maxPlayers,
       createdAt: room.createdAt,
@@ -1344,6 +1549,14 @@ export class RoomManager {
   }
 
   broadcastRoomState(room: InternalRoom): void {
+    for (const [id, target] of Object.entries(room.watchTargets)) {
+      if (
+        room.status !== "in_progress" ||
+        !room.players.some((p) => p.userId === target)
+      ) {
+        this.stopWatching(room, id, "Your friend’s match has ended.");
+      }
+    }
     this.broadcaster.broadcastToRoom(room, "room:state", this.toSnapshot(room));
   }
 }

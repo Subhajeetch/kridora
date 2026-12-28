@@ -3,6 +3,8 @@ import { check, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { user } from "./auth";
 
 export interface PlayerSettings {
+  activityVisibility?: "off" | "friends" | "public";
+  letFriendsSpectate?: boolean;
   musicVolume?: number;
   sfxVolume?: number;
   muted?: boolean;

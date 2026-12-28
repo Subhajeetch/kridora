@@ -98,9 +98,9 @@ const ACTION_COPY: Record<
   }
 > = {
   kick: {
-    title: "Remove player?",
+    title: "Remove from room?",
     subtitle: "They cannot rejoin unless unbanned",
-    confirmLabel: "Remove player",
+    confirmLabel: "Remove",
     busyLabel: "Removing...",
     iconBg: "bg-rose-100",
     iconColor: "text-rose-600",
@@ -185,8 +185,8 @@ export function PlayerModerationConfirmModal({
             <strong className="font-semibold text-foreground">
               {player.name}
             </strong>
-            ? They will be able to start games, switch games, change room
-            privacy, and remove players.
+            ? They will be able to start and switch games, assign seats, and
+            remove members.
           </>
         ) : (
           <>

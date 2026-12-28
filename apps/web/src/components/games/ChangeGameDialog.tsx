@@ -1,4 +1,4 @@
-import type { GameSlug } from "@kridora/shared";
+import { MAX_SPECTATORS, type GameSlug } from "@kridora/shared";
 import {
   AlertCircle,
   ArrowRight,
@@ -27,6 +27,7 @@ interface ChangeGameDialogProps {
   onOpenChange: (open: boolean) => void;
   currentSlug: GameSlug;
   playerCount: number;
+  spectatorCount: number;
   onSelectGame: (slug: GameSlug) => Promise<void>;
   disabled?: boolean;
 }
@@ -36,6 +37,7 @@ export function ChangeGameDialog({
   onOpenChange,
   currentSlug,
   playerCount,
+  spectatorCount,
   onSelectGame,
   disabled = false,
 }: ChangeGameDialogProps) {
@@ -96,9 +98,10 @@ export function ChangeGameDialog({
           {enabledGames.map((game) => {
             const slug = game.slug as GameSlug;
             const isCurrent = slug === currentSlug;
-            const tooManyPlayers = playerCount > game.maxPlayers;
+            const overflow = Math.max(0, playerCount - game.maxPlayers);
+            const overLimit = spectatorCount + overflow - MAX_SPECTATORS;
             const isPendingThis = pendingSlug === slug;
-            const isSelectable = !isCurrent && !tooManyPlayers && !isBusy;
+            const isSelectable = !isCurrent && !isBusy && overLimit <= 0;
 
             return (
               <button
@@ -164,11 +167,16 @@ export function ChangeGameDialog({
                     <span className="text-xs font-semibold text-[#1b6b3a]">
                       Selected
                     </span>
-                  ) : tooManyPlayers ? (
+                  ) : overLimit > 0 ? (
+                    <span className="text-right text-xs font-semibold text-rose-700">
+                      Free {overLimit} spectator{" "}
+                      {overLimit === 1 ? "spot" : "spots"} first
+                    </span>
+                  ) : overflow > 0 ? (
                     <span className="text-right text-xs font-medium text-amber-700">
-                      Max {game.maxPlayers} players
+                      {overflow} will spectate
                       <span className="block text-[11px] font-normal text-muted-foreground">
-                        {playerCount} currently in room
+                        Host keeps a seat
                       </span>
                     </span>
                   ) : (

@@ -1,8 +1,8 @@
+import { ActivityCard } from "@/components/profile/GameActivity";
 import {
   AlertCircle,
   Calendar,
   Check,
-  CircleQuestionMark,
   Clock,
   Copy,
   Gamepad2,
@@ -652,6 +652,9 @@ export default function UserProfilePage() {
             </div>
           ) : (
             <div className="space-y-6">
+              {!profile.isAnonymous && (
+                <ActivityCard numericId={profile.numericId} />
+              )}
               {/* Mutual Friends */}
               {!profile.isSelf && profile.mutualFriendsCount > 0 && (
                 <MutualFriendsSection
@@ -664,20 +667,6 @@ export default function UserProfilePage() {
                   }
                 />
               )}
-
-              {/* Empty Showcase Placeholder */}
-              <div className="flex flex-col items-center justify-center py-12 text-center sm:py-16">
-                <CircleQuestionMark
-                  className="mb-3 size-11 text-primary/85"
-                  strokeWidth={1.75}
-                />
-                <h3 className="font-display text-lg font-bold tracking-tight text-foreground">
-                  Uh oh...
-                </h3>
-                <p className="mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                  {profile.name} didn&apos;t add anything yet!
-                </p>
-              </div>
             </div>
           )}
         </div>

@@ -60,6 +60,19 @@ export type GuestConflictConfirmResponse = z.infer<
   typeof guestConflictConfirmResponseSchema
 >;
 
+export const accountDetailsSchema = z.strictObject({
+  userId: z.string().min(1),
+  email: z.string().min(1),
+  emailVerified: z.boolean(),
+  providers: z.array(
+    z.strictObject({
+      providerId: z.string().min(1),
+      linkedAt: z.iso.datetime(),
+    }),
+  ),
+});
+export type AccountDetails = z.infer<typeof accountDetailsSchema>;
+
 export const activeSessionSchema = z.object({
   id: z.string().min(1),
   isCurrent: z.boolean(),

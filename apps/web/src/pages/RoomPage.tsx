@@ -13,22 +13,25 @@ import {
   Ban,
   Check,
   Copy,
-  Crown,
-  Gamepad2,
+  Eye,
   Lock,
   LogOut,
   MessageCircle,
   MoreHorizontal,
   Play,
-  Plus,
   UserCheck,
   UserPlus,
   Users,
-  UserX,
-  WifiOff,
   X,
 } from "lucide-react";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { BetaBadge } from "@/components/games/BetaBadge";
 import { ChangeGameDialog } from "@/components/games/ChangeGameDialog";
@@ -72,7 +75,8 @@ import { useCountdown } from "@/hooks/useCountdown";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useProfilePreview } from "@/hooks/useProfilePreview";
 import { useRoomChat } from "@/hooks/useRoomChat";
-import { useLivePresenceOverride } from "@/hooks/useSocial";
+import { RoomSeats } from "@/components/rooms/RoomSeats";
+import { SpectatorGame } from "@/components/rooms/SpectatorGame";
 import {
   playPlayerJoinSound,
   playPlayerLeaveSound,
@@ -228,213 +232,6 @@ interface RoomToastState {
   tone: "info" | "error" | "success";
 }
 
-function getStageGridClass(totalSeats: number): string {
-  if (totalSeats <= 1) return "grid-cols-1 max-w-sm";
-  if (totalSeats <= 2) return "grid-cols-1 sm:grid-cols-2 max-w-2xl";
-  if (totalSeats <= 4) return "grid-cols-2 max-w-3xl";
-  if (totalSeats <= 6) return "grid-cols-2 sm:grid-cols-3 max-w-4xl";
-  return "grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 max-w-5xl";
-}
-
-function PlayerSeatCard({
-  player,
-  room,
-  isMe,
-  canManage,
-  onOpenProfile,
-  onMakeOwner,
-  onKick,
-  disabled,
-}: {
-  player: RoomPlayer;
-  room: RoomSnapshot;
-  isMe: boolean;
-  canManage: boolean;
-  onOpenProfile: () => void;
-  onMakeOwner: () => void;
-  onKick: () => void;
-  disabled: boolean;
-}) {
-  const isOwner = player.userId === room.ownerId;
-  const inLobby = room.status === "lobby";
-  const isReady = player.isReady || isOwner;
-  const canInspectProfile = Boolean(player.numericId);
-  const livePresenceOverride = useLivePresenceOverride(player.numericId);
-  const effectivePresence = !player.connected
-    ? "offline"
-    : (livePresenceOverride?.presence ?? player.presence ?? "online");
-  const presenceDotClass =
-    effectivePresence === "online"
-      ? "bg-emerald-500"
-      : effectivePresence === "idle"
-        ? "bg-amber-400"
-        : "bg-[#b9aba0]";
-  const presenceLabel =
-    effectivePresence === "online"
-      ? "Online"
-      : effectivePresence === "idle"
-        ? "Idle"
-        : "Offline";
-
-  return (
-    <motion.div
-      layout
-      initial={{ opacity: 0, scale: 0.9, y: 12 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.88, y: -8 }}
-      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-      className={cn(
-        "group relative flex min-h-[132px] w-full min-w-0 flex-col items-center justify-center overflow-hidden rounded-[22px] border bg-white/95 px-2.5 pt-8 pb-3 text-center shadow-[0_12px_30px_-16px_rgba(92,48,18,0.22)] transition-all sm:aspect-[4/3] sm:min-h-[176px] sm:rounded-[26px] sm:p-5",
-        !player.connected
-          ? "border-amber-300/60 bg-amber-50/40"
-          : inLobby && isReady
-            ? "border-emerald-400/70 ring-2 ring-emerald-400/20"
-            : !inLobby
-              ? "border-emerald-400/60 ring-2 ring-emerald-400/15"
-              : "border-[#7c4e2e]/12 hover:border-primary/30",
-      )}
-    >
-      {/* Top-left role badge */}
-      <div className="pointer-events-none absolute top-2 left-2 flex items-center gap-1 sm:top-3 sm:left-3 sm:gap-1.5">
-        {isOwner && (
-          <span
-            title="Room host"
-            className="inline-flex items-center gap-0.5 rounded-full bg-amber-100/95 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 shadow-2xs sm:gap-1 sm:px-2 sm:text-[10px]"
-          >
-            <Crown className="size-2.5 text-amber-600 sm:size-3" />
-            <span>Host</span>
-          </span>
-        )}
-        {isMe && (
-          <span className="rounded-full bg-[#fde5cf] px-1.5 py-0.5 text-[9px] font-semibold text-[#a84214] sm:px-2 sm:text-[10px]">
-            You
-          </span>
-        )}
-      </div>
-
-      {/* Top-right host moderation menu */}
-      {canManage && !isMe && (
-        <div className="absolute top-1.5 right-1.5 z-10 sm:top-2.5 sm:right-2.5">
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              aria-label={`Manage ${player.name}`}
-              disabled={disabled}
-              className="grid size-7 cursor-pointer place-items-center rounded-full border border-[#7c4e2e]/12 bg-white/95 text-muted-foreground opacity-100 shadow-xs transition hover:bg-[#f4eae1] hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-45 sm:size-7.5 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 sm:data-[popup-open]:opacity-100"
-            >
-              <MoreHorizontal className="size-3.5 sm:size-4" />
-            </DropdownMenuTrigger>
-
-            <DropdownMenuContent side="bottom" align="end" sideOffset={6}>
-              <DropdownMenuItem disabled={disabled} onClick={onMakeOwner}>
-                <Crown className="size-4 text-amber-600" />
-                <span>Make host</span>
-              </DropdownMenuItem>
-
-              {inLobby && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    destructive
-                    disabled={disabled}
-                    onClick={onKick}
-                  >
-                    <UserX className="size-4" />
-                    <span>Remove player</span>
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      )}
-
-      {/* Centered clickable avatar */}
-      <button
-        type="button"
-        disabled={!canInspectProfile}
-        onClick={onOpenProfile}
-        aria-label={`View ${player.name}'s profile`}
-        className={cn(
-          "relative flex w-full min-w-0 flex-col items-center rounded-2xl p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:p-1",
-          canInspectProfile ? "cursor-pointer" : "cursor-default",
-        )}
-      >
-        <div className="relative shrink-0">
-          <div
-            className={cn(
-              "grid size-12 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-[#f67c3b] to-[#e54d14] font-display text-lg font-bold text-white shadow-[0_10px_24px_-8px_rgba(229,77,20,0.45)] ring-3 transition-transform select-none sm:size-20 sm:text-2xl sm:ring-4",
-              canInspectProfile && "group-hover:scale-105",
-              !player.connected
-                ? "opacity-45 grayscale ring-amber-200/70"
-                : inLobby && isReady
-                  ? "ring-emerald-200/90"
-                  : !inLobby
-                    ? "ring-emerald-200/80"
-                    : "ring-[#f6ebe1]",
-            )}
-          >
-            {player.image ? (
-              <img
-                src={player.image}
-                alt=""
-                className="size-full object-cover"
-              />
-            ) : (
-              player.name.charAt(0).toUpperCase()
-            )}
-          </div>
-
-          <span
-            title={presenceLabel}
-            aria-label={presenceLabel}
-            className={cn(
-              "absolute right-0 bottom-0 size-3 rounded-full ring-2 ring-white sm:right-0.5 sm:bottom-0.5 sm:size-4 sm:ring-3",
-              presenceDotClass,
-            )}
-          />
-        </div>
-
-        <span
-          className={cn(
-            "mt-2 w-full max-w-full truncate px-1 font-display text-xs font-bold transition-colors sm:mt-3 sm:text-base",
-            player.connected
-              ? "text-foreground group-hover:text-primary"
-              : "text-muted-foreground",
-          )}
-        >
-          {player.name}
-        </span>
-      </button>
-
-      {/* Bottom status pill */}
-      <div className="mt-1 flex items-center gap-1 sm:mt-1.5 sm:gap-1.5">
-        {!player.connected ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 sm:px-2.5 sm:text-[11px]">
-            <WifiOff className="size-2.5 sm:size-3" />
-            <span>Offline</span>
-          </span>
-        ) : inLobby ? (
-          isReady ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#dcf5e4] px-2 py-0.5 text-[10px] font-semibold text-[#1b6b3a] sm:px-2.5 sm:text-[11px]">
-              <Check className="size-2.5 sm:size-3" />
-              <span>Ready</span>
-            </span>
-          ) : (
-            <span className="inline-flex items-center rounded-full bg-[#f4eae1] px-2 py-0.5 text-[10px] font-medium text-[#7d7068] sm:px-2.5 sm:text-[11px]">
-              Waiting
-            </span>
-          )
-        ) : (
-          <span className="inline-flex items-center gap-1 rounded-full bg-[#dcf5e4] px-2 py-0.5 text-[10px] font-semibold text-[#1b6b3a] sm:px-2.5 sm:text-[11px]">
-            <Gamepad2 className="size-2.5 sm:size-3" />
-            <span>Playing</span>
-          </span>
-        )}
-      </div>
-    </motion.div>
-  );
-}
-
 /**
  * In-Game Shell:
  * Scopes `.dark` CSS tokens locally so all game modules (including FateByAI, Ludo,
@@ -545,9 +342,11 @@ function InGameContainer({
 
 function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
   const navigate = useNavigate();
-  const { setActiveRoom, clockOffset } = useRealtime();
+  const { setActiveRoom, clockOffset, connection } = useRealtime();
+  const isSpectator = room.spectators.some((p) => p.userId === userId);
   const { setInGameMode } = useGameLayout();
-  const { openProfilePreview, profilePreview } = useProfilePreview();
+  const { openProfilePreview, closeProfilePreview, profilePreview } =
+    useProfilePreview();
   const isDesktopRoomLayout = useMediaQuery("(min-width: 1024px)");
   const game = getGameDefinition(room.gameSlug);
   const [busy, setBusy] = useState(false);
@@ -585,7 +384,9 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
     setPrevSlug(room.gameSlug);
     setToast({
       id: 0,
-      message: `Switched game to ${game.name}. Confirm ready status to start.`,
+      message: isSpectator
+        ? `Switched to ${game.name}. You’re spectating.`
+        : `Switched to ${game.name}.`,
       tone: "info",
     });
   }
@@ -622,7 +423,9 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
   // Play notification chimes when players join or leave the room
   const prevPlayerIdsRef = useRef<string[] | null>(null);
   useEffect(() => {
-    const currentIds = room.players.map((p) => p.userId);
+    const currentIds = [...room.players, ...room.spectators].map(
+      (p) => p.userId,
+    );
     if (prevPlayerIdsRef.current !== null) {
       const prevIds = prevPlayerIdsRef.current;
       const joined = currentIds.some((id) => !prevIds.includes(id));
@@ -634,7 +437,7 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
       }
     }
     prevPlayerIdsRef.current = currentIds;
-  }, [room.players]);
+  }, [room.players, room.spectators]);
 
   // When match is actively playing, user can toggle between the game view and the room roster.
   // When a match finishes while the user is actively watching it, keep the results/victory screen
@@ -661,9 +464,16 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
     setPrevMatchId(room.matchId);
 
     if (room.gameStatus === "playing") {
+      // A remote start can arrive while a room drawer is open.
+      setChatDrawerOpen(false);
+      setInviteDialogOpen(false);
+      setLeaveConfirmOpen(false);
+      setModerationConfirm(null);
+      setBannedModalOpen(false);
+      closeProfilePreview();
       setInGameViewActive(true);
       setShowingEndedResults(false);
-    } else if (wasPlayingSameMatch && inGameViewActive) {
+    } else if (wasPlayingSameMatch && inGameViewActive && !isSpectator) {
       setShowingEndedResults(true);
     } else {
       setInGameViewActive(false);
@@ -682,7 +492,7 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
   }
 
   // Synchronize global layout: hide the top header & dock when actively viewing a game or its results screen
-  useEffect(() => {
+  useLayoutEffect(() => {
     setInGameMode(viewMode === "game");
     return () => {
       setInGameMode(false);
@@ -816,15 +626,17 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
     }
   }
 
-  const emptySeats = Math.max(0, room.maxPlayers - room.players.length);
-  const visibleEmptySeats = Math.min(emptySeats, 4);
-  const extraEmptySeats = Math.max(0, emptySeats - visibleEmptySeats);
-  const totalStageSeats = room.players.length + visibleEmptySeats;
-
   return (
     <>
       {/* In-Game View: kept mounted while match is active, or while user views the ended results screen */}
-      {showGameContainer && (
+      {isSpectator && viewMode === "game" && (
+        <SpectatorGame
+          room={room}
+          userId={userId}
+          onBackToRoom={handleBackToRoom}
+        />
+      )}
+      {!isSpectator && showGameContainer && (
         <div
           className={cn(
             "h-full max-h-full min-h-0 w-full min-w-full flex-1 flex-col overflow-hidden",
@@ -848,7 +660,7 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
 
       {/* Room Lobby / Discord Call-Style Stage View */}
       <div className={cn(viewMode === "room" ? "block" : "hidden")}>
-        <section className="mx-auto flex w-full flex-col gap-4 lg:h-[calc(100dvh-3.75rem)] lg:flex-row lg:gap-5">
+        <section className="mx-auto flex w-full flex-col gap-4 lg:h-[calc(100dvh-4.75rem)] lg:flex-row lg:gap-5">
           {/* Left / Center Stage Column */}
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             {/* Compact Room Top Bar */}
@@ -917,95 +729,26 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
               </div>
             )}
 
-            {/* Discord Call-Style Adaptive Player Stage */}
-            <div
-              className={cn(
-                "flex min-h-0 flex-1 flex-col items-center justify-center py-4 sm:py-6 lg:overflow-y-auto lg:px-2",
-                isMatchActive
-                  ? "pb-38 sm:pb-42 md:pb-36 lg:pb-34"
-                  : "pb-24 sm:pb-28 md:pb-24 lg:pb-24",
-              )}
-            >
-              <div
-                className={cn(
-                  "mx-auto grid w-full min-w-0 gap-2.5 sm:gap-4",
-                  getStageGridClass(totalStageSeats),
-                )}
-              >
-                <AnimatePresence mode="popLayout">
-                  {room.players.map((p) => (
-                    <PlayerSeatCard
-                      key={p.userId}
-                      player={p}
-                      room={room}
-                      isMe={p.userId === userId}
-                      canManage={isOwner}
-                      disabled={busy}
-                      onOpenProfile={() => {
-                        if (!p.numericId) return;
-                        openProfilePreview(p.numericId, {
-                          name: p.name,
-                          image: p.image,
-                          isAnonymous: p.isAnonymous,
-                        });
-                      }}
-                      onMakeOwner={() =>
-                        setModerationConfirm({
-                          action: "transfer-owner",
-                          player: {
-                            userId: p.userId,
-                            numericId: p.numericId ?? null,
-                            name: p.name,
-                            image: p.image,
-                            isAnonymous: p.isAnonymous,
-                          },
-                        })
-                      }
-                      onKick={() =>
-                        setModerationConfirm({
-                          action: "kick",
-                          player: {
-                            userId: p.userId,
-                            numericId: p.numericId ?? null,
-                            name: p.name,
-                            image: p.image,
-                            isAnonymous: p.isAnonymous,
-                          },
-                        })
-                      }
-                    />
-                  ))}
-
-                  {Array.from({ length: visibleEmptySeats }, (_, i) => (
-                    <motion.button
-                      key={`empty-${room.players.length + i}`}
-                      layout
-                      type="button"
-                      initial={{ opacity: 0, scale: 0.94 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.92 }}
-                      transition={{ duration: 0.18 }}
-                      onClick={() => setInviteDialogOpen(true)}
-                      className="group flex min-h-[132px] w-full min-w-0 cursor-pointer flex-col items-center justify-center rounded-[22px] border-2 border-dashed border-[#7c4e2e]/15 bg-[#fffaf5]/75 p-2.5 text-center transition hover:border-primary/40 hover:bg-[#fff3e6]/80 sm:aspect-[4/3] sm:min-h-[176px] sm:rounded-[26px] sm:p-4"
-                    >
-                      <span className="grid size-11 place-items-center rounded-full border border-dashed border-[#7c4e2e]/25 bg-white/80 text-muted-foreground transition group-hover:scale-105 group-hover:border-primary/45 group-hover:text-primary sm:size-16">
-                        <Plus className="size-5 sm:size-6" />
-                      </span>
-                      <span className="mt-2 font-display text-[11px] font-semibold text-muted-foreground group-hover:text-primary sm:mt-3 sm:text-sm">
-                        Invite player
-                      </span>
-                    </motion.button>
-                  ))}
-                </AnimatePresence>
-              </div>
-
-              {extraEmptySeats > 0 && (
-                <p className="mt-4 text-center text-xs font-medium text-muted-foreground">
-                  +{extraEmptySeats} more open{" "}
-                  {extraEmptySeats === 1 ? "seat" : "seats"}
-                </p>
-              )}
-            </div>
+            <RoomSeats
+              room={room}
+              userId={userId}
+              disabled={busy || connection !== "connected"}
+              onInvite={() => setInviteDialogOpen(true)}
+              onOpenProfile={(p) => {
+                if (p.numericId)
+                  openProfilePreview(p.numericId, {
+                    name: p.name,
+                    image: p.image,
+                    isAnonymous: p.isAnonymous,
+                  });
+              }}
+              onModerate={(action, player) =>
+                setModerationConfirm({ action, player })
+              }
+              onChangeSeat={(input) =>
+                void act(() => request("room:change-seat", input))
+              }
+            />
 
             {/* Floating Action Toast (sits cleanly above the floating bottom dock) */}
             <AnimatePresence>
@@ -1019,7 +762,7 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                   exit={{ opacity: 0, y: 8, scale: 0.96 }}
                   transition={{ duration: 0.18, ease: "easeOut" }}
                   className={cn(
-                    "fixed left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-full border px-4 py-2 text-xs font-semibold shadow-[0_14px_34px_-10px_rgba(44,24,12,0.28)] backdrop-blur-md",
+                    "fixed left-1/2 z-40 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-full border px-4 py-2 text-xs font-semibold shadow-[0_14px_34px_-10px_rgba(44,24,12,0.28)] backdrop-blur-md",
                     isMatchActive
                       ? "bottom-[calc(12rem+env(safe-area-inset-bottom,0px))] sm:bottom-[12.5rem] md:bottom-34 lg:absolute lg:bottom-32"
                       : "bottom-[calc(9.15rem+env(safe-area-inset-bottom,0px))] sm:bottom-[9.5rem] md:bottom-22 lg:absolute lg:bottom-20",
@@ -1030,7 +773,7 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                         : "border-[#7c4e2e]/14 bg-[#231914]/92 text-white",
                   )}
                 >
-                  <span className="truncate">{toast.message}</span>
+                  <span className="min-w-0 wrap-anywhere">{toast.message}</span>
                   <button
                     type="button"
                     onClick={() => setToast(null)}
@@ -1064,14 +807,24 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                       </span>
                     </div>
                     <span className="shrink-0 rounded-full bg-white/85 px-2 py-0.5 text-[10px] font-semibold text-[#1b6b3a] ring-1 ring-emerald-200/70">
-                      In progress
+                      {isSpectator ? "Spectating" : "In progress"}
                     </span>
                   </div>
                 )}
 
                 <div className="flex items-center justify-center gap-1.5 p-1.5 sm:gap-2 sm:p-2">
                   {/* Primary CTA: Return / Start / Ready */}
-                  {isMatchActive ? (
+                  {isSpectator && !isMatchActive ? (
+                    <span
+                      role="status"
+                      className="inline-flex min-w-0 items-center gap-2 pl-2 pr-1 text-xs font-semibold text-stone-700 sm:px-3 sm:text-sm"
+                    >
+                      <Eye className="size-4 shrink-0 text-primary" />
+                      {connection === "connected"
+                        ? "You’re spectating"
+                        : "Reconnecting…"}
+                    </span>
+                  ) : isMatchActive ? (
                     <Button
                       type="button"
                       size="default"
@@ -1079,7 +832,9 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                       className="h-10 shrink-0 whitespace-nowrap rounded-full px-4 text-xs sm:h-11 sm:px-6 sm:text-sm"
                     >
                       <Play className="size-3.5 fill-current sm:size-4" />
-                      <span>Return to game</span>
+                      <span>
+                        {isSpectator ? "Watch game" : "Return to game"}
+                      </span>
                     </Button>
                   ) : isOwner ? (
                     <Button
@@ -1129,17 +884,19 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                   )}
 
                   {/* Invite Friends */}
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="default"
-                    aria-label="Invite friends"
-                    onClick={() => setInviteDialogOpen(true)}
-                    className="h-10 shrink-0 rounded-full px-3 sm:h-11 sm:px-4"
-                  >
-                    <UserPlus className="size-4 text-primary" />
-                    <span className="hidden sm:inline">Invite</span>
-                  </Button>
+                  {!isSpectator && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="default"
+                      aria-label="Invite friends"
+                      onClick={() => setInviteDialogOpen(true)}
+                      className="h-10 shrink-0 rounded-full px-3 sm:h-11 sm:px-4"
+                    >
+                      <UserPlus className="size-4 text-primary" />
+                      <span className="hidden sm:inline">Invite</span>
+                    </Button>
+                  )}
 
                   {/* Mobile / Tablet Room Chat Drawer Toggle */}
                   {!isDesktopRoomLayout && (
@@ -1164,58 +921,73 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                     </button>
                   )}
 
-                  {/* Three-Dot More Menu */}
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      aria-label="More room options"
-                      className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full border border-[#7c4e2e]/12 bg-[#fcf6ef] text-foreground transition hover:bg-[#f4eae1] active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:size-11"
+                  {isSpectator ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={busy || connection !== "connected"}
+                      onClick={() => void leave()}
+                      className="h-10 shrink-0 rounded-full bg-rose-50 px-3 text-xs text-rose-700 hover:bg-rose-100 sm:h-11 sm:px-4 sm:text-sm"
                     >
-                      <MoreHorizontal className="size-4.5" />
-                    </DropdownMenuTrigger>
-
-                    <DropdownMenuContent side="top" align="end" sideOffset={12}>
-                      {isOwner && room.status === "lobby" && (
-                        <DropdownMenuItem
-                          disabled={busy}
-                          onClick={() => setChangeGameOpen(true)}
-                        >
-                          <ArrowLeftRight className="size-4 text-primary" />
-                          <span>Switch game</span>
-                        </DropdownMenuItem>
-                      )}
-
-                      {isOwner && (
-                        <DropdownMenuItem
-                          disabled={busy}
-                          onClick={() => setBannedModalOpen(true)}
-                          className="justify-between"
-                        >
-                          <span className="inline-flex items-center gap-2.5">
-                            <Ban className="size-4 text-rose-500" />
-                            <span>Removed players</span>
-                          </span>
-                          {room.bannedPlayers.length > 0 && (
-                            <span className="rounded-full bg-rose-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-600">
-                              {room.bannedPlayers.length}
-                            </span>
-                          )}
-                        </DropdownMenuItem>
-                      )}
-
-                      <DropdownMenuSeparator />
-
-                      <DropdownMenuItem
-                        destructive
-                        disabled={busy}
-                        onClick={requestLeave}
+                      <LogOut className="size-4" /> Leave
+                    </Button>
+                  ) : (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        aria-label="More room options"
+                        className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full border border-[#7c4e2e]/12 bg-[#fcf6ef] text-foreground transition hover:bg-[#f4eae1] active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:size-11"
                       >
-                        <LogOut className="size-4" />
-                        <span>
-                          {isMatchActive ? "Leave match" : "Leave room"}
-                        </span>
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                        <MoreHorizontal className="size-4.5" />
+                      </DropdownMenuTrigger>
+
+                      <DropdownMenuContent
+                        side="top"
+                        align="end"
+                        sideOffset={12}
+                      >
+                        {isOwner && room.status === "lobby" && (
+                          <DropdownMenuItem
+                            disabled={busy}
+                            onClick={() => setChangeGameOpen(true)}
+                          >
+                            <ArrowLeftRight className="size-4 text-primary" />
+                            <span>Switch game</span>
+                          </DropdownMenuItem>
+                        )}
+
+                        {isOwner && (
+                          <DropdownMenuItem
+                            disabled={busy}
+                            onClick={() => setBannedModalOpen(true)}
+                            className="justify-between"
+                          >
+                            <span className="inline-flex items-center gap-2.5">
+                              <Ban className="size-4 text-rose-500" />
+                              <span>Removed players</span>
+                            </span>
+                            {room.bannedPlayers.length > 0 && (
+                              <span className="rounded-full bg-rose-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-600">
+                                {room.bannedPlayers.length}
+                              </span>
+                            )}
+                          </DropdownMenuItem>
+                        )}
+
+                        {isOwner && <DropdownMenuSeparator />}
+
+                        <DropdownMenuItem
+                          destructive
+                          disabled={busy}
+                          onClick={requestLeave}
+                        >
+                          <LogOut className="size-4" />
+                          <span>
+                            {isMatchActive ? "Leave match" : "Leave room"}
+                          </span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
                 </div>
               </div>
             </div>
@@ -1261,7 +1033,6 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
               error={roomChat.error}
               onClearError={roomChat.clearError}
               onSendMessage={roomChat.sendMessage}
-              onClose={() => setChatDrawerOpen(false)}
               onSelectPlayer={(msg) => {
                 if (!msg.numericId) return;
                 openProfilePreview(msg.numericId, {
@@ -1281,6 +1052,7 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
           onOpenChange={setChangeGameOpen}
           currentSlug={room.gameSlug}
           playerCount={room.players.length}
+          spectatorCount={room.spectators.length}
           onSelectGame={handleChangeGame}
           disabled={busy}
         />

@@ -11,6 +11,7 @@ export interface InGameRoomContextValue {
   room: RoomSnapshot;
   /** Current user id */
   userId: string;
+  isSpectator: boolean;
   /** Game definition from registry (name, slug, accent, etc.) */
   game: GameDefinition;
   /** Room code (e.g. "ABCD") */

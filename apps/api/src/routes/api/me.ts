@@ -18,6 +18,7 @@ import {
   sanitizeBannerColor,
   updateMyStatusSchema,
   updateProfileAppearanceSchema,
+  type AccountDetails,
   type ActiveSessionsResponse,
   type MyStatusDTO,
   type PresenceUpdateEventPayload,
@@ -54,6 +55,13 @@ import {
 } from "../../realtime/hub-client";
 import type { AppContext } from "../../types";
 
+const accountReadRateLimiter = createEndpointRateLimiter({
+  windowMs: 60_000,
+  userMax: 30,
+  ipMax: 90,
+  message: "Too many account requests. Wait a moment and try again.",
+});
+
 const statusUpdateRateLimiter = createEndpointRateLimiter({
   windowMs: 60_000,
   userMax: 15,
@@ -74,6 +82,41 @@ export const meRoutes = new Hono<AppContext>();
 
 meRoutes.use("/me/*", sessionMiddleware);
 meRoutes.use("/me", sessionMiddleware);
+
+// Account details are scoped to the session. Never select provider account
+// IDs, scopes, passwords or tokens for this view.
+meRoutes.get("/me/account", requireAccount, async (c) => {
+  const user = c.get("user")!;
+  applyPrivateNoStoreHeaders(c);
+  accountReadRateLimiter.enforce(c, user.id);
+  const { account } = schema;
+  const methods = await c
+    .get("getDb")()
+    .select({ providerId: account.providerId, createdAt: account.createdAt })
+    .from(account)
+    .where(eq(account.userId, user.id))
+    .orderBy(desc(account.createdAt));
+
+  return c.json({
+    userId: user.id,
+    email: user.email,
+    emailVerified: user.emailVerified,
+    providers: methods.map(({ providerId, createdAt }) => {
+      const linkedDate =
+        createdAt instanceof Date ? createdAt : new Date(createdAt);
+      if (Number.isNaN(linkedDate.getTime())) {
+        throw new ApiError(
+          "INTERNAL_ERROR",
+          "Unable to load your linked sign-in methods. Please try again.",
+        );
+      }
+      return {
+        providerId,
+        linkedAt: linkedDate.toISOString(),
+      };
+    }),
+  } satisfies AccountDetails);
+});
 
 meRoutes.get("/me", requireAuth, async (c) => {
   const user = c.get("user")!;

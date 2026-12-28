@@ -1,5 +1,6 @@
 import {
   getGameDefinition,
+  MAX_SPECTATORS,
   isKnownGameSlug,
   type RoomInviteMessageData,
   type RoomPreview,
@@ -123,7 +124,9 @@ export function RoomInviteCard({
         playerCount: activeRoom.players.length,
         minPlayers: activeRoom.minPlayers,
         maxPlayers: activeRoom.maxPlayers,
-        isFull: activeRoom.players.length >= activeRoom.maxPlayers,
+        isFull:
+          activeRoom.players.length >= activeRoom.maxPlayers &&
+          activeRoom.spectators.length >= MAX_SPECTATORS,
         players: activeRoom.players.map((p) => ({
           name: p.name,
           image: p.image,
@@ -150,11 +153,7 @@ export function RoomInviteCard({
     gameDef?.name ?? effectivePreview?.gameName ?? invite.gameName;
 
   const isInProgress = effectivePreview?.status === "in_progress";
-  const isFull = Boolean(
-    effectivePreview &&
-    (effectivePreview.isFull ||
-      effectivePreview.playerCount >= effectivePreview.maxPlayers),
-  );
+  const isFull = Boolean(effectivePreview && effectivePreview.isFull);
   const canJoin = Boolean(
     effectivePreview && !isInThisRoom && !isInProgress && !isFull,
   );
@@ -483,7 +482,12 @@ export function RoomInviteCard({
                 </>
               ) : (
                 <>
-                  <span>Join Room</span>
+                  <span>
+                    {effectivePreview &&
+                    effectivePreview.playerCount >= effectivePreview.maxPlayers
+                      ? "Join as spectator"
+                      : "Join room"}
+                  </span>
                   <ArrowRight className="size-3.5" />
                 </>
               )}

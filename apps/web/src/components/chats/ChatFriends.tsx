@@ -158,15 +158,14 @@ export function ChatFriends({
   query,
   onMessage,
   openingId,
-  onAdd,
 }: {
   social: Social;
   requests: boolean;
   query: string;
   onMessage: (id: string) => void;
   openingId: string | null;
-  onAdd: () => void;
 }) {
+  const [onlineOnly, setOnlineOnly] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{
     name: string;
@@ -204,7 +203,9 @@ export function ChatFriends({
   const matches = (player: { numericId: string; name: string }) =>
     player.name.toLowerCase().includes(query) ||
     player.numericId.includes(query);
-  const friends = social.friends.filter(matches);
+  const friends = social.friends.filter(
+    (f) => matches(f) && (!onlineOnly || f.presence === "online"),
+  );
   const blocked = social.blocked.filter(matches);
   const heading = "mb-1 mt-3 text-xs font-semibold text-muted-foreground";
   const row = "flex items-center gap-1 py-2.5";
@@ -300,18 +301,40 @@ export function ChatFriends({
         </>
       ) : (
         <>
+          {social.friends.length > 0 && (
+            <div
+              role="group"
+              aria-label="Filter friends"
+              className="mt-4 flex items-center gap-2"
+            >
+              {[false, true].map((online) => (
+                <Button
+                  key={String(online)}
+                  size="sm"
+                  variant={onlineOnly === online ? "apricot" : "ghost"}
+                  aria-pressed={onlineOnly === online}
+                  onClick={() => setOnlineOnly(online)}
+                >
+                  {online ? (
+                    <>
+                      <span className="size-2 rounded-full bg-emerald-500" />
+                      Online
+                    </>
+                  ) : (
+                    "All friends"
+                  )}
+                </Button>
+              ))}
+            </div>
+          )}
           {!friends.length && (
             <div className={empty}>
-              {query ? (
+              {onlineOnly && !query ? (
+                "No friends online right now."
+              ) : query ? (
                 "No matching friends"
               ) : (
-                <>
-                  <p>Find a friend using their player ID.</p>
-                  <Button className="mt-3" variant="secondary" onClick={onAdd}>
-                    <UserPlus />
-                    Add friend
-                  </Button>
-                </>
+                <p>Use Add friend to find someone by player ID.</p>
               )}
             </div>
           )}
@@ -364,7 +387,7 @@ export function ChatFriends({
               </section>
             );
           })}
-          {blocked.length > 0 && (
+          {!onlineOnly && blocked.length > 0 && (
             <details className="mt-4 border-t border-border pt-3">
               <summary className="cursor-pointer py-2 text-sm font-semibold text-muted-foreground">
                 Blocked players ({blocked.length})

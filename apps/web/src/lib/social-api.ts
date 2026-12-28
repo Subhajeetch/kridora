@@ -1,3 +1,8 @@
+import {
+  accountDetailsSchema,
+  myStatusSchema,
+  type AccountDetails,
+} from "@kridora/shared";
 import type {
   ConversationDTO,
   ConversationMessagesResponse,
@@ -114,9 +119,44 @@ async function socialRequest<T>(path: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
+export async function fetchAccountDetailsApi(
+  userId: string,
+  signal: AbortSignal,
+): Promise<AccountDetails> {
+  const data = await socialRequest<unknown>("/api/me/account", {
+    signal,
+    cache: "no-store",
+  });
+  const result = accountDetailsSchema.safeParse(data);
+  if (!result.success)
+    throw new SocialApiError(
+      "INVALID_RESPONSE",
+      "Couldn’t read your account details. Try again.",
+      200,
+    );
+  if (result.data.userId !== userId)
+    throw new SocialApiError(
+      "UNAUTHENTICATED",
+      "Your session changed. Refresh the page to continue.",
+      401,
+    );
+  return result.data;
+}
+
+function parseStatus(status: unknown): MyStatusDTO {
+  const parsed = myStatusSchema.safeParse(status);
+  if (!parsed.success)
+    throw new SocialApiError(
+      "INVALID_RESPONSE",
+      "Couldn’t read your live status. Try again.",
+      200,
+    );
+  return parsed.data;
+}
+
 export async function fetchMyStatusApi(): Promise<MyStatusDTO> {
   const res = await socialRequest<{ status: MyStatusDTO }>("/api/me/status");
-  return res.status;
+  return parseStatus(res.status);
 }
 
 export async function updateMyStatusApi(
@@ -126,7 +166,7 @@ export async function updateMyStatusApi(
     method: "PATCH",
     body: JSON.stringify(input),
   });
-  return res.status;
+  return parseStatus(res.status);
 }
 
 export function fetchFriendsOverviewApi(): Promise<FriendsOverviewResponse> {

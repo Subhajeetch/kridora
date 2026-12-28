@@ -92,11 +92,11 @@ function GameDialog({
 }
 
 function Votes({ turn }: { turn: TurnProps }) {
-  const { userId } = useInGameRoom();
+  const { userId, isSpectator } = useInGameRoom();
   const { state } = turn;
   const artist = state.artist === userId;
   if (state.phase !== "play" || state.mode !== "draw") return null;
-  if (artist)
+  if (artist || isSpectator)
     return (
       <div className={s.counts} aria-label="Drawing reactions">
         <ThumbsUp aria-label="Likes" />
@@ -136,13 +136,14 @@ function Votes({ turn }: { turn: TurnProps }) {
 }
 
 function Controls({ turn }: { turn?: TurnProps }) {
-  const { room, userId, game, onBackToRoom } = useInGameRoom();
+  const { room, userId, game, onBackToRoom, isSpectator } = useInGameRoom();
   const { isMuted, toggleMute } = useGameAudio();
   const [popup, setPopup] = useState<Popup | null>(null);
   const state = turn?.state;
   const artist = state?.artist === userId;
   const playing = state?.phase === "play";
   const active = state && state.phase !== "setup" && state.phase !== "finished";
+  if (isSpectator) return <div className="h-12 shrink-0" />;
   const back = room.matchmade ? "Back to game page" : "Back to room";
   return (
     <>

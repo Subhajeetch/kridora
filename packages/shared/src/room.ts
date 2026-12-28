@@ -17,7 +17,20 @@ export interface MatchmakingState {
   starting: boolean;
 }
 
+export const MAX_SPECTATORS = 30;
+/** Non-seat identity for public game views, even if a former player rejoins as a spectator. */
+export const SPECTATOR_VIEWER = "spectator:public";
+
+export interface GameActivity {
+  gameSlug: GameSlug;
+  canSpectate: boolean;
+}
+
 export interface MatchEndedEvent {
+  outcome?: {
+    winnerUserId: string | null;
+    standings: { userId: string; name: string; placement: number | null }[];
+  };
   gameSlug: GameSlug;
   reason: "completed" | "abandoned" | "left";
 }
@@ -91,6 +104,9 @@ export interface RoomSnapshot {
   gameStatus: GameStatus;
   /** In join order (the room creator is first). */
   players: RoomPlayer[];
+  spectators: RoomPlayer[];
+  /** A friend watching only this match, without private room access. */
+  watchingFriend?: boolean;
   /** Players removed by the host who are blocked from rejoining until unbanned. */
   bannedPlayers: RoomBannedPlayer[];
   minPlayers: number;
