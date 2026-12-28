@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { matchesGame } from "../apps/web/src/lib/game-search.ts";
+import { matchesGame } from "../../apps/web/src/lib/game-search.ts";
 
 const game = {
   name: "Pocket War",

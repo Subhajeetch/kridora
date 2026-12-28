@@ -36,6 +36,7 @@ node_modules/
 # ==========================================
 # Build Outputs, Bundles & Caches
 # ==========================================
+/temp/
 dist/
 dist-ssr/
 build/

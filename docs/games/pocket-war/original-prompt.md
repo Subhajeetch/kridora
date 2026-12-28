@@ -1,5 +1,7 @@
 # Pocket War — Master Implementation Prompt & Architectural Context
 
+> **Archived design brief.** The [current Pocket War guide](README.md) describes the implemented rules, file locations and tests.
+
 > **Instructions for the AI Game Engineer**:
 > You are tasked with implementing the full, production-ready game engine and client/server experience for **"Pocket War"** (an adrenaline-pumping 2D multiplayer shooter inspired by _Doodle Army 2: Mini Militia_) inside the **Kridora** platform.
 >

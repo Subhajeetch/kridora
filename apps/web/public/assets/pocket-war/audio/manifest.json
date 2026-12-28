@@ -40,10 +40,6 @@
       "/assets/pocket-war/audio/reload.ogg",
       "/assets/pocket-war/audio/reload.mp3"
     ],
-    "empty_click": [
-      "/assets/pocket-war/audio/empty_click.ogg",
-      "/assets/pocket-war/audio/empty_click.mp3"
-    ],
     "melee": [
       "/assets/pocket-war/audio/melee.ogg",
       "/assets/pocket-war/audio/melee.mp3"
@@ -96,10 +92,6 @@
       "/assets/pocket-war/audio/break_barrel.ogg",
       "/assets/pocket-war/audio/break_barrel.mp3"
     ],
-    "grenade_bounce": [
-      "/assets/pocket-war/audio/grenade_bounce.ogg",
-      "/assets/pocket-war/audio/grenade_bounce.mp3"
-    ],
     "land": [
       "/assets/pocket-war/audio/land.ogg",
       "/assets/pocket-war/audio/land.mp3"
@@ -111,10 +103,6 @@
     "footstep": [
       "/assets/pocket-war/audio/footstep.ogg",
       "/assets/pocket-war/audio/footstep.mp3"
-    ],
-    "low_fuel_beep": [
-      "/assets/pocket-war/audio/low_fuel_beep.ogg",
-      "/assets/pocket-war/audio/low_fuel_beep.mp3"
     ],
     "ui_click": [
       "/assets/pocket-war/audio/ui_click.ogg",

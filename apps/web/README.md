@@ -1,73 +1,22 @@
-# React + TypeScript + Vite
+# Kridora web app
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The React client uses Vite. Run `pnpm dev` from the repository root to start the client and API together. For setup and environment variables, see the [usage guide](../../docs/USAGE.md).
 
-Currently, two official plugins are available:
+## Where to make changes
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+| Path                                                       | Contents                                                                     |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| [src/pages/](src/pages/)                                   | Route screens, including the shared game lobby and room                      |
+| [src/components/](src/components/)                         | Platform components grouped by feature and shared UI primitives in `ui/`     |
+| [src/games/](src/games/)                                   | Game screens, boards, controls and game-specific code                        |
+| [src/hooks/](src/hooks/), [src/providers/](src/providers/) | Reusable hooks and React context providers                                   |
+| [src/lib/](src/lib/)                                       | API, WebSocket, media and other client utilities                             |
+| [public/](public/)                                         | Files served directly from the site root, including avatars and game artwork |
+| [../../tests/web/](../../tests/web/)                       | Browser client logic tested in Node                                          |
+| [../../tests/games/](../../tests/games/)                   | Game rules and client/server behavior                                        |
 
-## React Compiler
+The `@/` import alias resolves to [src/](src/). Follow the [game developer guide](../../docs/ADDING_A_GAME.md) for game boundaries and asset paths. Game-specific notes cover [Ludo audio](../../docs/games/ludo/audio.md) and [Pocket War](../../docs/games/pocket-war/README.md).
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Local checks
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(["dist"]),
-  {
-    files: ["**/*.{ts,tsx}"],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ["./tsconfig.node.json", "./tsconfig.app.json"],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-]);
-```
-
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from "eslint-plugin-react-x";
-import reactDom from "eslint-plugin-react-dom";
-
-export default defineConfig([
-  globalIgnores(["dist"]),
-  {
-    files: ["**/*.{ts,tsx}"],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs["recommended-typescript"],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ["./tsconfig.node.json", "./tsconfig.app.json"],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-]);
-```
+From the repository root, run `node --test "tests/web/*.test.mjs"` for client tests or `pnpm test` for the entire suite. Run `pnpm --filter web build` to type-check and build the web app into `apps/web/dist/`.

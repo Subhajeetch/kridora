@@ -1,22 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { createRequire } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { createTestVite } from "../helpers/vite.mjs";
 
-const require = createRequire(
-  new URL("../apps/web/package.json", import.meta.url),
-);
-const { createServer } = await import(
-  pathToFileURL(require.resolve("vite")).href
-);
-const vite = await createServer({
-  root: fileURLToPath(new URL("../", import.meta.url)),
-  configFile: false,
-  appType: "custom",
-  server: { ws: false, middlewareMode: true, hmr: false, watch: null },
-  ssr: { noExternal: ["@kridora/shared"] },
-  optimizeDeps: { noDiscovery: true },
-});
+const vite = await createTestVite();
 after(() => vite.close());
 const { businessGameModule: game } = await vite.ssrLoadModule(
   "/apps/api/src/games/business.ts",

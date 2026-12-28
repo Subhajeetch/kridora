@@ -26,9 +26,13 @@ Canopy Rift retains the `emerald_falls` map key. Edit the platforms, spawn point
 
 The web renderer caches static shelves and parallax layers and animates waterfalls, characters and effects separately. Weapon and equipment artwork lives in `apps/web/public/assets/pocket-war/icons`. The map preview and registry screenshot are WebP captures of the game.
 
+Only list bundled clips in the [audio manifest](../../../apps/web/public/assets/pocket-war/audio/manifest.json). [SoundFX](../../../apps/web/src/games/pocket-war/engine/SoundFX.ts) synthesizes the empty click, grenade bounce and low fuel beep.
+
+The optional [collision generator](../../../tools/pocket-war-collision.mjs) needs a separate `layer3_terrain_platforms.png` in the target map directory. The current map uses the shared platform outlines and builds without that file.
+
 ## Verification
 
-Follow [USAGE.md](./USAGE.md) for the workspace setup. Run `node --test tools/pocket-war.test.mjs` from the repository root and the [standard CI checks](./CONTRIBUTING.md). The tests use the workspace's Vite loader and an in-memory transport. They require no Cloudflare credentials.
+Follow the [usage guide](../../USAGE.md) for workspace setup. Run `node --test tests/games/pocket-war.test.mjs` from the repository root and the [standard CI checks](../../CONTRIBUTING.md#required-quality-checks). The tests use the workspace's Vite loader and an in-memory transport. They require no Cloudflare credentials.
 
 For a release, test the Worker and Pages build together in a fresh room. The map, rules and projectile tuple fields changed together. Avoid changing builds during an active match.
 
