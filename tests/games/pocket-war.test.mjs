@@ -1,19 +1,8 @@
-// Run with node --test tools/pocket-war.test.mjs (Node 24, workspace deps installed).
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { createRequire } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
-const root = fileURLToPath(new URL("../", import.meta.url));
-const require = createRequire(
-  new URL("../apps/web/package.json", import.meta.url),
-);
-const { createServer } = await import(
-  pathToFileURL(require.resolve("vite")).href
-);
-const vite = await createServer({
-  root,
-  configFile: false,
-  appType: "custom",
+import { createTestVite } from "../helpers/vite.mjs";
+
+const vite = await createTestVite({
   plugins: [
     {
       name: "test-game-transport",
@@ -26,9 +15,6 @@ const vite = await createServer({
       },
     },
   ],
-  server: { middlewareMode: true, hmr: false, watch: null },
-  ssr: { noExternal: ["@kridora/shared"] },
-  optimizeDeps: { noDiscovery: true },
 });
 after(() => vite.close());
 const { pocketWarGameModule: game } = await vite.ssrLoadModule(

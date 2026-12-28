@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/images/main-logo.png" alt="Kridora Logo" width="700" />
+  <img src="docs/images/main-logo.png" alt="Kridora Logo" width="700" />
 </p>
 
 <p align="center">
@@ -34,6 +34,8 @@ Kridora is arranged as a Turborepo monorepo:
 - **`packages/db`**: Drizzle ORM schema definitions, SQLite migrations for Cloudflare D1, and the atomic ledger service for the Rings economy.
 - **`packages/shared`**: Shared TypeScript types, Zod schemas, WebSocket event contracts, room state machine definitions, and game rule modules.
 - **`packages/typescript-config`**: Centralized TypeScript configuration presets for DOM, Node, and Cloudflare Workers runtimes.
+- [`tests/`](docs/USAGE.md#running-tests) contains the API, game, web and Worker integration suites. Run them with `pnpm test`.
+- [`tools/`](tools/) holds standalone development utilities.
 
 ---
 
@@ -67,8 +69,8 @@ graph TD
 
 ## Screenshots
 
-![Kridora Landing Page Preview](assets/images/screenshot-1.png)
-![Kridora Gameplay In Action](assets/images/gameplay-preview.png)
+![Kridora Landing Page Preview](docs/images/landing-page.png)
+![Kridora Gameplay In Action](docs/images/gameplay-preview.png)
 
 ---
 

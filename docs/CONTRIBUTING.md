@@ -104,25 +104,9 @@ pnpm db:migrate
 
 ## Project Structure
 
-Kridora is organized as a Turborepo monorepo:
+See the [workspace map](USAGE.md#monorepo-workspace-structure) for the directory layout. Put automated checks under `tests/` in the appropriate suite and use the `.test.mjs` suffix. Keep shared test setup in `tests/helpers/` and standalone developer utilities in `tools/`.
 
-```text
-kridora/
-├── apps/
-│   ├── api/                 # Cloudflare Worker API (Hono, Better Auth, Durable Objects RealtimeHub)
-│   └── web/                 # React 19 + Vite frontend (Tailwind CSS v4, Lucide, Framer Motion)
-├── docs/                    # Platform documentation
-│   ├── ADDING_A_GAME.md     # Architectural guide for building game modules
-│   ├── CONTRIBUTING.md      # Contribution guidelines and coding rules
-│   └── USAGE.md             # Local setup and deployment instructions
-├── packages/
-│   ├── db/                  # Drizzle ORM schemas, D1 migrations, atomic Rings ledger
-│   ├── shared/              # Shared TypeScript types, Zod schemas, socket contracts, game definitions
-│   └── typescript-config/   # Shared tsconfig bases for Node, DOM, and Workers
-├── package.json             # Root monorepo configuration and Turbo scripts
-├── pnpm-workspace.yaml      # Monorepo workspace definitions
-└── turbo.json               # Turborepo task pipeline configuration
-```
+Run `pnpm test` from the root or [run one suite](USAGE.md#running-tests) while developing.
 
 ---
 
@@ -174,7 +158,7 @@ Before committing and opening a pull request, run all checks locally to make sur
    pnpm format:check
    ```
 
-   Verifies that all TypeScript, CSS, and Markdown files comply with Prettier code style without modifying them. Run `pnpm format` to automatically apply formatting.
+   Checks formatting for TypeScript, TSX, JavaScript modules (`.mjs`) and Markdown. Run `pnpm format` to automatically apply formatting.
 
 2. **Verify TypeScript types**:
 
@@ -215,20 +199,9 @@ Before committing and opening a pull request, run all checks locally to make sur
 
 ## CI/CD Pipeline & Quality Gates
 
-Every pull request and push to the `main` branch triggers automated GitHub Actions workflows:
+The [CircleCI configuration](../.circleci/config.yml) defines three jobs. The `quality` job runs type checks, ESLint and Prettier. The `build` job runs after `quality` passes. The `audit` job checks production dependencies independently. Run `pnpm test` locally as a separate check.
 
-1. **Continuous Integration (`.github/workflows/ci.yml`)**:
-   - **`quality`**: Runs `pnpm format:check`, `pnpm check-types`, and `pnpm lint`.
-   - **`build`**: Runs `pnpm build` after the quality job passes.
-   - **`security-audit`**: Runs `pnpm audit --prod --audit-level=high`.
-   - **`dependency-review`**: Scans pull request dependency changes for new vulnerabilities.
-   - **`ci-passed`**: An aggregate status check that evaluates all jobs. **`CI passed` is the required status check in repository branch protection rules**.
-2. **CodeQL Analysis (`.github/workflows/codeql.yml`)**:
-   - Performs deep static analysis for JavaScript and TypeScript security vulnerabilities on all PRs and weekly schedules.
-3. **Automated Dependabot Updates (`.github/dependabot.yml`)**:
-   - Scans weekly for dependency security advisories and version updates for npm packages and GitHub Actions.
-4. **Automated Deployment**:
-   - Deployment is handled automatically by Cloudflare's native Git integration, which builds and deploys from `main` once all CI checks pass. Pull requests cannot be merged until `CI passed` succeeds.
+[Dependabot](../.github/dependabot.yml) checks npm packages and GitHub Actions weekly. Pull requests require **CI passed** before merging. Cloudflare deploys from `main`.
 
 ---
 

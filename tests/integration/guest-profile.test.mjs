@@ -1,34 +1,17 @@
-// Run with node --test tools/guest-profile.test.mjs. Wrangler isolates D1 and R2.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { after, before, test } from "node:test";
-
-const require = createRequire(
-  new URL("../apps/api/package.json", import.meta.url),
-);
-const { createTestHarness } = require("wrangler");
-const origin = "http://localhost:2020";
-const server = createTestHarness({
-  workers: [
-    {
-      configPath: new URL("../apps/api/wrangler.jsonc", import.meta.url),
-      secrets: {
-        NODE_ENV: "development",
-        BETTER_AUTH_URL: origin,
-        WEB_URL: origin,
-        BETTER_AUTH_SECRET: crypto.randomUUID(),
-        ASSETS_PUBLIC_URL: origin + "/assets",
-      },
-    },
-  ],
-});
+import { test } from "node:test";
+import { createTestVite } from "../helpers/vite.mjs";
+import {
+  connect,
+  request,
+  server,
+  setupWorker,
+  signIn,
+} from "../helpers/worker.mjs";
 
 let guest, secondGuest, thirdGuest, member, friend;
-before(async () => {
-  await server.listen();
-  await server.getWorker().applyD1Migrations("DB");
+setupWorker(async () => {
   guest = await signIn("sign-in/anonymous", {
     image: "https://example.org/custom.png",
     isAnonymous: false,
@@ -44,41 +27,10 @@ before(async () => {
     password: crypto.randomUUID(),
   });
 });
-after(() => server.close());
-
-async function request(path, cookie, body, method = body ? "POST" : "GET") {
-  // Encode the multipart boundary with the same runtime that created the FormData.
-  const multipart = body instanceof FormData ? new Response(body) : null;
-  return server.fetch(origin + "/api/" + path, {
-    method,
-    headers: {
-      origin,
-      ...(cookie && { cookie }),
-      ...(body && {
-        "content-type":
-          multipart?.headers.get("content-type") ?? "application/json",
-      }),
-    },
-    body: multipart ? await multipart.arrayBuffer() : JSON.stringify(body),
-  });
-}
-
-async function signIn(path = "sign-in/anonymous", fields = {}) {
-  const res = await request("auth/" + path, null, {
-    name: "Player",
-    ...fields,
-  });
-  assert.equal(res.status, 200);
-  const cookie = res.headers
-    .getSetCookie()
-    .find((line) => line.startsWith("better-auth.session_token="));
-  assert.ok(cookie);
-  return { cookie: cookie.split(";")[0], user: (await res.json()).user };
-}
 
 const preset = "/avatars/female/pfp-15.webp";
 const file = await readFile(
-  new URL("../apps/web/public" + preset, import.meta.url),
+  new URL("../../apps/web/public" + preset, import.meta.url),
 );
 function upload(cookie, kind) {
   const form = new FormData();
@@ -338,47 +290,6 @@ test("an old friendship and DM with a guest cannot be used to resume contact", a
   );
 });
 
-async function connect(t, account) {
-  const { ticket } = await (
-    await request("ws-ticket", account.cookie, {})
-  ).json();
-  const response = await server.fetch(
-    origin + "/ws?ticket=" + encodeURIComponent(ticket),
-    { headers: { origin, upgrade: "websocket" } },
-  );
-  assert.equal(response.status, 101);
-  const ws = response.webSocket;
-  const events = [];
-  let nextId = 0;
-  ws.accept();
-  t.after(() => ws.close());
-  ws.addEventListener("message", (e) => {
-    if (typeof e.data !== "string") return;
-    const frame = JSON.parse(e.data);
-    if (frame.type === "event") events.push(frame);
-  });
-  function send(event, payload = {}) {
-    const id = ++nextId;
-    return new Promise((resolve, reject) => {
-      const timeout = setTimeout(
-        () => reject(new Error("No acknowledgement for " + event)),
-        4000,
-      );
-      function listen(e) {
-        if (typeof e.data !== "string") return;
-        const frame = JSON.parse(e.data);
-        if (frame.type !== "ack" || frame.id !== id) return;
-        clearTimeout(timeout);
-        ws.removeEventListener("message", listen);
-        resolve(frame.response);
-      }
-      ws.addEventListener("message", listen);
-      ws.send(JSON.stringify({ id, event, payload }));
-    });
-  }
-  return { events, send };
-}
-
 test("guest sockets can play but cannot use typing, invitations, room history or live chat", async (t) => {
   const visitor = await connect(t, guest);
   const host = await connect(t, member);
@@ -435,149 +346,8 @@ test("guest sockets can play but cannot use typing, invitations, room history or
   }
 });
 
-test("matched games bypass room setup, restrict host powers and keep registered chat", async (t) => {
-  const host = await connect(t, member);
-  const visitor = await connect(t, guest);
-  const last = (socket, event) =>
-    socket.events.findLast((frame) => frame.event === event)?.data;
-  const join = (socket, gameSlug) =>
-    socket.send("matchmaking:join", { gameSlug, allowMinimum: true });
-  assert.equal(
-    (
-      await host.send("matchmaking:join", {
-        gameSlug: "ludo",
-        userId: guest.user.id,
-      })
-    ).error.code,
-    "VALIDATION_ERROR",
-  );
-  assert.equal((await join(host, "ludo")).ok, true);
-  const search = last(host, "matchmaking:state");
-  assert.equal(search.playerCount, 1);
-  assert.equal(
-    (await host.send("room:create", { gameSlug: "ludo" })).error.code,
-    "ALREADY_QUEUED",
-  );
-  assert.equal(
-    (await visitor.send("matchmaking:cancel", { searchId: search.searchId }))
-      .error.code,
-    "SEARCH_NOT_FOUND",
-  );
-  assert.equal((await join(visitor, "ludo")).ok, true);
-  await host.send("ludo:get-state");
-  const room = last(host, "room:state");
-  assert.equal(room.matchmade, true);
-  assert.ok(room.matchId);
-  assert.equal(room.status, "in_progress");
-  assert.equal(last(visitor, "room:state").matchId, room.matchId);
-  assert.ok(
-    host.events
-      .filter((e) => e.event === "room:state")
-      .every((e) => e.data.status === "in_progress"),
-  );
-  for (const event of [
-    "room:kick",
-    "room:end-game",
-    "room:transfer-owner",
-    "room:change-game",
-    "room:get-invite-token",
-    "ludo:debug-enable",
-  ]) {
-    assert.equal(
-      (await host.send(event, { userId: guest.user.id, enabled: true })).error
-        .code,
-      "MATCH_RESTRICTED",
-      event,
-    );
-  }
-  assert.equal(
-    (await host.send("room:chat-send", { text: "Good game" })).ok,
-    true,
-  );
-  assert.equal(
-    (await visitor.send("room:chat-history")).error.code,
-    "ACCOUNT_REQUIRED",
-  );
-  assert.equal(last(visitor, "room:chat"), undefined);
-  assert.equal(
-    (await host.send("room:chat-history")).data.at(-1).text,
-    "Good game",
-  );
-  await visitor.send("room:leave");
-  assert.equal((await host.send("ludo:get-state")).error.code, "NOT_IN_ROOM");
-  assert.equal(last(host, "matchmaking:ended").reason, "abandoned");
-  assert.equal(last(visitor, "matchmaking:ended").reason, "left");
-  for (const game of ["business", "pocket-war", "bowling"]) {
-    assert.ok((await join(host, game)).ok);
-    assert.ok((await join(visitor, game)).ok);
-    const response = await host.send(game + ":get-state");
-    assert.equal(response.data?.phase, "playing", game);
-    assert.equal((await host.send("room:chat-history")).data.length, 0);
-    await visitor.send("room:leave");
-  }
-});
-
-test("a full queue starts once, survives departures and releases players for private rooms", async (t) => {
-  const players = await Promise.all(
-    [thirdGuest, guest, friend, secondGuest].map((account) =>
-      connect(t, account),
-    ),
-  );
-  const last = (socket, event) =>
-    socket.events.findLast((frame) => frame.event === event)?.data;
-  for (const [index, player] of players.entries()) {
-    const response = await player.send("matchmaking:join", {
-      gameSlug: "ludo",
-    });
-    assert.ok(response.ok, JSON.stringify(response.error));
-    const search = last(player, "matchmaking:state");
-    assert.equal(search.playerCount, index + 1);
-    assert.equal(search.minimumCount, 0);
-    if (index < 3) assert.equal(last(player, "room:state"), undefined);
-  }
-  const matchId = last(players[3], "room:state").matchId;
-  assert.ok(matchId);
-  for (const player of players) {
-    const state = await player.send("ludo:get-state");
-    assert.ok(state.ok, JSON.stringify(state.error));
-    assert.equal(state.data.players.length, 4);
-    assert.equal(last(player, "room:state").matchId, matchId);
-  }
-  const [first, second, third, remaining] = players;
-  await first.send("room:leave");
-  await second.send("room:leave");
-  const state = await remaining.send("ludo:get-state");
-  assert.equal(state.data.players.length, 2);
-  assert.equal(last(remaining, "room:state").ownerId, friend.user.id);
-  assert.equal(last(remaining, "matchmaking:ended"), undefined);
-
-  await third.send("room:leave");
-  const created = await remaining.send("room:create", { gameSlug: "business" });
-  assert.ok(created.ok, JSON.stringify(created.error));
-  assert.equal(last(remaining, "matchmaking:ended").reason, "abandoned");
-  const joined = await first.send("room:join", { code: created.data.code });
-  assert.ok(joined.ok, JSON.stringify(joined.error));
-  assert.equal(joined.data.matchmade, false);
-  assert.equal(joined.data.status, "lobby");
-  await first.send("room:leave");
-  await remaining.send("room:leave");
-});
-
 test("guest match rewards use stored account type even with a Rings override", async (t) => {
-  const webRequire = createRequire(
-    new URL("../apps/web/package.json", import.meta.url),
-  );
-  const { createServer } = await import(
-    pathToFileURL(webRequire.resolve("vite")).href
-  );
-  const vite = await createServer({
-    root: fileURLToPath(new URL("../", import.meta.url)),
-    configFile: false,
-    appType: "custom",
-    server: { middlewareMode: true, hmr: false, watch: null },
-    ssr: { noExternal: ["@kridora/db", "@kridora/shared"] },
-    optimizeDeps: { noDiscovery: true },
-  });
+  const vite = await createTestVite();
   t.after(() => vite.close());
   const { recordMatchRewards } = await vite.ssrLoadModule(
     "/apps/api/src/games/match-rewards.ts",

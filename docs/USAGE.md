@@ -14,6 +14,7 @@ This guide walks you through setting up, running, debugging, and deploying Krido
   - [4. Apply Local Database Migrations](#4-apply-local-database-migrations)
   - [5. Run Development Servers](#5-run-development-servers)
 - [Monorepo Workspace Structure](#monorepo-workspace-structure)
+- [Running Tests](#running-tests)
 - [Real-Time Engine & Local Durable Objects](#real-time-engine--local-durable-objects)
 - [Cloudflare R2 & Image Uploads](#cloudflare-r2--image-uploads)
 - [Database Management with Drizzle & D1](#database-management-with-drizzle--d1)
@@ -21,8 +22,9 @@ This guide walks you through setting up, running, debugging, and deploying Krido
 - [Running Individual Applications](#running-individual-applications)
 - [Production Deployment](#production-deployment)
   - [1. Database Provisioning & Remote Migrations](#1-database-provisioning--remote-migrations)
-  - [2. Deploy the API Worker & Durable Objects](#2-deploy-the-api-worker--durable-objects)
-  - [3. Deploy the Web Frontend](#3-deploy-the-web-frontend)
+  - [2. Provision R2 Bucket & Custom Domain](#2-provision-r2-bucket--custom-domain)
+  - [3. Deploy the API Worker & Durable Objects](#3-deploy-the-api-worker--durable-objects)
+  - [4. Deploy the Web Frontend](#4-deploy-the-web-frontend)
 - [Troubleshooting & Common Questions](#troubleshooting--common-questions)
 
 ---
@@ -124,6 +126,8 @@ kridora/
 │   ├── api/                 # Cloudflare Worker API (Hono, Better Auth, Durable Objects)
 │   └── web/                 # React 19 + Vite frontend (Tailwind CSS v4, Lucide, Framer Motion)
 ├── docs/                    # Architecture and developer documentation
+│   ├── games/               # Game-specific guides and design references
+│   ├── images/              # README images and design references
 │   ├── ADDING_A_GAME.md     # Comprehensive guide for building new game modules
 │   ├── CONTRIBUTING.md      # Contribution workflow and coding standards
 │   └── USAGE.md             # Local setup and deployment instructions
@@ -131,9 +135,37 @@ kridora/
 │   ├── db/                  # Drizzle ORM schemas, D1 migrations, atomic Rings ledger
 │   ├── shared/              # Shared TypeScript types, Zod schemas, game definitions
 │   └── typescript-config/   # Centralized tsconfig configurations
+├── tests/                   # Node test suites and shared test helpers
+│   ├── api/                 # In-memory API logic
+│   ├── games/               # Game rules, simulation and client/server behavior
+│   ├── helpers/             # Vite loader and isolated Worker setup
+│   ├── integration/         # Local Worker, WebSocket, D1 and R2 tests
+│   └── web/                 # Browser client logic
+├── tools/                   # Standalone developer utilities
 ├── package.json             # Root monorepo configuration and Turbo scripts
 ├── pnpm-workspace.yaml      # Monorepo workspace definitions
 └── turbo.json               # Turborepo task pipeline configuration
+```
+
+Game notes cover [Ludo audio](games/ludo/audio.md) and [Pocket War](games/pocket-war/README.md). Keep documentation images in `docs/images/` and site assets in `apps/web/public/`. The root `temp/` directory is ignored for local scratch files.
+
+---
+
+## Running Tests
+
+From the repository root, run `pnpm install` and then `pnpm test` with Node.js 24 or newer. The runner discovers `tests/**/*.test.mjs`. Each integration test file starts an isolated local Worker and applies D1 migrations automatically. It needs permission to listen on localhost. No running dev server, personal database or Cloudflare credentials are required.
+
+To run a subset, pass file paths or a quoted glob to Node.
+
+```bash
+# In-memory suites
+node --test "tests/{api,games,web}/*.test.mjs"
+
+# Worker integration suites
+node --test "tests/integration/*.test.mjs"
+
+# One game
+node --test tests/games/business.test.mjs
 ```
 
 ---
@@ -146,7 +178,7 @@ Kridora's multiplayer features rely on Cloudflare Durable Objects using the **We
 2. **HMAC Signing**: The API generates an HMAC-SHA256 signed ticket with a 30-second TTL and a single-use cryptographic nonce.
 3. **Upgrading** — The client connects to `/ws?ticket=<token>`. The Worker verifies the signature and consumes the nonce through `RealtimeHub`. The hub sends any restored room and game state before its `ready` frame. The client uses `ready.hasRoom` to clear stale room membership.
 4. **Reconnecting** — The client checks the connection on focus, page restore, returning to a visible tab and network recovery. An open socket gets a heartbeat with a two-second response deadline on resume. The client replaces an unresponsive socket with a fresh authenticated connection. Failed attempts back off with jitter and respect rate limits. Interrupted game actions are never replayed automatically.
-5. **Local testing** — Run `node --test tools/realtime.test.mjs` for the browser socket lifecycle tests. With Wrangler and Vite running, open a room in two browser windows and switch one offline and back online. The profile ring should spin while reconnecting, turn green briefly when ready and disappear without losing the room.
+5. **Local testing** — Run `node --test tests/web/realtime.test.mjs` for the browser socket lifecycle tests. With Wrangler and Vite running, open a room in two browser windows and switch one offline and back online. The profile ring should spin while reconnecting, turn green briefly when ready and disappear without losing the room.
 
 ### Play and private rooms
 
@@ -156,7 +188,7 @@ A matched game opens at `/<slug>/play` with default settings. Reloading with the
 
 **Create room** opens a private room with a code and invite link. Use Home or the navigation’s Join button to enter a friend’s code. Cancel any current search first.
 
-To test locally, use separate browser profiles for different players. Tabs in the same session share a seat. Run `node --test tools/matchmaking.test.mjs tools/guest-profile.test.mjs` for queue and WebSocket integration tests.
+To test locally, use separate browser profiles for different players. Tabs in the same session share a seat. Run `node --test tests/api/matchmaking.test.mjs tests/integration/matchmaking.test.mjs` for queue and WebSocket integration tests.
 
 ---
 
@@ -202,7 +234,7 @@ Create your R2 buckets in the Cloudflare Dashboard (or via Wrangler CLI) and ens
 - Friends, private and room chat, typing, reactions, status updates and direct invites require a registered account. The Chats tab stays visible and offers sign-up and login. Existing guest conversations and friendships are hidden while the account is anonymous.
 - Protected API routes return HTTP 401 (`UNAUTHENTICATED`) without a session and HTTP 403 (`ACCOUNT_REQUIRED`) for guests. A direct request to add, message or invite a guest returns HTTP 403 (`GUEST_TARGET`). WebSocket acknowledgements use the same error codes. Room chat broadcasts exclude guests.
 
-Run `node --test tools/guest-profile.test.mjs` to check guest permissions and rewards with an isolated local Worker, D1 database and R2 bucket.
+Run `node --test tests/integration/guest-profile.test.mjs` to check guest permissions and rewards with an isolated local Worker, D1 database and R2 bucket.
 
 ### 4. Frontend Image Hooks (`apps/web/src/hooks/`)
 
@@ -267,6 +299,7 @@ pnpm db:studio
 | :------------------------------------- | :---------------------------------------------------------------------------- |
 | `pnpm dev`                             | Starts the Vite web client and Wrangler API worker concurrently in watch mode |
 | `pnpm build`                           | Builds production bundles for the web app and runs dry-run API build          |
+| `pnpm test`                            | Runs the Node test suites, including isolated Worker integration tests        |
 | `pnpm check-types`                     | Runs TypeScript type-checks across all apps and packages in the workspace     |
 | `pnpm lint`                            | Runs ESLint across all workspace packages                                     |
 | `pnpm format`                          | Formats all code and markdown files with Prettier                             |

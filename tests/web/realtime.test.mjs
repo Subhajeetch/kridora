@@ -1,23 +1,9 @@
-// Run with node --test tools/realtime.test.mjs. No external services required.
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import { after, test } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { createTestVite } from "../helpers/vite.mjs";
 
-const require = createRequire(
-  new URL("../apps/web/package.json", import.meta.url),
-);
-const { createServer } = await import(
-  pathToFileURL(require.resolve("vite")).href
-);
-const vite = await createServer({
-  root: fileURLToPath(new URL("../", import.meta.url)),
-  configFile: false,
-  appType: "custom",
-  server: { middlewareMode: true, hmr: false, ws: false, watch: null },
-  optimizeDeps: { noDiscovery: true },
-});
+const vite = await createTestVite();
 after(() => vite.close());
 const { socket, waitForSocketConnected } = await vite.ssrLoadModule(
   "/apps/web/src/lib/socket.ts",
