@@ -216,3 +216,52 @@ test("match cleanup sends standings without private reward data before releasing
   });
   assert.equal(rooms.userToRoom.size, 0);
 });
+
+test("cluemoji and draw-n-guess seat 10 players and keep an 11th out of player seats", async () => {
+  const makeUsers = (count) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: "u" + (i + 1),
+      name: "Player " + (i + 1),
+      isAnonymous: false,
+    }));
+  for (const slug of ["cluemoji", "draw-n-guess"]) {
+    const rooms = new RoomManager(
+      {},
+      {
+        broadcastToRoom() {},
+        sendToUser() {},
+        broadcastGameState() {},
+        isUserOnline: () => true,
+      },
+    );
+    const users = makeUsers(11);
+    const created = rooms.createRoom(users[0], slug);
+    assert.equal(created.maxPlayers, 10);
+    for (let i = 1; i < 10; i++) {
+      const joined = rooms.joinRoom(users[i], created.code);
+      assert.equal(joined.players.length, i + 1);
+      assert.equal(joined.spectators.length, 0);
+    }
+    const eleventh = rooms.joinRoom(users[10], created.code);
+    assert.equal(eleventh.players.length, 10);
+    assert.equal(eleventh.spectators.length, 1);
+    assert.throws(() => rooms.changeSeat(users[0].id, users[10].id, "player"), {
+      code: "ROOM_FULL",
+    });
+    await assert.rejects(() => rooms.startMatchedGame(slug, users), {
+      code: "START_REQUIREMENTS_NOT_MET",
+    });
+    const downgraded = rooms.changeGame(users[0].id, "pocket-war");
+    assert.equal(downgraded.maxPlayers, 8);
+    assert.equal(downgraded.players.length, 8);
+    assert.equal(downgraded.spectators.length, 3);
+    assert.throws(() => rooms.changeSeat(users[0].id, users[8].id, "player"), {
+      code: "ROOM_FULL",
+    });
+  }
+  const rooms = new RoomManager({}, { broadcastToRoom() {} });
+  await assert.rejects(
+    () => rooms.startMatchedGame("pocket-war", makeUsers(9)),
+    { code: "START_REQUIREMENTS_NOT_MET" },
+  );
+});

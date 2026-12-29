@@ -110,3 +110,25 @@ test("in-flight starts reserve each player once and release everyone if persiste
   await queue.join("b", "bowling", false);
   assert.equal(queue.snapshot("b").playerCount, 2);
 });
+
+test("cluemoji and draw-n-guess fill matches at 10 players and leave an 11th queued", async () => {
+  for (const slug of ["cluemoji", "draw-n-guess"]) {
+    const { queue, states, matches } = setup({ environment: "development" });
+    for (let i = 1; i <= 9; i++) {
+      await queue.join("p" + i, slug, false);
+      assert.equal(matches.length, 0);
+      assert.equal(states.get("p1").playerCount, i);
+    }
+    await queue.join("p10", slug, false);
+    assert.deepEqual(matches, [
+      [slug, ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10"]],
+    ]);
+    await queue.join("p11", slug, false);
+    assert.equal(queue.snapshot("p11").playerCount, 1);
+    assert.equal(matches.length, 1);
+  }
+  const { queue, matches } = setup({ environment: "development" });
+  for (let i = 1; i <= 8; i++) await queue.join("p" + i, "pocket-war", false);
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0][1].length, 8);
+});

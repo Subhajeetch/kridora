@@ -11,6 +11,89 @@ import type { GameDefinition } from "./types";
  * React component in apps/web/src/games/registry.ts.
  */
 export const GAME_DEFINITIONS = {
+  cluemoji: {
+    slug: "cluemoji",
+    name: "Cluemoji",
+    tagline: "A few emojis. One word. Who sees it first?",
+    description:
+      "Turn emoji clues into everyday words in a race against your friends. Every second counts, and the first solve earns a bonus.",
+    accent: "#2384df",
+    playTime: "5–21 min",
+    minPlayers: 2,
+    maxPlayers: 10,
+    isBeta: true,
+    requirements: { allPlayersReady: true, allPlayersConnected: true },
+    genre: ["Word game", "Puzzle", "Party"],
+    difficulty: "Easy",
+    banner: "/games/banners/cluemoji.webp",
+    overview: [
+      "What do a red square and a globe have in common? Think red planet and you’ve got Mars. Sometimes you’ll join the pictures into a word. Other times they’ll describe a place, a person or a thing.",
+      "Everyone gets the same clue at once. Play starts a 25-round match with 45 seconds per word. In a private room the host can choose 15–50 rounds and 25–90 seconds. A round wraps up early when everyone online has solved it.",
+    ],
+    howToPlay: [
+      {
+        step: 1,
+        title: "Read the pictures",
+        description:
+          "Look at the category and the emojis together. Count the lines to see how many letters you need.",
+      },
+      {
+        step: 2,
+        title: "Try a word",
+        description:
+          "Type on the lines and press Enter or tap Guess. Misses stay private. Try again as often as the clock allows.",
+      },
+      {
+        step: 3,
+        title: "Beat the clock",
+        description:
+          "Earn 100 points plus up to 200 for time left. The first solver earns 50 extra. Check the answer and your points after each round.",
+      },
+      {
+        step: 4,
+        title: "Top the table",
+        description:
+          "Points add up across rounds. The highest total wins and equal totals share a place.",
+      },
+    ],
+    rulesSummary: [
+      "Each answer is one English word. Capital letters make no difference. No answer repeats in a match.",
+      "You can score once per round. Earlier solves always earn more.",
+      "Green chat notices show who solved the clue. Keep answers out of room chat.",
+      "Guests can guess and see solve notices. Room messages require an account.",
+      "The clock pauses if fewer than two players are connected. Leaving forfeits your place.",
+    ],
+    controls: [
+      { key: "Click / Tap", action: "Select the answer lines or the chat box" },
+      { key: "Enter", action: "Submit your guess or send a chat message" },
+      { key: "Players", action: "Open the scoreboard on a small screen" },
+    ],
+    screenshots: [
+      {
+        url: "/games/ss/cluemoji/gameplay.webp",
+        title: "Make the connection",
+        caption:
+          "Use the pictures, category and letter count to solve the word.",
+      },
+      {
+        url: "/games/ss/cluemoji/solve.webp",
+        title: "First to solve",
+        caption:
+          "See your points on the board and watch for green solve notices in chat.",
+      },
+      {
+        url: "/games/ss/cluemoji/recap.webp",
+        title: "The big reveal",
+        caption: "Compare scores before the next clue appears.",
+      },
+      {
+        url: "/games/ss/cluemoji/settings.webp",
+        title: "Set the pace",
+        caption:
+          "Pick the number of rounds and the time per word in a private room.",
+      },
+    ],
+  },
   "draw-n-guess": {
     slug: "draw-n-guess",
     name: "Draw N' Guess",
