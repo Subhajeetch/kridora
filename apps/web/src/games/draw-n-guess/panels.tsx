@@ -20,7 +20,7 @@ import {
 } from "@kridora/shared";
 import { useInGameRoom } from "@/games/hooks";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { describeError, request, RequestError, socket } from "@/lib/socket";
+import { describeError, request, socket } from "@/lib/socket";
 import pencil from "./pencil.svg";
 import s from "./game.module.css";
 
@@ -42,7 +42,13 @@ export function Face({ id }: { id: string }) {
     </Avatar>
   );
 }
-export function Scoreboard({ state }: { state: DrawView }) {
+export function Scoreboard({
+  state,
+  live,
+}: {
+  state: DrawView;
+  live?: string[];
+}) {
   const { room, userId } = useInGameRoom();
   const sorted = [...state.players].sort((a, b) => b.score - a.score);
   const done = state.phase === "finished";
@@ -58,6 +64,7 @@ export function Scoreboard({ state }: { state: DrawView }) {
             key={p.userId}
             data-artist={artist}
             data-solved={solved}
+            data-celebrate={live?.includes(p.userId)}
             data-skipped={p.skipped}
             title={
               p.skipped
@@ -166,8 +173,8 @@ export function Setup({ state, submit, busy }: TurnProps) {
                   </button>
                   <b>
                     {key === "seconds"
-                      ? settings.seconds === 120
-                        ? "2 min"
+                      ? settings.seconds >= 120
+                        ? settings.seconds / 60 + " min"
                         : settings.seconds + "s"
                       : settings[key]}
                   </b>
@@ -327,11 +334,7 @@ function Writer({ state, submit, busy }: TurnProps) {
         turn: state.turn,
         text: input.current.value,
       }).catch((cause) => {
-        if (version.current === editVersion)
-          setError(
-            describeError(cause) +
-              (cause instanceof RequestError ? " (" + cause.code + ")" : ""),
-          );
+        if (version.current === editVersion) setError(describeError(cause));
       });
     }, 220);
   }, [index, state.turn]);
@@ -425,10 +428,17 @@ export function Clues(props: TurnProps) {
   );
 }
 
-export function TurnResults({ state }: { state: DrawView }) {
+export function TurnResults({
+  state,
+  finalSolve,
+}: {
+  state: DrawView;
+  finalSolve: boolean;
+}) {
   const { room, userId } = useInGameRoom();
   const reduced = useReducedMotion();
   const sorted = [...state.players].sort((a, b) => b.gained - a.gained);
+  const delay = finalSolve && !reduced ? 0.48 : 0;
   const everyone = state.players.every(
     (p) => p.userId === state.artist || p.solvedAt !== null,
   );
@@ -447,14 +457,16 @@ export function TurnResults({ state }: { state: DrawView }) {
       className={s.recap}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: reduced ? 0 : 0.22 }}
+      exit={{ opacity: 0, transition: { duration: reduced ? 0 : 0.18 } }}
+      transition={{ duration: reduced ? 0 : 0.22, delay }}
     >
       <motion.section
         initial={reduced ? false : { scale: 0.95, y: 18 }}
         animate={{ scale: 1, y: 0 }}
-        exit={reduced ? {} : { scale: 0.98, y: -8 }}
-        transition={{ duration: 0.3, ease: [0.21, 0.85, 0.25, 1] }}
+        exit={
+          reduced ? {} : { scale: 0.98, y: -8, transition: { duration: 0.18 } }
+        }
+        transition={{ delay, duration: 0.3, ease: [0.21, 0.85, 0.25, 1] }}
       >
         <p>{title}</p>
         <h2>{state.word || (skipped ? "Turn skipped" : "Clue giver left")}</h2>

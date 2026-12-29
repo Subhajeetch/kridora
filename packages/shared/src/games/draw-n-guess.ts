@@ -3,7 +3,7 @@ import { ROOM_CHAT_MAX_LENGTH } from "../room";
 
 export const PAPER_WIDTH = 960;
 export const PAPER_HEIGHT = 600;
-export const GUESS_SECONDS = [45, 60, 75, 90, 120] as const;
+export const GUESS_SECONDS = [45, 60, 75, 90, 120, 150, 180] as const;
 
 export const drawSettingsSchema = z.strictObject({
   rounds: z.int().min(1).max(5),
@@ -47,7 +47,7 @@ export const drawActionSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("vote"),
     turn,
-    vote: z.enum(["like", "dislike"]).nullable(),
+    vote: z.enum(["like", "dislike"]),
   }),
   z.strictObject({ type: z.literal("room"), turn, text: message }),
   z.strictObject({ type: z.literal("chat"), turn, text: message }),
@@ -63,12 +63,12 @@ export const drawActionSchema = z.discriminatedUnion("type", [
   }),
 ]);
 export type DrawAction = z.infer<typeof drawActionSchema>;
-export type DrawReply = "ok" | "correct" | "miss" | "private" | "private-close";
+export type DrawReply = "ok" | "correct" | "miss" | "private";
 
 // Pack each integral coordinate as y * width + x. A continuation adds points
 // to the same undo step, even when a long stroke spans multiple packets.
 export const inkSchema = z.strictObject({
-  tool: z.enum(["pen", "line", "box", "oval", "fill"]),
+  tool: z.enum(["pen", "line", "box", "oval", "triangle", "fill"]),
   color: z.string().regex(/^#[\da-f]{6}$/i),
   size: z.int().min(1).max(64),
   points: z
@@ -165,22 +165,23 @@ export interface DrawingVotes {
   reactions: DrawingReaction[];
 }
 
-export interface SolverMessage {
+export interface DrawMessage {
+  audience: "everyone" | "solvers";
+  close?: true;
   id: string;
   userId: string;
   text: string;
   time: number;
 }
 
-export const SOLVER_HISTORY_LIMIT = 250;
+export const DRAW_HISTORY_LIMIT = 250;
 export const ARTIST_GRACE_MS = 30_000;
 
 // Frequent updates carry only the changed data, never the full board.
 export type DrawUpdate =
-  | { type: "close"; turn: string; id: string }
   | { type: "draft"; turn: string; index: number; text: string }
   | { type: "votes"; turn: string; votes: DrawingVotes }
-  | { type: "chat"; turn: string; message: SolverMessage };
+  | { type: "chat"; turn: string; message: DrawMessage };
 
 export interface DrawView {
   settings: DrawSettings;
@@ -197,9 +198,8 @@ export interface DrawView {
   clues: string[];
   draft: string;
   votes: DrawingVotes;
-  messages: SolverMessage[];
+  messages: DrawMessage[];
   solves: { userId: string; time: number }[];
-  closeIds: string[];
   paper: Paper;
   startedAt: number;
   pausedAt: number | null;

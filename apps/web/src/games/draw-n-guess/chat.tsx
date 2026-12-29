@@ -1,3 +1,4 @@
+import { useChatValidation } from "@/hooks/useChatValidation";
 import {
   createContext,
   useContext,
@@ -21,7 +22,7 @@ import {
 import {
   ROOM_CHAT_MAX_LENGTH,
   type RoomChatMessage,
-  type SolverMessage,
+  type DrawMessage,
   type DrawView,
 } from "@kridora/shared";
 import { useInGameRoom, useRoomChat } from "@/games/hooks";
@@ -31,7 +32,6 @@ import s from "./game.module.css";
 interface LocalGuess {
   text: string;
   time: number;
-  close: boolean;
 }
 
 // The server bounds reconnect payloads. Keep earlier messages in memory
@@ -54,7 +54,7 @@ function useHistory<T extends { id: string }>(recent: T[]) {
 const History = createContext<{
   canChat: boolean;
   messages: RoomChatMessage[];
-  solverMessages: SolverMessage[];
+  gameMessages: DrawMessage[];
   privateGuesses: LocalGuess[];
   onPrivate: (entry: LocalGuess) => void;
 } | null>(null);
@@ -70,21 +70,21 @@ export function MatchChat({
   const chat = useRoomChat({ roomCode, isVisible: true });
   const [privateGuesses, setPrivateGuesses] = useState<LocalGuess[]>([]);
   const messages = useHistory(chat.messages);
-  const solverMessages = useHistory(state?.messages ?? emptyMessages);
+  const gameMessages = useHistory(state?.messages ?? emptyMessages);
   const value = useMemo(
     () => ({
       canChat: chat.canChat,
       messages,
-      solverMessages,
+      gameMessages,
       privateGuesses,
       onPrivate: (entry: LocalGuess) =>
         setPrivateGuesses((old) => [...old, entry]),
     }),
-    [chat.canChat, messages, solverMessages, privateGuesses],
+    [chat.canChat, messages, gameMessages, privateGuesses],
   );
   return <History.Provider value={value}>{children}</History.Provider>;
 }
-const emptyMessages: SolverMessage[] = [];
+const emptyMessages: DrawMessage[] = [];
 
 type Audience = "guess" | "room" | "chat";
 function Composer({
@@ -95,13 +95,14 @@ function Composer({
   onPrivate,
 }: TurnProps & { audience: Audience; onPrivate: (entry: LocalGuess) => void }) {
   const [text, setText] = useState("");
+  const { error, setError, validate } = useChatValidation();
   const privateChat = audience === "chat";
   const guessing = audience === "guess";
   async function send() {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || !validate(text)) return;
     const result = await submit({ type: audience, turn: state.turn, text });
-    if (result === "private" || result === "private-close") {
-      onPrivate({ time: Date.now(), text, close: result === "private-close" });
+    if (result === "private") {
+      onPrivate({ time: Date.now(), text });
     }
     if (result) setText((current) => (current === text ? "" : current));
   }
@@ -115,6 +116,11 @@ function Composer({
             : "Only you until someone solves"}
         </small>
       )}
+      {error && (
+        <small role="alert" className={s.chatError}>
+          {error}
+        </small>
+      )}
       <form
         className={s.composer}
         data-private={privateChat}
@@ -125,7 +131,10 @@ function Composer({
       >
         <input
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setError(null);
+            setText(e.target.value);
+          }}
           aria-label={
             privateChat
               ? "Private chat"
@@ -178,7 +187,6 @@ export const Guesses = memo(
     const audience = privateChat ? "chat" : playing ? "guess" : "room";
     const name = (id: string) =>
       room.players.find((p) => p.userId === id)?.name ?? "Someone";
-    const closeIds = new Set(state.closeIds);
     const entries: {
       key: string;
       id: string;
@@ -193,14 +201,14 @@ export const Guesses = memo(
         text: m.text,
         time: m.timestamp,
         name: m.name,
-        kind: closeIds.has(m.id) ? "close" : "room",
+        kind: "room",
       })),
       ...chat.privateGuesses.map((m) => ({
         key: String(m.time),
         id: userId,
         text: m.text,
         time: m.time,
-        kind: m.close ? "local-close" : "local",
+        kind: "local",
       })),
       ...state.solves.map((solve, index) => ({
         key: "solve-" + index,
@@ -219,12 +227,13 @@ export const Guesses = memo(
         time: reaction.time,
         kind: reaction.vote,
       })),
-      ...chat.solverMessages.map((m) => ({
+      ...chat.gameMessages.map((m) => ({
         key: m.id,
         id: m.userId,
         text: m.text,
         time: m.time,
-        kind: "chat",
+        kind:
+          m.audience === "everyone" ? (m.close ? "close" : "guess") : "chat",
       })),
       ...(playing
         ? [
@@ -258,7 +267,7 @@ export const Guesses = memo(
       <section className={s.guesses}>
         <h3>
           <MessagesSquare /> {playing ? "Guesses" : "Chat"}
-          {!isSpectator && !chat.canChat && <small>Private guesses</small>}
+          {!isSpectator && playing && !privateChat && <small>Everyone</small>}
         </h3>
         <div
           className={s.feed}
@@ -292,7 +301,7 @@ export const Guesses = memo(
               <Fragment key={m.key}>
                 <p
                   data-solved={m.kind === "solve"}
-                  data-private={m.kind === "chat" || m.kind.startsWith("local")}
+                  data-private={m.kind === "chat" || m.kind === "local"}
                 >
                   <Face id={m.id} />
                   <span>
@@ -300,14 +309,14 @@ export const Guesses = memo(
                     {m.text}
                   </span>
                   {m.kind === "solve" && <Check />}
-                  {m.kind.startsWith("local") && (
+                  {m.kind === "local" && (
                     <LockKeyhole aria-label="Only you can see this guess" />
                   )}
                   {m.kind === "chat" && (
                     <LockKeyhole aria-label="Private message" />
                   )}
                 </p>
-                {(m.kind === "close" || m.kind === "local-close") && (
+                {m.kind === "close" && (
                   <p className={s.closeGuess}>
                     <Flame fill="#ffbc51" />
                     <span>{m.text} is very close</span>
@@ -317,7 +326,7 @@ export const Guesses = memo(
             ),
           )}
         </div>
-        {isSpectator ? null : chat.canChat || audience === "guess" ? (
+        {isSpectator ? null : chat.canChat || audience !== "room" ? (
           <Composer
             key={state.turn + audience}
             state={state}
@@ -327,18 +336,7 @@ export const Guesses = memo(
             onPrivate={chat.onPrivate}
           />
         ) : (
-          <div className={s.status}>
-            {me?.solvedAt ? (
-              <>
-                <Check />
-                You got it! +{me.gained}
-              </>
-            ) : artist && playing ? (
-              "You’re giving clues"
-            ) : (
-              "Sign in to chat"
-            )}
-          </div>
+          <div className={s.status}>Sign in to chat</div>
         )}
       </section>
     );
@@ -357,6 +355,5 @@ const chatKeys = [
   "mode",
   "solves",
   "votes",
-  "closeIds",
   "startedAt",
 ] as const satisfies readonly (keyof DrawView)[];

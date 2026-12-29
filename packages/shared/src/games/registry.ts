@@ -21,7 +21,7 @@ export const GAME_DEFINITIONS = {
     playTime: "10–45 min",
     minPlayers: 2,
     maxPlayers: 8,
-    isBeta: true,
+    isBeta: false,
     requirements: { allPlayersReady: true, allPlayersConnected: true },
     genre: ["Drawing", "Word game", "Party", "Guessing"],
     difficulty: "Easy",
@@ -47,7 +47,7 @@ export const GAME_DEFINITIONS = {
         step: 3,
         title: "Guess in the chat",
         description:
-          "Press Enter to guess. A guess one letter off gets a “very close” notice. After you solve, only the drawer and other solvers can see your green messages. Guests guess privately.",
+          "Everyone sees your guesses. Only you see “very close” hints. After you solve, green messages go only to the drawer and other solvers.",
       },
       {
         step: 4,
@@ -62,11 +62,11 @@ export const GAME_DEFINITIONS = {
       "Up to three letters appear as time passes. Short words always keep at least one letter hidden.",
       "Spaces and capitalization do not affect guesses. Never spell out the answer on the canvas.",
       "If the clue giver goes offline, the clock pauses for up to 30 seconds. Missed turns are skipped until they reconnect.",
-      "Chat while the next player picks a word. During play, tap a thumb to rate the drawing. Votes don’t affect scores.",
+      "Chat while the next player picks a word. You can rate each drawing once. Votes are final and don’t affect scores.",
     ],
     controls: [
       { key: "Drag / Touch", action: "Draw a line or stretch a shape" },
-      { key: "Tap", action: "Choose a preset color or fill an area" },
+      { key: "Tap", action: "Pick or mix a color, or fill an area" },
       { key: "Ctrl / ⌘ + Z", action: "Undo the last mark. Add Shift to redo." },
       { key: "Enter", action: "Send a guess or a written clue" },
     ],
@@ -80,7 +80,7 @@ export const GAME_DEFINITIONS = {
         url: "/games/ss/draw-n-guess/guess.webp",
         title: "Beat the clock",
         caption:
-          "Watch the sketch come together and send a guess in the room chat.",
+          "Watch the sketch come together and send a guess in the game chat.",
       },
       {
         url: "/games/ss/draw-n-guess/write.webp",

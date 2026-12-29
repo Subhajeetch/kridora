@@ -152,12 +152,44 @@ export interface RoomChatMessage {
   timestamp: number;
 }
 
+export const CHAT_LINK_ERROR =
+  "Links aren’t allowed here. Please send your message without the link.";
+
+// Check a normalized copy only. Keep the original spelling and punctuation
+// for display and for games that score the player's exact input.
+export function containsChatLink(raw: string): boolean {
+  const text = sanitizeRoomChatText(raw)
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\p{Cf}\uFE00-\uFE0F]/gu, "")
+    .replace(/%([a-f\d]{2})/g, (_, code: string) =>
+      String.fromCharCode(parseInt(code, 16)),
+    )
+    .replace(/[。｡․]|\[\s*(?:\.|dot)\s*\]|\(\s*(?:\.|dot)\s*\)/gu, ".")
+    .replace(
+      /\s+dot\s+(?=(?:com|org|net|gg|io|co|me|xyz|app|dev|in|ly|link|site|info)\b)/g,
+      ".",
+    )
+    .replace(
+      /\s+\.\s*|\.\s+(?=(?:com|org|net|gg|io|xyz|app|dev|ly|link|site|info)\b)/g,
+      ".",
+    );
+  return (
+    /(?:[a-z][a-z\d+.-]*\s*:\s*[/\\]{2}|\b(?:https?|hxxps?|ftp|mailto|javascript|data|tel|sms|intent|file)\s*:|www\d*\s*\.)/i.test(
+      text,
+    ) ||
+    /[\p{L}\p{N}]\.(?:xn--[a-z\d-]+|\p{L}{2,})(?![\p{L}\p{N}-])/u.test(text) ||
+    /(?:\d{1,3}\.){3}\d{1,3}\b|\[[a-f\d:]*:[a-f\d:]*:[a-f\d:]*\]/i.test(text)
+  );
+}
+
 export const roomChatSendSchema = z.object({
   text: z
     .string()
     .trim()
     .min(1, "Message cannot be empty.")
-    .max(ROOM_CHAT_MAX_LENGTH),
+    .max(ROOM_CHAT_MAX_LENGTH)
+    .refine((text) => !containsChatLink(text), CHAT_LINK_ERROR),
 });
 
 export type RoomChatSendPayload = z.input<typeof roomChatSendSchema>;

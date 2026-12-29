@@ -1,5 +1,7 @@
 import {
   applyInk,
+  CHAT_LINK_ERROR,
+  containsChatLink,
   ARTIST_GRACE_MS,
   blankPaper,
   DRAW_DEFAULTS,
@@ -7,12 +9,11 @@ import {
   emptySchema,
   inkPacketSchema,
   sanitizeRoomChatText,
-  SOLVER_HISTORY_LIMIT,
-  ROOM_CHAT_MAX_HISTORY,
+  DRAW_HISTORY_LIMIT,
   type DrawUpdate,
   type DrawingReaction,
   type DrawingVotes,
-  type SolverMessage,
+  type DrawMessage,
   type DrawReply,
   type DrawView,
   type InkPacket,
@@ -22,7 +23,7 @@ import type { GameActionContext, ServerGameModule } from "./types";
 
 interface Game extends Omit<DrawView, "serverTime" | "votes" | "messages"> {
   reactions: DrawingReaction[];
-  chat: { message: SolverMessage; recipients: string[] }[];
+  chat: { message: DrawMessage; recipients: string[]; close?: boolean }[];
   reserved: string[];
   remaining: string[];
   positions: number[];
@@ -98,10 +99,9 @@ function view(s: Game, userId: string): DrawView {
     clues: s.clues,
     draft: s.draft,
     votes: votes(s, userId),
-    closeIds: s.closeIds,
     messages: s.chat
       .filter((entry) => entry.recipients.includes(userId))
-      .map((entry) => entry.message),
+      .map((entry) => messageFor(entry, userId)),
     word: hidden
       ? [...s.word]
           .map((c, i) => (c === " " || visible.includes(i) ? c : "_"))
@@ -292,47 +292,83 @@ function sendUpdate(
   ctx.sendToPlayer(userId, "draw-n-guess:update", update);
 }
 
-// A solver channel is scoped to this turn. Freeze the audience when sending
-// so solving later or reconnecting cannot disclose earlier conversations.
+// Project the same private hint on live delivery and on reconnect. The
+// public message never carries a clue about how close the guess was.
+function messageFor(entry: Game["chat"][number], id: string): DrawMessage {
+  return entry.close && entry.message.userId === id
+    ? { ...entry.message, close: true }
+    : entry.message;
+}
+
+function postMessage(
+  ctx: GameActionContext<Game>,
+  text: string,
+  time: number,
+  audience: DrawMessage["audience"],
+  close = false,
+) {
+  const { state: s, user } = ctx;
+  // Freeze the audience so later solvers can't read earlier private messages.
+  const recipients = s.players
+    .filter(
+      (p) =>
+        audience === "everyone" || p.solvedAt !== null || p.userId === s.artist,
+    )
+    .map((p) => p.userId);
+  if (!recipients.includes(user.id))
+    throw new ApiError("FORBIDDEN", "Guess the word before joining this chat.");
+  const message = {
+    id: crypto.randomUUID(),
+    userId: user.id,
+    text,
+    time,
+    audience,
+  };
+  const entry = { recipients, message, close };
+  s.chat.push(entry);
+  if (s.chat.length > DRAW_HISTORY_LIMIT) s.chat.shift();
+  for (const id of recipients)
+    sendUpdate(ctx, id, {
+      type: "chat",
+      turn: s.turn,
+      message: messageFor(entry, id),
+    });
+  s.dirty = true;
+}
+
+function rejectLinks(text: string) {
+  if (containsChatLink(text))
+    throw new ApiError("VALIDATION_ERROR", CHAT_LINK_ERROR);
+}
+
 function privateChat(
   ctx: GameActionContext<Game>,
   raw: string,
   now: number,
 ): DrawReply {
   const { user, state: s } = ctx;
-
-  const eligible = new Set(
-    s.players.filter((p) => p.solvedAt !== null).map((p) => p.userId),
-  );
   if (s.phase !== "play" && s.phase !== "reveal")
     throw new ApiError("CONFLICT", "Solver chat is closed.");
-  eligible.add(s.artist);
-  const recipients = ctx.players
-    .filter((p) => !p.isAnonymous && eligible.has(p.userId))
-    .map((p) => p.userId);
-  if (!recipients.includes(user.id))
-    throw new ApiError("FORBIDDEN", "Guess the word before joining this chat.");
   const text = sanitizeRoomChatText(raw);
+  rejectLinks(text);
   if (!text)
     throw new ApiError("VALIDATION_ERROR", "Enter a message before sending.");
-  const recent = s.chat.findLast((entry) => entry.message.userId === user.id);
+  const recent = s.chat.findLast(
+    (entry) =>
+      entry.message.audience === "solvers" && entry.message.userId === user.id,
+  );
   if (recent && now - recent.message.time < 700)
     throw new ApiError(
       "RATE_LIMITED",
       "Wait a moment before sending another message.",
     );
-  const message = { id: crypto.randomUUID(), userId: user.id, text, time: now };
-  s.chat.push({ recipients, message });
-  if (s.chat.length > SOLVER_HISTORY_LIMIT) s.chat.shift();
-  for (const id of recipients)
-    sendUpdate(ctx, id, { type: "chat", turn: s.turn, message });
-  s.dirty = true;
+  postMessage(ctx, text, now, "solvers");
   return "ok";
 }
 
 function rateDrawing(
   ctx: GameActionContext<Game>,
-  vote: DrawingVotes["mine"],
+  vote: DrawingReaction["vote"],
 ): DrawReply {
   const { user, state: s } = ctx;
   if (
@@ -341,13 +377,12 @@ function rateDrawing(
     !s.players.some((p) => p.userId === user.id)
   )
     throw new ApiError("FORBIDDEN", "Only guessers can rate a drawing.");
-  // One public reaction per guesser. A change replaces the previous notice
-  // and withdrawing it removes the notice from every player's feed.
-  const current = s.reactions ?? [];
-  if ((current.find((r) => r.userId === user.id)?.vote ?? null) === vote)
-    return "ok";
-  s.reactions = current.filter((r) => r.userId !== user.id);
-  if (vote) s.reactions.push({ userId: user.id, vote, time: Date.now() });
+  const existing = s.reactions.find((r) => r.userId === user.id);
+  if (existing) {
+    if (existing.vote === vote) return "ok";
+    throw new ApiError("CONFLICT", "You already rated this drawing.");
+  }
+  s.reactions.push({ userId: user.id, vote, time: Date.now() });
   for (const { userId } of s.players) {
     sendUpdate(ctx, userId, {
       type: "votes",
@@ -385,6 +420,13 @@ function writeClue(s: Game, id: string, raw: string, preview: boolean) {
   if (s.clues.length >= 3)
     throw new ApiError("CONFLICT", "All three clues have been sent.");
   const text = sanitizeRoomChatText(raw.normalize("NFKC"));
+  const answer = normalized(s.word);
+  if (normalized(s.clues.join("") + text).includes(answer))
+    throw new ApiError(
+      "VALIDATION_ERROR",
+      "You can’t write the secret word. Try describing it instead.",
+    );
+  rejectLinks(text);
   if (
     (!preview && normalized(text).length < 3) ||
     text.length > 120 ||
@@ -393,12 +435,6 @@ function writeClue(s: Game, id: string, raw: string, preview: boolean) {
     throw new ApiError(
       "VALIDATION_ERROR",
       "Write a short clue using English letters and basic punctuation.",
-    );
-  const answer = normalized(s.word);
-  if (normalized(s.clues.join("") + text).includes(answer))
-    throw new ApiError(
-      "VALIDATION_ERROR",
-      "That gives away the word. Describe it another way.",
     );
   return preview ? safePreview(text, answer) : text;
 }
@@ -445,12 +481,12 @@ function action(ctx: GameActionContext<Game>, raw: unknown): DrawReply {
           "CONFLICT",
           "The turn changed. Check who can see your message.",
         );
+      if (a.type === "chat") return privateChat(ctx, a.text, now);
       if (user.isAnonymous)
         throw new ApiError(
           "ACCOUNT_REQUIRED",
           "Sign in to chat with other players.",
         );
-      if (a.type === "chat") return privateChat(ctx, a.text, now);
       const player = s.players.find((p) => p.userId === user.id);
       if (
         !player ||
@@ -504,6 +540,7 @@ function action(ctx: GameActionContext<Game>, raw: unknown): DrawReply {
         s.draft = "";
       } else {
         const text = sanitizeRoomChatText(a.text.normalize("NFKC"));
+        rejectLinks(text);
         const key = normalized(text);
         const answer = normalized(s.word);
         const player = s.players.find((p) => p.userId === user.id);
@@ -512,7 +549,7 @@ function action(ctx: GameActionContext<Game>, raw: unknown): DrawReply {
             "FORBIDDEN",
             "You already know this word. Let the others guess.",
           );
-        if (!text || (user.isAnonymous && !key))
+        if (!text)
           throw new ApiError(
             "VALIDATION_ERROR",
             "Type a message or guess a word.",
@@ -526,20 +563,7 @@ function action(ctx: GameActionContext<Game>, raw: unknown): DrawReply {
         if (key !== answer) {
           // Never echo an answer embedded in a longer guess, even in chat history.
           if (key.includes(answer)) return "private";
-          const close = oneLetterOff(key, answer);
-          if (user.isAnonymous) return close ? "private-close" : "private";
-          const message = ctx.sendRoomChat(text);
-          if (close) {
-            // Link the notice to the actual chat ID for ordering and reconnects.
-            s.closeIds.push(message.id);
-            if (s.closeIds.length > ROOM_CHAT_MAX_HISTORY) s.closeIds.shift();
-            s.dirty = true;
-            ctx.broadcastEvent("draw-n-guess:update", {
-              type: "close",
-              turn: s.turn,
-              id: message.id,
-            } satisfies DrawUpdate);
-          }
+          postMessage(ctx, text, now, "everyone", oneLetterOff(key, answer));
           return "miss";
         }
         player.solvedAt = now;
@@ -650,7 +674,6 @@ export const drawGameModule: ServerGameModule<Game> = {
       clues: [],
       draft: "",
       reactions: [],
-      closeIds: [],
       chat: [],
       solves: [],
       paper: blankPaper(),

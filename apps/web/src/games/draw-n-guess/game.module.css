@@ -206,17 +206,6 @@
   min-height: 44px;
   padding: 0 8px;
 }
-.game .votes button[aria-pressed="true"]:first-child {
-  background: #d6f8e8;
-  color: #006f53;
-}
-.game .votes button[aria-pressed="true"]:last-child {
-  background: #ffe3e6;
-  color: #a12148;
-}
-.votes [aria-pressed="true"] svg {
-  fill: currentColor;
-}
 .counts {
   padding: 8px 12px;
   border-radius: 14px;
@@ -521,12 +510,12 @@
   justify-content: space-around;
   gap: 1px;
 }
-.game .swatches button {
+.game .swatches > button {
   flex: 1;
   min-width: 0;
   min-height: 36px;
 }
-.swatches span {
+.swatches > button > span {
   display: grid;
   place-items: center;
   position: relative;
@@ -608,6 +597,7 @@
   color: var(--accent);
 }
 .feed {
+  gap: 1.5px;
   height: 0;
   padding: 6px 9px;
   display: flex;
@@ -907,6 +897,7 @@
   gap: 3px;
 }
 .stepper b {
+  white-space: nowrap;
   min-width: 49px;
   text-align: center;
   font-size: 16px;
@@ -1421,7 +1412,7 @@
   }
   .game .instruments button,
   .game .edits button {
-    min-width: min(44px, 14cqw);
+    min-width: min(44px, 13cqw);
     min-height: 42px;
   }
   .game .instruments button svg,
@@ -1437,11 +1428,11 @@
     grid-template-columns: repeat(7, 1fr);
     gap: 0 3px;
   }
-  .game .swatches button {
+  .game .swatches > button {
     min-height: 36px;
     min-width: 0;
   }
-  .swatches span {
+  .swatches > button > span {
     width: 27px;
     justify-self: center;
   }
@@ -1637,17 +1628,17 @@
     width: 100%;
     justify-items: center;
   }
-  .game .tools .swatches button {
+  .game .tools .swatches > button {
     flex: none;
     min-height: 31px;
     min-width: 30px;
   }
-  .tools .swatches span {
+  .tools .swatches > button > span {
     width: 23px;
   }
   .game .tools .instruments {
     width: 100%;
-    max-width: 142px;
+    max-width: 180px;
   }
   .game .tools .instruments button,
   .game .tools .edits button {
@@ -1810,7 +1801,7 @@
   margin-top: 2px;
 }
 @media (max-height: 460px) and (orientation: landscape) {
-  .game .tools .swatches button {
+  .game .tools .swatches > button {
     min-width: 24px;
   }
   .game .tools .instruments button {
@@ -1896,5 +1887,236 @@
   }
   .recap .ranking li {
     margin: 1px 0;
+  }
+}
+
+.rainbow {
+  background: conic-gradient(
+    #ff5a68,
+    #ffdf52,
+    #54dd8e,
+    #38c7ff,
+    #8350ef,
+    #ff67bf,
+    #ff5a68
+  );
+  color: white;
+}
+.rainbow svg {
+  filter: drop-shadow(0 1px 2px #221339);
+}
+.colorDialog {
+  margin: auto;
+  border-radius: 22px;
+  width: min(320px, 94vw);
+  max-height: 94dvh;
+  color: var(--ink);
+  background: white;
+  box-shadow: 0 14px 60px #29185838;
+}
+.colorDialog::backdrop {
+  background: #231a4366;
+}
+.colorDialog form {
+  padding: 12px 18px 18px;
+  display: grid;
+  gap: 14px;
+}
+.game .colorDialog h3 {
+  justify-content: space-between;
+}
+.shade {
+  height: clamp(84px, 30dvh, 168px);
+  position: relative;
+  background-image:
+    linear-gradient(transparent, black),
+    linear-gradient(to right, white, transparent);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px #28254025;
+  touch-action: none;
+  cursor: crosshair;
+}
+.shade:focus-visible {
+  outline: 3px solid var(--accent);
+}
+.shade i {
+  position: absolute;
+  width: 19px;
+  height: 19px;
+  transform: translate(-50%, -50%);
+  border-radius: 100%;
+  border: 3px solid white;
+  box-shadow:
+    0 1px 5px #24143d9c,
+    inset 0 0 0 1px #24143d55;
+}
+.colorDialog input[type="range"] {
+  appearance: none;
+  height: 18px;
+  width: 100%;
+  border-radius: 20px;
+  background: linear-gradient(
+    to right,
+    red,
+    yellow,
+    lime,
+    cyan,
+    blue,
+    magenta,
+    red
+  );
+  accent-color: var(--ink);
+}
+.sample {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 36px minmax(0, 1fr) 1fr;
+  gap: 10px;
+}
+.sample i {
+  aspect-ratio: 1;
+  border-radius: 12px;
+  border: 1px solid #28254033;
+}
+.sample input {
+  min-width: 0;
+  font: 600 16px monospace;
+  background: var(--paper);
+  padding: 10px 6px;
+  border-radius: 10px;
+  text-align: center;
+}
+.game .sample button {
+  font-size: 16px;
+  min-height: 42px;
+}
+
+.chatError {
+  color: #a12148;
+  font-size: 12px;
+  padding: 3px 12px;
+}
+.playerAnchor {
+  display: none;
+  position: relative;
+}
+.bursts {
+  z-index: 6;
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.burst {
+  position: relative;
+  display: grid;
+  justify-content: center;
+  animation: solvedBadge 1.4s cubic-bezier(0.18, 0.78, 0.32, 1) both;
+}
+.burst .face {
+  width: 40px;
+  height: 40px;
+  border: 3px solid white;
+  box-shadow: 0 3px 10px #2b254644;
+}
+.burst > svg {
+  position: absolute;
+  bottom: -3px;
+  right: -2px;
+  border: 2px solid white;
+  padding: 2px;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: #008960;
+  color: white;
+  stroke-width: 4px;
+}
+@keyframes solvedBadge {
+  0% {
+    opacity: 0;
+    width: 0;
+    transform: translateY(0) scale(0.45);
+  }
+  18% {
+    opacity: 1;
+    width: 44px;
+    transform: translateY(9px) scale(1.1);
+  }
+  33%,
+  70% {
+    opacity: 1;
+    width: 44px;
+    transform: translateY(5px) scale(1);
+  }
+  95%,
+  100% {
+    opacity: 0;
+    width: 0;
+    transform: translateY(-4px) scale(0.72);
+  }
+}
+@media (max-width: 600px), (orientation: landscape) and (max-height: 540px) {
+  .playerAnchor {
+    display: block;
+  }
+}
+.game[data-keyboard="true"] .table .controls:has(.burst) {
+  display: flex;
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.game[data-keyboard="true"] .playerAnchor:has(.burst) {
+  display: block;
+  position: absolute;
+  top: 0;
+  right: 95px;
+}
+.game[data-keyboard="true"] .bursts {
+  visibility: visible;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ranking li[data-celebrate="true"] {
+    animation: solvedCard 0.58s cubic-bezier(0.22, 0.76, 0.32, 1);
+  }
+}
+@keyframes solvedCard {
+  0%,
+  100% {
+    transform: none;
+  }
+  15% {
+    transform: translateY(2px) scale(0.97);
+  }
+  37% {
+    transform: translateY(-6px) rotate(-1.4deg);
+  }
+  57% {
+    transform: translateY(-3px) rotate(1.2deg);
+  }
+  74% {
+    transform: translateY(1px) rotate(-0.5deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .burst {
+    width: 44px;
+    animation-name: solvedFade;
+  }
+}
+@keyframes solvedFade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  15%,
+  75% {
+    opacity: 1;
   }
 }

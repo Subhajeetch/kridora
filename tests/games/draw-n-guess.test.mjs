@@ -236,11 +236,17 @@ test("a correct guess scores once, never enters chat, and stale turn IDs are rej
   assert.equal(state.players[1].score, 200);
   assert.equal(view("p2").word.replaceAll(" ", "").length, 11);
   assert.throws(() => guess("p1", "white rabbit"), { code: "FORBIDDEN" });
-  assert.equal(guess("p2", "rabbit", true), "private");
+  assert.equal(guess("p2", "rabbit", true), "miss");
   await tick(800);
   assert.equal(guess("p2", "White rabbit", true), "correct");
   assert.equal(state.players[0].score, 200);
-  assert.deepEqual(messages, ["hare"]);
+  assert.deepEqual(messages, []);
+  for (const id of ["p0", "p1", "p2"]) {
+    assert.deepEqual(
+      view(id).messages.map((m) => m.text),
+      ["hare", "rabbit"],
+    );
+  }
   assert.equal(state.phase, "reveal");
   await tick(3000);
   assert.throws(() => act("p1", { type: "pick", turn, word: "cat" }), {
@@ -283,6 +289,26 @@ test("only the artist can edit, with bounded points, ordered revisions and whole
   ink("p0", stroke);
   assert.equal(state.paper.cursor, 2);
   assert.equal(state.paper.strokes[1].tool, "pen");
+});
+
+test("triangles require two points and retain custom colors through undo and redo", (t) => {
+  const { start, pick, ink, errors, view } = setup(t);
+  start();
+  pick();
+  const triangle = {
+    tool: "triangle",
+    color: "#02be7a",
+    size: 7,
+    points: [44255, 241112],
+  };
+  for (const points of [[0], [1, 2, 3]])
+    ink("p0", { type: "stroke", ink: { ...triangle, points } });
+  assert.equal(errors.length, 2);
+  ink("p0", { type: "stroke", ink: triangle });
+  ink("p0", { type: "undo" });
+  assert.equal(view("p1").paper.cursor, 0);
+  ink("p0", { type: "redo" });
+  assert.deepEqual(view("p1").paper.strokes, [triangle]);
 });
 
 test("the first stroke sets the paper proportions for viewers and undo", (t) => {
@@ -408,7 +434,7 @@ test("switching during play keeps the clock, ink and clues, and drafts never tra
   assert.equal(state.deadline, deadline);
 });
 
-test("voting is limited to one changeable choice per guesser and resets each turn", async (t) => {
+test("voting is limited to one final choice per guesser and resets each turn", async (t) => {
   const { state, start, pick, act, tick, view, events, messages } = setup(t);
   start();
   pick();
@@ -443,13 +469,10 @@ test("voting is limited to one changeable choice per guesser and resets each tur
   assert.deepEqual(messages, []);
   assert.equal(view("p2").votes.mine, "dislike");
   await tick(500);
-  vote("p1", "dislike");
-  const replacement = { userId: "p1", vote: "dislike", time: Date.now() };
-  assert.deepEqual(view("p0").votes.reactions, [second, replacement]);
-  assert.equal(view("p1").votes.dislikes, 2);
-  vote("p2", null);
-  assert.deepEqual(view("p1").votes.reactions, [replacement]);
-  assert.equal(view("p1").votes.dislikes, 1);
+  assert.throws(() => vote("p1", "dislike"), { code: "CONFLICT" });
+  assert.throws(() => vote("p2", null), { code: "VALIDATION_ERROR" });
+  assert.deepEqual(view("p0").votes.reactions, [first, second]);
+  assert.equal(events.length, 6);
   await tick(120000);
   await tick(3000);
   assert.deepEqual(view("p1").votes, {
@@ -481,12 +504,11 @@ test("private chat is delivered only to the eligible audience at send time and p
   assert.throws(() => chat("p1", "hello"), { code: "FORBIDDEN" });
   guess("p1", word);
   guess("p4", word, true);
-  assert.throws(() => chat("p4", "hello"), { code: "ACCOUNT_REQUIRED" });
   chat("p1", "Great clue");
   assert.throws(() => chat("p1", "too soon"), { code: "RATE_LIMITED" });
   assert.deepEqual(
     events.map((e) => e.id),
-    ["p0", "p1"],
+    ["p0", "p1", "p4"],
   );
   guess("p2", word);
   assert.deepEqual(view("p2").messages, []);
@@ -496,7 +518,10 @@ test("private chat is delivered only to the eligible audience at send time and p
     ["Thanks"],
   );
   assert.deepEqual(view("p3").messages, []);
-  assert.deepEqual(view("p4").messages, []);
+  assert.deepEqual(
+    view("p4").messages.map((m) => m.text),
+    ["Great clue", "Thanks"],
+  );
   assert.deepEqual(messages, []);
   guess("p3", word);
   chat("p3", "Got it");
@@ -507,7 +532,8 @@ test("private chat is delivered only to the eligible audience at send time and p
     view("p2").messages.map((m) => m.text),
     ["Thanks", "Got it"],
   );
-  assert.deepEqual(view("p4").messages, []);
+  assert.equal(view("p4").messages.length, 3);
+  assert.ok(view("p4").messages.every((m) => m.audience === "solvers"));
   assert.throws(() => chat("p1", "stale"), { code: "CONFLICT" });
 });
 
@@ -531,23 +557,23 @@ test("room chat works between turns and cannot bypass guesses or solver privacy"
   assert.throws(() => room("p1", "bicycle"), { code: "CONFLICT" });
   assert.equal(guess("p2", "What is that? 😅"), "miss");
   act("p0", { type: "chat", turn, text: "Just me" });
-  assert.deepEqual(view("p1").messages, []);
+  assert.deepEqual(
+    view("p1").messages.map((m) => m.text),
+    ["What is that? 😅"],
+  );
   assert.equal(guess("p1", "Bicycle!"), "correct");
   assert.throws(() => room("p1", "I know it"), { code: "CONFLICT" });
-  assert.deepEqual(view("p1").messages, []);
+  assert.deepEqual(
+    view("p1").messages.map((m) => m.text),
+    ["What is that? 😅"],
+  );
   await tick(120000);
   room("p2", "So close");
   assert.throws(() => room("p1", "secret"), { code: "CONFLICT" });
   await tick(3000);
   assert.throws(() => room("p1", "late message", turn), { code: "CONFLICT" });
   room("p2", "Next!");
-  assert.deepEqual(messages, [
-    "Ready?",
-    "Good luck!",
-    "What is that? 😅",
-    "So close",
-    "Next!",
-  ]);
+  assert.deepEqual(messages, ["Ready?", "Good luck!", "So close", "Next!"]);
 });
 
 test("one-letter misses flag only the corresponding public chat message", async (t) => {
@@ -568,23 +594,25 @@ test("one-letter misses flag only the corresponding public chat message", async 
     guess("p1", text);
     await tick(550);
   }
-  assert.deepEqual(messages, [
-    "Paxel",
-    "pixl",
-    "piexel",
-    "pix",
-    "pexl",
-    "pixle",
-  ]);
-  assert.deepEqual(view("p1").closeIds, ["chat-1", "chat-2", "chat-3"]);
+  assert.deepEqual(messages, []);
   assert.deepEqual(
-    view("p2").closeIds,
-    events.map((e) => e.data.id),
+    view("p0").messages.map((m) => m.text),
+    ["Paxel", "pixl", "piexel", "pix", "pexl", "pixle"],
   );
-  assert.equal(guess("p2", "pixol", true), "private-close");
-  assert.equal(events.length, 3);
+  assert.equal(guess("p2", "pixol", true), "miss");
   assert.equal(guess("p1", "Pi xel!"), "correct");
-  assert.equal(view("p2").closeIds.length, 3);
+  for (const id of ["p0", "p1", "p2"]) {
+    const history = view(id).messages;
+    assert.deepEqual(
+      events.filter((e) => e.id === id).map((e) => e.data.message),
+      history,
+    );
+    assert.deepEqual(
+      history.filter((m) => m.close).map((m) => m.text),
+      id === "p1" ? ["Paxel", "pixl", "piexel"] : id === "p2" ? ["pixol"] : [],
+    );
+    assert.ok(history.every((m) => m.audience === "everyone"));
+  }
 });
 
 test("the three-second recap contains per-turn points and resets them on rotation", async (t) => {
@@ -760,4 +788,90 @@ test("leaving during grace removes the paused artist immediately", async (t) => 
   await tick(3000);
   assert.equal(state.artist, "p1");
   assert.equal(state.players.length, 2);
+});
+
+for (const seconds of [150, 180]) {
+  test(
+    seconds + " second turns scale hints, scoring and the deadline",
+    async (t) => {
+      const { state, configure, start, pick, guess, tick } = setup(t);
+      assert.throws(() => configure({ seconds: 181 }), {
+        code: "VALIDATION_ERROR",
+      });
+      configure({ seconds });
+      start();
+      pick();
+      assert.equal(state.deadline - Date.now(), seconds * 1000);
+      await tick(seconds * 500);
+      assert.equal(state.hints, 1);
+      guess("p1", state.word);
+      assert.equal(state.players[1].score, 200);
+      await tick(seconds * 500 - 1);
+      assert.equal(state.phase, "play");
+      assert.equal(state.hints, 2);
+      await tick(1);
+      assert.equal(state.phase, "reveal");
+    },
+  );
+}
+
+test("links are blocked in room chat, guesses, solver chat and live clues", async (t) => {
+  const { roomChatSendSchema, CHAT_LINK_ERROR } = await vite.ssrLoadModule(
+    "/packages/shared/src/room.ts",
+  );
+  const { state, configure, start, pick, act, guess, view, events } = setup(t);
+  configure({ mode: "write", custom: true });
+  start();
+  pick("bicycle");
+  const { turn } = state;
+  for (const text of [
+    "https://example.com",
+    "www.example.net",
+    "go to t.me/test",
+    "example[.]org",
+    "scam dot com",
+    "bad . gg",
+    "hi。com",
+    "http://127.0.0.1",
+    "10.0.0.1:80",
+    "foo.ＣＯＭ",
+    "example.\u200bcom",
+    "example%2eorg",
+    "example%2e%63om",
+    "https://[::1]",
+    "пример.рф",
+    "tg://resolve",
+    "example.xn--p1ai",
+  ]) {
+    assert.equal(roomChatSendSchema.safeParse({ text }).success, false, text);
+    const error = { message: CHAT_LINK_ERROR, code: "VALIDATION_ERROR" };
+    assert.throws(() => guess("p1", text, true), error);
+    assert.throws(() => act("p0", { type: "chat", turn, text }), error);
+    assert.throws(
+      () => act("p0", { type: "preview", turn, index: 0, text }),
+      error,
+    );
+    assert.throws(() => act("p0", { type: "clue", turn, text }), error);
+  }
+  for (const text of [
+    "Nice one!",
+    "3.14",
+    "Hello. Great game!",
+    "Hotel: a place to stay",
+    "U.S.A.",
+    "A red dot on paper",
+    "What... 😅",
+  ]) {
+    assert.equal(roomChatSendSchema.safeParse({ text }).success, true, text);
+  }
+  assert.throws(
+    () => act("p0", { type: "preview", turn, index: 0, text: "a BI cycle" }),
+    /You can’t write the secret word/,
+  );
+  assert.throws(
+    () => act("p0", { type: "clue", turn, text: "bicycle" }),
+    /You can’t write the secret word/,
+  );
+  assert.equal(view("p2").draft, "");
+  assert.deepEqual(events, []);
 });

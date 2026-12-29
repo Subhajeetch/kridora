@@ -48,6 +48,13 @@ const art = {
       <path d="M9 26h19" stroke="#489bdf" />
     </>
   ),
+  triangle: (
+    <>
+      <path fill="#69e2b3" d="M18 4 33 30H3Z" />
+      <path stroke="#effff7" d="m12 22 6-10" />
+      <path stroke="#24b089" d="M10 27h16" />
+    </>
+  ),
   oval: (
     <>
       <ellipse

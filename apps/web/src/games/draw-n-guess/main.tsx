@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -8,6 +9,7 @@ import {
 import {
   ArrowLeft,
   CircleHelp,
+  Check,
   Flag,
   Lightbulb,
   PenLine,
@@ -24,8 +26,7 @@ import {
 } from "lucide-react";
 import {
   ARTIST_GRACE_MS,
-  ROOM_CHAT_MAX_HISTORY,
-  SOLVER_HISTORY_LIMIT,
+  DRAW_HISTORY_LIMIT,
   type DrawUpdate,
   type DrawAction,
   type DrawView,
@@ -33,7 +34,7 @@ import {
 import { AnimatePresence } from "framer-motion";
 import { useGameAudio, useInGameRoom } from "@/games/hooks";
 import { describeError, request, RequestError, socket } from "@/lib/socket";
-import { playNotificationSound } from "@/lib/audio-settings";
+import { PlaySound, useDrawAudio } from "./sound";
 import type { GameComponentProps } from "../types";
 import { Drawing } from "./canvas";
 import { Guesses, MatchChat } from "./chat";
@@ -97,7 +98,7 @@ function Votes({ turn }: { turn: TurnProps }) {
   const { state } = turn;
   const artist = state.artist === userId;
   if (state.phase !== "play" || state.mode !== "draw") return null;
-  if (artist || isSpectator)
+  if (artist || isSpectator || state.votes.mine)
     return (
       <div className={s.counts} aria-label="Drawing reactions">
         <ThumbsUp aria-label="Likes" />
@@ -117,13 +118,12 @@ function Votes({ turn }: { turn: TurnProps }) {
             key={vote}
             title={label}
             aria-label={label}
-            aria-pressed={state.votes.mine === vote}
             disabled={turn.busy}
             onClick={() =>
               void turn.submit({
                 type: "vote",
                 turn: state.turn,
-                vote: state.votes.mine === vote ? null : vote,
+                vote,
               })
             }
           >
@@ -136,7 +136,7 @@ function Votes({ turn }: { turn: TurnProps }) {
   );
 }
 
-function Controls({ turn }: { turn?: TurnProps }) {
+function Controls({ turn, live = [] }: { turn?: TurnProps; live?: string[] }) {
   const { room, userId, game, onBackToRoom, isSpectator } = useInGameRoom();
   const { isMuted, toggleMute } = useGameAudio();
   const [popup, setPopup] = useState<Popup | null>(null);
@@ -179,16 +179,26 @@ function Controls({ turn }: { turn?: TurnProps }) {
         )}
         <div className={s.actions}>
           {active && (
-            <button
-              className={s.playerButton}
-              title="Players"
-              aria-label="Players"
-              aria-haspopup="dialog"
-              onClick={() => setPopup("Players")}
-            >
-              <Users />
-              <span>{state.players.length}</span>
-            </button>
+            <div className={s.playerAnchor}>
+              <button
+                className={s.playerButton}
+                title="Players"
+                aria-label="Players"
+                aria-haspopup="dialog"
+                onClick={() => setPopup("Players")}
+              >
+                <Users />
+                <span>{state.players.length}</span>
+              </button>
+              <div className={s.bursts} aria-hidden="true">
+                {live.map((id) => (
+                  <div className={s.burst} key={id}>
+                    <Face id={id} />
+                    <Check />
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
           {state &&
             (!active || (playing && artist && state.mode === "draw")) && (
@@ -248,7 +258,11 @@ function Controls({ turn }: { turn?: TurnProps }) {
   );
 }
 
-type Synced = DrawView & { offset: number };
+type Synced = DrawView & {
+  offset: number;
+  live: string[];
+  finalSolve: boolean;
+};
 function Clock({ state }: { state: Synced }) {
   const [time, setTime] = useState(() => Date.now());
   useEffect(() => {
@@ -263,8 +277,33 @@ function Clock({ state }: { state: Synced }) {
         : state.deadline - (state.pausedAt ?? time + state.offset)) / 1000,
     ),
   );
+  const play = useContext(PlaySound);
+  const timer = useRef<HTMLDivElement>(null);
+  const warned = useRef(false);
+  useEffect(() => {
+    if (
+      warned.current ||
+      state.phase !== "play" ||
+      state.pausedAt !== null ||
+      seconds !== 10
+    )
+      return;
+    warned.current = true;
+    play("warning");
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      timer.current?.animate?.(
+        [
+          { transform: "rotate(0deg)" },
+          { transform: "rotate(-5deg) translateX(-2px)" },
+          { transform: "rotate(5deg) translateX(2px)" },
+          { transform: "rotate(0deg)" },
+        ],
+        { duration: 230, iterations: 3, easing: "ease-in-out" },
+      );
+    }
+  }, [play, seconds, state.phase, state.pausedAt]);
   return (
-    <div className={s.clock} data-urgent={seconds <= 10}>
+    <div ref={timer} className={s.clock} data-urgent={seconds <= 10}>
       <Timer />
       {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
     </div>
@@ -375,7 +414,7 @@ function Table({
   const solo = room.players.filter((p) => p.connected).length < 2;
   return (
     <div className={s.table} data-drawing={editable}>
-      <Controls turn={turnProps} key={state.turn} />
+      <Controls turn={turnProps} live={state.live} key={state.turn} />
       <div className={s.arena} data-drawing={editable}>
         <main className={s.stage} key={state.turn}>
           <BoardHeader state={state} />
@@ -414,7 +453,7 @@ function Table({
               <Trophy fill="#ffdc61" />
               Players <small>{state.players.length}</small>
             </h3>
-            <Scoreboard state={state} />
+            <Scoreboard state={state} live={state.live} />
           </section>
           <Guesses
             {...turnProps}
@@ -426,38 +465,66 @@ function Table({
   );
 }
 
-function message(cause: unknown) {
-  return (
-    describeError(cause) +
-    (cause instanceof RequestError ? " (" + cause.code + ")" : "")
-  );
-}
-export default function DrawGame({ userId, room }: GameComponentProps) {
+export default function DrawGame({ room }: GameComponentProps) {
   const [state, setState] = useState<Synced | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const screen = useRef<HTMLDivElement>(null);
-  const soundKey = useRef("");
+  const play = useDrawAudio();
+  const last = useRef<DrawView | null>(null);
   const receive = useCallback(
-    (next: DrawView) => {
+    (next: DrawView, restore = false) => {
+      const prev = last.current;
+      const sameTurn = prev?.turn === next.turn;
+      const changed = !sameTurn || prev.phase !== next.phase;
+      const liveUpdate = prev && !restore && !document.hidden;
+      const solves =
+        liveUpdate && sameTurn && prev.phase === "play"
+          ? next.solves.slice(prev.solves.length)
+          : [];
+      const finalSolve = next.phase === "reveal" && solves.length > 0;
+      if (liveUpdate) {
+        solves.forEach((_, i) => play("solve", i * 0.09));
+        if (changed) {
+          if (next.phase === "choose") play("choose");
+          if (next.phase === "play") play("start");
+          if (next.phase === "reveal") play("points", finalSolve ? 0.48 : 0);
+          if (next.phase === "finished") play("finish");
+        } else if (next.phase === "play" && next.hints > prev.hints)
+          play("hint");
+      }
+      last.current = next;
       const offset = next.serverTime - Date.now();
-      setState({ ...next, offset });
-      const cue =
-        next.phase === "choose" && next.artist === userId
-          ? "pick"
-          : next.players.find((p) => p.userId === userId)?.solvedAt
-            ? "solved"
-            : "";
-      const key = next.turn + cue;
-      if (cue && key !== soundKey.current) playNotificationSound();
-      soundKey.current = key;
+      setState((previous) => {
+        const live = previous?.turn === next.turn ? previous.live : [];
+        return {
+          ...next,
+          offset,
+          finalSolve,
+          live: solves.length
+            ? [...live, ...solves.map((solve) => solve.userId)]
+            : live,
+        };
+      });
     },
-    [userId],
+    [play],
   );
+  // Remove expired badges even when a hidden roster never ran its CSS
+  // animation. Rotating the device must not celebrate old solves again.
+  const live = state?.live;
+  useEffect(() => {
+    if (!live?.length) return;
+    const timeout = setTimeout(() => {
+      setState((current) =>
+        current?.live === live ? { ...current, live: [] } : current,
+      );
+    }, 1450);
+    return () => clearTimeout(timeout);
+  }, [live]);
   const refresh = useCallback(() => {
     void request("draw-n-guess:get-state", {})
-      .then(receive)
-      .catch((err) => setError(message(err)));
+      .then((next) => receive(next, true))
+      .catch((err) => setError(describeError(err)));
   }, [receive]);
   const resync = useCallback(
     (msg: string) => {
@@ -477,15 +544,6 @@ export default function DrawGame({ userId, room }: GameComponentProps) {
               delta.index === previous.clues.length
               ? { ...previous, draft: delta.text }
               : previous;
-          case "close":
-            return previous.closeIds.includes(delta.id)
-              ? previous
-              : {
-                  ...previous,
-                  closeIds: [...previous.closeIds, delta.id].slice(
-                    -ROOM_CHAT_MAX_HISTORY,
-                  ),
-                };
           case "votes":
             return { ...previous, votes: delta.votes };
           case "chat":
@@ -494,7 +552,7 @@ export default function DrawGame({ userId, room }: GameComponentProps) {
             return {
               ...previous,
               messages: [...previous.messages, delta.message].slice(
-                -SOLVER_HISTORY_LIMIT,
+                -DRAW_HISTORY_LIMIT,
               ),
             };
         }
@@ -548,7 +606,7 @@ export default function DrawGame({ userId, room }: GameComponentProps) {
       try {
         return await request("draw-n-guess:action", action);
       } catch (cause) {
-        setError(message(cause));
+        setError(describeError(cause));
         if (
           cause instanceof RequestError &&
           ["TIMEOUT", "CONFLICT"].includes(cause.code)
@@ -565,34 +623,53 @@ export default function DrawGame({ userId, room }: GameComponentProps) {
     state?.phase === "reveal" &&
     room.players.filter((p) => p.connected).length >= 2;
   return (
-    <MatchChat state={state}>
-      <div ref={screen} className={s.game}>
-        {(!state || state.phase === "setup" || state.phase === "finished") && (
-          <Controls turn={state ? { state, submit, busy } : undefined} />
-        )}
-        <div className={s.play} inert={showRecap}>
-          {!state ? (
-            <button className={s.primary} onClick={refresh}>
-              Connecting · Retry
+    <PlaySound.Provider value={play}>
+      <MatchChat state={state}>
+        <div ref={screen} className={s.game}>
+          {(!state ||
+            state.phase === "setup" ||
+            state.phase === "finished") && (
+            <Controls turn={state ? { state, submit, busy } : undefined} />
+          )}
+          <div className={s.play} inert={showRecap}>
+            {!state ? (
+              <button className={s.primary} onClick={refresh}>
+                Connecting · Retry
+              </button>
+            ) : state.phase === "setup" ? (
+              <Setup state={state} submit={submit} busy={busy} />
+            ) : state.phase === "finished" ? (
+              <Standings state={state} />
+            ) : (
+              <Table
+                state={state}
+                submit={submit}
+                busy={busy}
+                resync={resync}
+              />
+            )}
+          </div>
+          <AnimatePresence>
+            {showRecap && (
+              <TurnResults
+                key={state.turn}
+                state={state}
+                finalSolve={state.finalSolve}
+              />
+            )}
+          </AnimatePresence>
+          {error && (
+            <button
+              className={s.error}
+              role="alert"
+              onClick={() => setError("")}
+            >
+              {error}
+              <X />
             </button>
-          ) : state.phase === "setup" ? (
-            <Setup state={state} submit={submit} busy={busy} />
-          ) : state.phase === "finished" ? (
-            <Standings state={state} />
-          ) : (
-            <Table state={state} submit={submit} busy={busy} resync={resync} />
           )}
         </div>
-        <AnimatePresence>
-          {showRecap && <TurnResults key={state.turn} state={state} />}
-        </AnimatePresence>
-        {error && (
-          <button className={s.error} role="alert" onClick={() => setError("")}>
-            {error}
-            <X />
-          </button>
-        )}
-      </div>
-    </MatchChat>
+      </MatchChat>
+    </PlaySound.Provider>
   );
 }
