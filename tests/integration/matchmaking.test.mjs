@@ -14,7 +14,7 @@ setupWorker(async () => {
 const last = (socket, event) =>
   socket.events.findLast((frame) => frame.event === event)?.data;
 
-test("matched games bypass room setup, restrict host powers and keep registered chat", async (t) => {
+test("matched games bypass room setup, restrict host powers and share room chat with guests", async (t) => {
   const host = await connect(t, member);
   const visitor = await connect(t, guest);
   const join = (socket, gameSlug) =>
@@ -71,11 +71,9 @@ test("matched games bypass room setup, restrict host powers and keep registered 
     (await host.send("room:chat-send", { text: "Good game" })).ok,
     true,
   );
-  assert.equal(
-    (await visitor.send("room:chat-history")).error.code,
-    "ACCOUNT_REQUIRED",
-  );
-  assert.equal(last(visitor, "room:chat"), undefined);
+  const history = await visitor.send("room:chat-history");
+  assert.equal(history.data.at(-1).text, "Good game");
+  assert.deepEqual(last(visitor, "room:chat"), history.data.at(-1));
   assert.equal(
     (await host.send("room:chat-history")).data.at(-1).text,
     "Good game",

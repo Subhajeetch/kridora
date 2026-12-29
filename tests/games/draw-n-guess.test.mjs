@@ -547,10 +547,7 @@ test("room chat works between turns and cannot bypass guesses or solver privacy"
   configure({ custom: true });
   start();
   const { turn } = state;
-  room("p1", "Good luck!");
-  assert.throws(() => room("p1", "Guest", turn, true), {
-    code: "ACCOUNT_REQUIRED",
-  });
+  room("p1", "Good luck!", turn, true);
   assert.throws(() => act("p0", { type: "chat", turn, text: "private" }), {
     code: "CONFLICT",
   });

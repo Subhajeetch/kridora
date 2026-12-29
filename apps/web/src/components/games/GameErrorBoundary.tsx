@@ -1,7 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle, ArrowLeft, LogOut, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { isChunkLoadError, safeReloadForNewVersion } from "@/lib/chunk-reload";
+import { isChunkLoadError } from "@/lib/chunk-reload";
 
 interface Props {
   children: ReactNode;
@@ -31,9 +31,6 @@ export class GameErrorBoundary extends Component<Props, State> {
       error,
       errorInfo,
     );
-    if (isChunkLoadError(error)) {
-      safeReloadForNewVersion();
-    }
   }
 
   handleRetry = () => {
@@ -56,13 +53,13 @@ export class GameErrorBoundary extends Component<Props, State> {
 
           <h2 className="font-display text-2xl font-bold tracking-tight text-white">
             {isChunkError
-              ? `${this.props.gameName} update available`
+              ? `Couldn’t load ${this.props.gameName}`
               : `${this.props.gameName} ran into an issue`}
           </h2>
 
           <p className="mt-2 text-sm leading-relaxed text-white/70">
             {isChunkError
-              ? "A new version of this game is ready. Reload to reconnect to your room with the latest update."
+              ? "Check your connection and reload to reconnect to your room."
               : "Something unexpected interrupted the game session. Your room is still open and safe."}
           </p>
 
@@ -75,7 +72,7 @@ export class GameErrorBoundary extends Component<Props, State> {
           <div className="mt-6 flex flex-wrap justify-center gap-2.5">
             <Button variant="default" onClick={this.handleRetry}>
               <RotateCcw className="size-4" />
-              <span>{isChunkError ? "Update & Reconnect" : "Reload Game"}</span>
+              <span>{isChunkError ? "Reload & Reconnect" : "Reload Game"}</span>
             </Button>
 
             {this.props.onBackToRoom && (

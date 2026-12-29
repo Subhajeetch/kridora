@@ -235,8 +235,9 @@ Create your R2 buckets in the Cloudflare Dashboard (or via Wrangler CLI) and ens
 #### Guest permissions
 
 - Guests can play games, share a room link, join by code and earn XP. Match rewards use the stored account type. Guests receive no new Rings, even for games with custom placement rewards. Creating a new account keeps their XP and game history. Registered users still need a verified email to earn more XP.
-- Friends, private and room chat, typing, reactions, status updates and direct invites require a registered account. The Chats tab stays visible and offers sign-up and login. Existing guest conversations and friendships are hidden while the account is anonymous.
-- Protected API routes return HTTP 401 (`UNAUTHENTICATED`) without a session and HTTP 403 (`ACCOUNT_REQUIRED`) for guests. A direct request to add, message or invite a guest returns HTTP 403 (`GUEST_TARGET`). WebSocket acknowledgements use the same error codes. Room chat broadcasts exclude guests.
+- Guests can send and receive room messages and read the current room’s history in the lobby and during play, including in matched games. The same message limits and link filter apply to everyone. Watching a friend from their profile does not grant access to room chat.
+- Friends, private chat, typing, reactions, status updates and direct invites require a registered account. The Chats tab stays visible and offers sign-up and login. Existing guest conversations and friendships are hidden while the account is anonymous.
+- Protected API routes return HTTP 401 (`UNAUTHENTICATED`) without a session and HTTP 403 (`ACCOUNT_REQUIRED`) for guests. A direct request to add, message or invite a guest returns HTTP 403 (`GUEST_TARGET`). WebSocket acknowledgements use the same error codes.
 
 Run `node --test tests/integration/guest-profile.test.mjs` to check guest permissions and rewards with an isolated local Worker, D1 database and R2 bucket.
 

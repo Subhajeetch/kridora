@@ -2,7 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Background } from "@/components/Background";
 import { LogoMark } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
-import { isChunkLoadError, safeReloadForNewVersion } from "@/lib/chunk-reload";
+import { isChunkLoadError } from "@/lib/chunk-reload";
 
 interface Props {
   children: ReactNode;
@@ -25,10 +25,6 @@ export class ErrorBoundary extends Component<Props, State> {
 
   override componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("ErrorBoundary caught an unhandled error:", error, errorInfo);
-
-    if (isChunkLoadError(error)) {
-      safeReloadForNewVersion();
-    }
   }
 
   handleReload = () => {
@@ -54,12 +50,12 @@ export class ErrorBoundary extends Component<Props, State> {
             <div className="space-y-1.5">
               <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">
                 {isChunkError
-                  ? "New version available"
+                  ? "Couldn’t load this page"
                   : "Something went wrong"}
               </h1>
               <p className="text-sm leading-relaxed text-muted-foreground">
                 {isChunkError
-                  ? "A fresh update has been released. Reload to grab the latest version and jump right back in."
+                  ? "Check your connection and reload to try again."
                   : "An unexpected hiccup occurred while rendering this page."}
               </p>
             </div>
@@ -76,7 +72,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 className="flex-1"
                 onClick={this.handleReload}
               >
-                {isChunkError ? "Update & Reload" : "Reload"}
+                Reload
               </Button>
               <Button
                 variant={isChunkError ? "outline" : "default"}

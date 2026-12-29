@@ -881,14 +881,7 @@ time ⏰ ⏳
 type Clue = (typeof clues)[number];
 type Game = Pick<
   CluemojiView,
-  | "phase"
-  | "settings"
-  | "round"
-  | "turn"
-  | "players"
-  | "notices"
-  | "deadline"
-  | "pausedAt"
+  "phase" | "settings" | "round" | "turn" | "players" | "notices" | "deadline"
 > & {
   matched: boolean;
   deck: Clue[];
@@ -943,32 +936,24 @@ function view(s: Game): CluemojiView {
     answer:
       s.phase === "reveal" || s.phase === "finished" ? current!.word : null,
     deadline: s.deadline,
-    pausedAt: s.pausedAt,
+    // Older clients interpret a missing pausedAt as a paused clock.
+    pausedAt: null,
     players: s.players,
     notices: s.notices,
     serverTime: Date.now(),
   };
 }
 
-function presence(s: Game, online: readonly string[], now: number) {
-  if (s.phase === "finished") return false;
-  if (online.length < 2 && s.pausedAt === null) {
-    s.pausedAt = now;
-    return true;
-  }
-  if (online.length >= 2 && s.pausedAt !== null) {
-    if (s.deadline) s.deadline += now - s.pausedAt;
-    s.pausedAt = null;
-    return true;
-  }
-  return false;
-}
-
 function solved(s: Game, roster: readonly RoomPlayer[]) {
-  return roster.every(
-    (p) =>
-      !p.connected ||
-      s.players.some((score) => score.userId === p.userId && score.gained > 0),
+  return (
+    roster.some((p) => p.connected) &&
+    roster.every(
+      (p) =>
+        !p.connected ||
+        s.players.some(
+          (score) => score.userId === p.userId && score.gained > 0,
+        ),
+    )
   );
 }
 function reveal(s: Game, now: number) {
@@ -997,7 +982,6 @@ export const cluemojiGameModule: ServerGameModule<Game> = {
   slug: "cluemoji",
   eventPrefix: "cluemoji",
   stateEvent: "cluemoji:state",
-  soloWaitGraceMs: 45000,
   createInitialState(players, matchedRoomCode) {
     const s: Game = {
       phase: "setup",
@@ -1014,7 +998,6 @@ export const cluemojiGameModule: ServerGameModule<Game> = {
       attempts: [],
       notices: [],
       deadline: 0,
-      pausedAt: null,
     };
     if (s.matched) next(s, Date.now());
     return s;
@@ -1022,7 +1005,6 @@ export const cluemojiGameModule: ServerGameModule<Game> = {
   getOutcome: outcome,
   isMatchEnded: (s) => s.phase === "finished",
   serializeStateForPlayer: view,
-  onRoomPresenceChanged: presence,
   onPlayerLeft(s, id) {
     if (s.phase === "finished" && !s.matched) return false;
     s.players = s.players.filter((p) => p.userId !== id);
@@ -1044,7 +1026,6 @@ export const cluemojiGameModule: ServerGameModule<Game> = {
       if (
         s.phase !== "playing" ||
         s.turn !== input.turn ||
-        s.pausedAt !== null ||
         now >= s.deadline ||
         player.gained
       )
@@ -1089,11 +1070,7 @@ export const cluemojiGameModule: ServerGameModule<Game> = {
       if (s.phase !== "setup")
         throw new ApiError("CONFLICT", "The match has started.");
       if (input.type === "settings") s.settings = input.settings;
-      else {
-        if (s.pausedAt !== null)
-          throw new ApiError("CONFLICT", "Waiting for players to reconnect.");
-        next(s, now);
-      }
+      else next(s, now);
     }
     ctx.setState(s);
     ctx.broadcastState();
@@ -1102,7 +1079,7 @@ export const cluemojiGameModule: ServerGameModule<Game> = {
   async onTick(ctx, now) {
     const s = ctx.state;
     if (s.players.length < 2) return ctx.endMatch();
-    if (s.phase === "setup" || s.pausedAt !== null) return;
+    if (s.phase === "setup") return;
     if (s.phase === "finished") {
       if (s.deadline && now >= s.deadline) {
         s.deadline = 0;
@@ -1110,16 +1087,21 @@ export const cluemojiGameModule: ServerGameModule<Game> = {
       }
       return;
     }
-    if (s.phase === "playing") {
-      if (now < s.deadline && !solved(s, ctx.players)) return;
+    // The hub can sleep while everyone is offline. Keep elapsed rounds on
+    // their original schedule and publish only the current phase on wake.
+    if (now < s.deadline) {
+      if (s.phase !== "playing" || !solved(s, ctx.players)) return;
       reveal(s, now);
-    } else if (now < s.deadline) return;
-    else if (s.round < s.settings.rounds) next(s, now);
-    else {
-      // Completing a matched room removes its game screen immediately. Give
-      // everyone a moment to see totals before the platform takes over.
-      s.phase = "finished";
-      s.deadline = s.matched ? now + 6000 : 0;
+    }
+    while (now >= s.deadline) {
+      if (s.phase === "playing") reveal(s, s.deadline);
+      else if (s.round < s.settings.rounds) next(s, s.deadline);
+      else {
+        // Matched rooms close on completion. Show the totals first.
+        s.phase = "finished";
+        s.deadline = s.matched ? now + 6000 : 0;
+        break;
+      }
     }
     ctx.setState(s);
     ctx.broadcastState();

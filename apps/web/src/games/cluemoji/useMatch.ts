@@ -69,26 +69,15 @@ export function useMatch(userId: string) {
     };
   }, [receive, refresh]);
   useEffect(() => {
-    if (
-      !state?.deadline ||
-      state.pausedAt !== null ||
-      state.phase === "finished"
-    )
-      return;
+    if (!state?.deadline || state.phase === "finished") return;
     const timer = setInterval(() => setNow(Date.now() + offset.current), 150);
     return () => clearInterval(timer);
   }, [state]);
-  const left = Math.max(0, (state?.deadline ?? 0) - (state?.pausedAt ?? now));
+  const left = Math.max(0, (state?.deadline ?? 0) - now);
   const seconds = Math.ceil(left / 1000);
   useEffect(() => {
-    if (
-      state?.phase === "playing" &&
-      state.pausedAt === null &&
-      seconds > 0 &&
-      seconds <= 3
-    )
-      play("tick");
-  }, [state?.phase, state?.pausedAt, seconds, play]);
+    if (state?.phase === "playing" && seconds > 0 && seconds <= 3) play("tick");
+  }, [state?.phase, seconds, play]);
   const submit = async (action: CluemojiAction) => {
     if (busy) return;
     setBusy(true);

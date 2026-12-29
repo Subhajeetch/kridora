@@ -5,7 +5,6 @@ import {
   type RoomChatMessage,
 } from "@kridora/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRegisteredSession } from "@/lib/auth-client";
 import { describeError, request, socket } from "@/lib/socket";
 
 export interface UseRoomChatOptions {
@@ -55,9 +54,7 @@ export function useRoomChat({
   isVisible = false,
   onMessage,
 }: UseRoomChatOptions): UseRoomChatResult {
-  const { userId } = useRegisteredSession();
-  const normalizedCode =
-    userId && roomCode ? roomCode.trim().toUpperCase() : "";
+  const normalizedCode = roomCode?.trim().toUpperCase() ?? "";
 
   const [messages, setMessages] = useState<RoomChatMessage[]>([]);
   const [latestPopup, setLatestPopup] = useState<RoomChatMessage | null>(null);

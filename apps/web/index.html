@@ -16,7 +16,7 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap"
       media="print"
-      onload="this.media='all'"
+      onload="this.media = 'all'"
     />
     <noscript>
       <link
@@ -68,41 +68,114 @@
       content="Kridora - Your room. Your friends. Game on."
     />
     <!-- SEO:END -->
-    <script>
+    <script id="startup-recovery">
+      // This must run before Vite's first module, even if React never loads.
       (function () {
-        var key = "kridora_chunk_reload_timestamp";
-        function reloadOnce() {
-          try {
-            var now = Date.now();
-            var last = Number(sessionStorage.getItem(key) || 0);
-            if (isFinite(last) && now - last > 15000) {
-              sessionStorage.setItem(key, String(now));
-              location.reload();
-            }
-          } catch (_) {}
+        const retried = history.state?.kridoraRetry === true;
+        if (retried) {
+          const { kridoraRetry, ...state } = history.state;
+          history.replaceState(state, "");
         }
-        window.addEventListener(
-          "error",
-          function (event) {
-            var el = event.target;
-            if (!el || el === window) return;
-            var url = "";
-            if (el.tagName === "SCRIPT" && el.type === "module") {
-              url = el.src || "";
-            } else if (el.tagName === "LINK" && el.rel === "modulepreload") {
-              url = el.href || "";
-            }
-            if (url.indexOf(location.origin + "/assets/") === 0) {
-              reloadOnce();
-            }
-          },
-          true,
-        );
+
+        const failed = new Set();
+        let refreshing = false;
+
+        // One retry for this navigation, including when storage is blocked.
+        window.kridoraReload = async function () {
+          if (refreshing || retried || navigator.onLine === false) return;
+          refreshing = true;
+          try {
+            // A normal reload can reuse immutable HTML from the HTTP cache.
+            // Finish consuming each response so the browser can replace it.
+            await Promise.allSettled(
+              Array.from(failed, async (url) => {
+                const response = await fetch(url, {
+                  cache: "reload",
+                  signal: AbortSignal.timeout(5000),
+                });
+                await response.arrayBuffer();
+              }),
+            );
+            history.replaceState({ ...history.state, kridoraRetry: true }, "");
+            location.reload();
+          } catch (error) {
+            console.error("Could not reload Kridora", error);
+          }
+        };
+
+        function onAssetError(event) {
+          const el = event.target;
+          let url;
+          if (el.tagName === "SCRIPT" && el.type === "module") {
+            url = el.src;
+          } else if (
+            el.tagName === "LINK" &&
+            (el.rel === "modulepreload" || el.rel === "stylesheet")
+          ) {
+            url = el.href;
+          }
+          if (url?.startsWith(location.origin + "/assets/app/"))
+            failed.add(url);
+        }
+
+        // Keep recording failed links for lazy routes. After startup only a
+        // requested React import can trigger recovery, never an idle preload.
+        window.addEventListener("error", onAssetError, true);
+        document.addEventListener("DOMContentLoaded", () => {
+          if (failed.size && document.getElementById("startup-status")) {
+            window.kridoraReload();
+          }
+        });
       })();
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div
+        style="
+          display: grid;
+          min-height: 100vh;
+          place-content: center;
+          text-align: center;
+          background: #fff6ee;
+          color: #1f1916;
+          font:
+            600 16px system-ui,
+            sans-serif;
+        "
+      >
+        <p id="startup-status" role="status">Loading Kridora…</p>
+        <button
+          hidden
+          id="startup-retry"
+          type="button"
+          style="
+            cursor: pointer;
+            border: none;
+            border-radius: 1rem;
+            background: #ec561a;
+            padding: 0.8rem;
+            color: white;
+            font: inherit;
+          "
+          onclick="location.reload()"
+        >
+          Try again
+        </button>
+        <noscript>Enable JavaScript to play on Kridora.</noscript>
+      </div>
+    </div>
+    <script>
+      // React replaces this content on first render. Keep a way back if
+      // startup stalls or module evaluation throws before the error boundary.
+      setTimeout(() => {
+        const status = document.getElementById("startup-status");
+        if (status) {
+          status.textContent = "Kridora is taking longer than expected.";
+          document.getElementById("startup-retry").hidden = false;
+        }
+      }, 10000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

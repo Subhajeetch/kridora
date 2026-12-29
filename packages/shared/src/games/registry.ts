@@ -60,8 +60,8 @@ export const GAME_DEFINITIONS = {
       "Each answer is one English word. Capital letters make no difference. No answer repeats in a match.",
       "You can score once per round. Earlier solves always earn more.",
       "Green chat notices show who solved the clue. Keep answers out of room chat.",
-      "Guests can guess and see solve notices. Room messages require an account.",
-      "The clock pauses if fewer than two players are connected. Leaving forfeits your place.",
+      "Guests can guess and send room messages.",
+      "The clock keeps running when players disconnect. Leaving forfeits your place.",
     ],
     controls: [
       { key: "Click / Tap", action: "Select the answer lines or the chat box" },

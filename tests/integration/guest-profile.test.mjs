@@ -357,7 +357,7 @@ test("an old friendship and DM with a guest cannot be used to resume contact", a
   );
 });
 
-test("guest sockets can play but cannot use typing, invitations, room history or live chat", async (t) => {
+test("guests share room chat while typing, invitations and emotes remain restricted", async (t) => {
   const visitor = await connect(t, guest);
   const host = await connect(t, member);
   const room = await host.send("room:create", { gameSlug: "ludo" });
@@ -367,32 +367,56 @@ test("guest sockets can play but cannot use typing, invitations, room history or
     (await host.send("room:invite-user", { targetNumericId })).error.code,
     "GUEST_TARGET",
   );
+  const greeting = await host.send("room:chat-send", { text: "Welcome" });
+  assert.ok(greeting.ok);
+  assert.equal(
+    (await visitor.send("room:chat-history")).error.code,
+    "NOT_IN_ROOM",
+  );
+  assert.equal(
+    (await visitor.send("room:chat-send", { text: "Hello" })).error.code,
+    "NOT_IN_ROOM",
+  );
+  assert.ok(!visitor.events.some((e) => e.event === "room:chat"));
   const joined = await visitor.send("room:join", { code: room.data.code });
   assert.equal(joined.ok, true, JSON.stringify(joined.error));
-  for (const event of [
-    "chat:typing",
-    "room:chat-send",
-    "room:chat-history",
-    "room:invite-user",
-  ]) {
+  for (const event of ["chat:typing", "room:invite-user"]) {
     const ack = await visitor.send(event, {
       text: "Hello",
       isAnonymous: false,
     });
     assert.equal(ack.error.code, "ACCOUNT_REQUIRED", event);
   }
+  assert.deepEqual((await visitor.send("room:chat-history")).data, [
+    greeting.data,
+  ]);
   assert.equal(
-    (await host.send("room:chat-send", { text: "Members only" })).ok,
-    true,
+    (await visitor.send("room:chat-send", { text: "example.com" })).error.code,
+    "VALIDATION_ERROR",
   );
-  const history = await host.send("room:chat-history");
-  assert.deepEqual(
-    history.data.map((m) => m.text),
-    ["Members only"],
-  );
-  await visitor.send("room:chat-history");
-  assert.ok(host.events.some((e) => e.event === "room:chat"));
-  assert.ok(!visitor.events.some((e) => e.event === "room:chat"));
+  const reply = await visitor.send("room:chat-send", {
+    text: "  <Hello>  ",
+    userId: member.user.id,
+  });
+  assert.ok(reply.ok);
+  assert.equal(reply.data.userId, guest.user.id);
+  assert.equal(reply.data.text, "Hello");
+  const answer = await host.send("room:chat-send", { text: "Ready?" });
+  assert.ok(answer.ok);
+  for (const client of [visitor, host]) {
+    assert.deepEqual((await client.send("room:chat-history")).data, [
+      greeting.data,
+      reply.data,
+      answer.data,
+    ]);
+    assert.deepEqual(
+      client.events
+        .filter((e) => e.event === "room:chat")
+        .slice(-2)
+        .map((e) => e.data),
+      [reply.data, answer.data],
+    );
+  }
   for (const [gameSlug, event, payload] of [
     ["ludo", "ludo:emote", { emoji: "😊" }],
     ["business", "business:action", { type: "send-chat", text: "Test" }],
@@ -407,7 +431,15 @@ test("guest sockets can play but cannot use typing, invitations, room history or
     const start = await host.send("room:start");
     assert.ok(start.ok, JSON.stringify(start.error));
     const ack = await visitor.send(event, payload);
-    assert.equal(ack.error?.code, "ACCOUNT_REQUIRED", event);
+    if (event === "ludo:emote") {
+      assert.equal(ack.error?.code, "ACCOUNT_REQUIRED", event);
+    } else {
+      assert.ok(ack.ok, JSON.stringify(ack.error));
+      assert.equal(
+        (await host.send("room:chat-history")).data.at(-1).text,
+        "Test",
+      );
+    }
     await visitor.send("room:leave");
     await host.send("room:leave");
   }

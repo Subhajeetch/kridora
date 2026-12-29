@@ -249,6 +249,8 @@ const proxy = {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), invitePreviewHtmlPlugin()],
+  // Avoid old /assets/*.js URLs that may already hold immutable HTML in browser caches.
+  build: { assetsDir: "assets/app" },
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

@@ -55,6 +55,9 @@ jobs:
       - run:
           name: Build monorepo packages and apps
           command: pnpm build
+      - run:
+          name: Verify production startup and chunk recovery
+          command: TEST_WEB_BUILD=1 node --test tests/web/chunk-reload.test.mjs
 
   audit:
     executor: node-executor
