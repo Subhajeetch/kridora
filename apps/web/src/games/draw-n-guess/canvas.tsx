@@ -17,6 +17,7 @@ import {
   type Paper,
 } from "@kridora/shared";
 import { Check } from "lucide-react";
+import { ColorPicker } from "./color-picker";
 import { ToolIcon } from "./tool-icons";
 import { socket } from "@/lib/socket";
 import { coordinate, paint, redraw } from "./paint";
@@ -29,6 +30,7 @@ const tools = [
   ["line", "Line"],
   ["box", "Rectangle"],
   ["oval", "Ellipse"],
+  ["triangle", "Triangle"],
 ] as const;
 type Tool = (typeof tools)[number][0];
 const colors = [
@@ -41,7 +43,6 @@ const colors = [
   ["Peach", "#ffbf98"],
   ["Yellow", "#ffd348"],
   ["Green", "#50bf66"],
-  ["Teal", "#20bca4"],
   ["Sky", "#57c6f9"],
   ["Blue", "#4365eb"],
   ["Violet", "#8050dc"],
@@ -384,6 +385,11 @@ export function Drawing({ turn, paper, editable, resync, children }: Props) {
                 </span>
               </button>
             ))}
+            <ColorPicker
+              color={color}
+              custom={!colors.some(([, hex]) => color === hex)}
+              choose={chooseColor}
+            />
           </div>
         </section>
       )}

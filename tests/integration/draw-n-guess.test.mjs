@@ -37,6 +37,9 @@ test("solver chat stays private through results and a departing drawer forfeits 
     await player.send("room:set-ready", { ready: true });
   }
   assert.ok((await host.send("room:start")).ok);
+  const blocked = await host.send("room:chat-send", { text: "example.com" });
+  assert.equal(blocked.error.code, "VALIDATION_ERROR");
+  assert.match(blocked.error.message, /Links/);
   const settings = (await read(host)).settings;
   assert.ok(
     (
@@ -64,6 +67,10 @@ test("solver chat stays private through results and a departing drawer forfeits 
   );
   assert.equal(reactions[0].userId, account.user.id);
   assert.deepEqual((await read(visitor)).votes.reactions, reactions);
+  assert.equal(
+    (await send(member, { type: "vote", turn, vote: "dislike" })).error.code,
+    "CONFLICT",
+  );
   assert.ok((await send(host, { type: "mode", mode: "write", turn })).ok);
   assert.ok(
     (await send(host, { type: "preview", turn, index: 0, text: "Wear me" })).ok,
@@ -103,31 +110,41 @@ test("solver chat stays private through results and a departing drawer forfeits 
   );
   const chat = { type: "chat", turn, text: "Excellent sketch" };
   assert.equal((await send(observer, chat)).error.code, "FORBIDDEN");
-  assert.equal((await send(visitor, chat)).error.code, "ACCOUNT_REQUIRED");
+  assert.equal((await send(visitor, chat)).error.code, "FORBIDDEN");
   assert.ok((await send(member, chat)).ok);
   assert.ok((await send(host, { ...chat, text: "Thanks!" })).ok);
   const reconnected = await connect(t, account);
+
+  assert.equal((await read(reconnected)).votes.mine, "like");
   for (const socket of [host, member, reconnected]) {
     assert.deepEqual(
       (await read(socket)).messages.map((m) => m.text),
-      ["Excellent sketch", "Thanks!"],
+      ["purple hot", "Excellent sketch", "Thanks!"],
     );
   }
   for (const socket of [observer, visitor]) {
-    assert.deepEqual((await read(socket)).messages, []);
+    assert.deepEqual(
+      (await read(socket)).messages.map((m) => m.text),
+      ["purple hot"],
+    );
     assert.ok(!JSON.stringify(socket.events).includes("Excellent sketch"));
     assert.ok(!JSON.stringify(socket.events).includes("Thanks!"));
   }
   for (const socket of [member, observer, reconnected]) {
     const view = await read(socket);
     const history = (await socket.send("room:chat-history")).data;
-    assert.deepEqual(view.closeIds, [history.at(-1).id]);
+    assert.equal(
+      view.messages[0].close,
+      socket === observer ? true : undefined,
+    );
+    if (socket !== observer)
+      assert.ok(!JSON.stringify(socket.events).includes('"close":true'));
     assert.deepEqual(view.votes.reactions, reactions);
     assert.equal(view.word, "______ ___");
     assert.deepEqual(view.clues, ["Wear me on your head"]);
     assert.deepEqual(
       history.map((m) => m.text),
-      ["Good luck!", "purple hot"],
+      ["Good luck!"],
     );
     assert.ok(
       !JSON.stringify(socket.events).toLowerCase().includes("purple hat"),
@@ -168,9 +185,12 @@ test("solver chat stays private through results and a departing drawer forfeits 
   );
   assert.deepEqual(
     (await read(reconnected)).messages.map((m) => m.text),
-    ["Excellent sketch", "Thanks!"],
+    ["purple hot", "Excellent sketch", "Thanks!"],
   );
-  assert.deepEqual((await read(observer)).messages, []);
+  assert.deepEqual(
+    (await read(observer)).messages.map((m) => m.text),
+    ["purple hot"],
+  );
   const { DB } = await server.getWorker().getEnv();
   const rewards = (id) =>
     DB.prepare(
@@ -207,10 +227,21 @@ test("matched games launch directly and guests can solve without chat permission
   const word = s.choices[0];
   assert.ok((await send(artist, { type: "pick", turn: s.turn, word })).ok);
   assert.equal(
+    (await send(solver, { type: "guess", turn: s.turn, text: "hello?" })).data,
+    "miss",
+  );
+  assert.equal((await read(artist)).messages.at(-1).text, "hello?");
+  await delay(550);
+  assert.equal(
     (await send(solver, { type: "guess", text: word, turn: s.turn })).data,
     "correct",
   );
   assert.equal((await read(solver)).phase, "reveal");
+  assert.ok(
+    (await send(solver, { type: "chat", text: "Nice drawing", turn: s.turn }))
+      .ok,
+  );
+  assert.equal((await read(artist)).messages.at(-1).text, "Nice drawing");
   assert.equal(
     (await solver.send("room:chat-history")).error.code,
     "ACCOUNT_REQUIRED",

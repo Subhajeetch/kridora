@@ -1,3 +1,4 @@
+import { useChatValidation } from "./useChatValidation";
 import {
   ROOM_CHAT_MAX_HISTORY,
   sanitizeRoomChatText,
@@ -63,7 +64,7 @@ export function useRoomChat({
   const [seenIds, setSeenIds] = useState<ReadonlySet<string>>(() => new Set());
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { error, setError, validate } = useChatValidation();
 
   const onMessageRef = useRef(onMessage);
   const isVisibleRef = useRef(isVisible);
@@ -176,16 +177,15 @@ export function useRoomChat({
       socket.off("connect", loadHistory);
       clearPopupTimer();
     };
-  }, [clearPopupTimer, normalizedCode, showPopup]);
+  }, [clearPopupTimer, normalizedCode, showPopup, setError]);
 
   const sendMessage = useCallback(
     async (rawText: string): Promise<RoomChatMessage | null> => {
       if (!normalizedCode) return null;
       const cleaned = sanitizeRoomChatText(rawText);
-      if (!cleaned) return null;
+      if (!cleaned || !validate(cleaned)) return null;
 
       setSending(true);
-      setError(null);
       try {
         const saved = await request("room:chat-send", { text: cleaned });
         if (saved && saved.roomCode === normalizedCode) {
@@ -205,7 +205,7 @@ export function useRoomChat({
         setSending(false);
       }
     },
-    [normalizedCode],
+    [normalizedCode, validate, setError],
   );
 
   const markRead = useCallback(() => {
@@ -222,7 +222,7 @@ export function useRoomChat({
 
   const clearError = useCallback(() => {
     setError(null);
-  }, []);
+  }, [setError]);
 
   const unreadCount = useMemo(() => {
     if (isVisible) return 0;

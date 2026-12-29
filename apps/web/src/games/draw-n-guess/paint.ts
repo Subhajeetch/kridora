@@ -89,7 +89,12 @@ export function paint(ctx: Context, ink: Ink | null, aspect = W / H) {
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   if (tool === "box") ctx.rect(x(a), y(a), x(b) - x(a), y(b) - y(a));
-  else if (tool === "oval")
+  else if (tool === "triangle") {
+    ctx.moveTo((x(a) + x(b)) / 2, y(a));
+    ctx.lineTo(x(a), y(b));
+    ctx.lineTo(x(b), y(b));
+    ctx.closePath();
+  } else if (tool === "oval")
     ctx.ellipse(
       (x(a) + x(b)) / 2,
       (y(a) + y(b)) / 2,
