@@ -170,19 +170,29 @@ export function SessionsSection({ identity }: ProfileSectionContext) {
     <div className="space-y-4">
       <ProfileCard
         icon={MonitorSmartphone}
-        title={devices.length ? `Active sessions (${devices.length})` : "Active sessions"}
+        title={
+          devices.length
+            ? `Active sessions (${devices.length})`
+            : "Active sessions"
+        }
         action={
           <Button
             variant="outline"
             size="sm"
             disabled={busy || sessions === null}
-            className={cn(sessions !== "failed" && "@max-sm:size-9 @max-sm:px-0")}
+            className={cn(
+              sessions !== "failed" && "@max-sm:size-9 @max-sm:px-0",
+            )}
             onClick={() => void handleRefresh()}
           >
             <RefreshCw
               className={cn("size-3.5", refreshing && "animate-spin")}
             />
-            {sessions === "failed" ? "Retry" : <span className="@max-sm:sr-only">Refresh</span>}
+            {sessions === "failed" ? (
+              "Retry"
+            ) : (
+              <span className="@max-sm:sr-only">Refresh</span>
+            )}
           </Button>
         }
       >
@@ -278,12 +288,19 @@ function SessionDetails({
       <span className="grid size-9 place-items-center rounded-2xl border bg-white text-primary @sm:row-span-2 @sm:size-10">
         <Icon className="size-5" />
       </span>
-      <h3 className={cn("text-sm font-semibold", !session.ipAddress && "@sm:row-span-2")}>{label}</h3>
-        {session.ipAddress && (
-          <p className="col-span-full row-start-2 text-xs text-muted-foreground wrap-anywhere @sm:col-span-1 @sm:col-start-2">
-            IP&nbsp;{session.ipAddress}
-          </p>
+      <h3
+        className={cn(
+          "text-sm font-semibold",
+          !session.ipAddress && "@sm:row-span-2",
         )}
+      >
+        {label}
+      </h3>
+      {session.ipAddress && (
+        <p className="col-span-full row-start-2 text-xs text-muted-foreground wrap-anywhere @sm:col-span-1 @sm:col-start-2">
+          IP&nbsp;{session.ipAddress}
+        </p>
+      )}
       <div className="col-start-3 row-start-1 @sm:row-span-2">
         {session.isCurrent ? (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">
@@ -299,7 +316,11 @@ function SessionDetails({
             aria-label={`Sign out of ${label}`}
             className="text-rose-700 hover:border-rose-200 hover:bg-rose-50 @max-sm:px-2.5"
           >
-            {pending ? <Loader2 className="animate-spin" /> : <LogOut className="@max-sm:hidden" />}
+            {pending ? (
+              <Loader2 className="animate-spin" />
+            ) : (
+              <LogOut className="@max-sm:hidden" />
+            )}
             Sign out
           </Button>
         )}
