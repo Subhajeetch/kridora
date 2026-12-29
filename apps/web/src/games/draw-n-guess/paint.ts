@@ -7,7 +7,6 @@ import {
 
 type Context = CanvasRenderingContext2D;
 const x = (p: number) => p % W;
-const y = (p: number) => Math.floor(p / W);
 export function coordinate(
   canvas: HTMLCanvasElement,
   clientX: number,
@@ -64,7 +63,7 @@ export function flood(
   }
 }
 
-export function paint(ctx: Context, ink: Ink | null) {
+export function paint(ctx: Context, ink: Ink | null, aspect = W / H) {
   if (!ink) {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, W, H);
@@ -78,6 +77,12 @@ export function paint(ctx: Context, ink: Ink | null) {
     ctx.putImageData(img, 0, 0);
     return;
   }
+  // Cancel the display's vertical scaling for the brush, keeping points in
+  // the same packed coordinate system on every device.
+  const scale = aspect / (W / H);
+  const y = (p: number) => Math.floor(p / W) / scale;
+  ctx.save();
+  ctx.scale(1, scale);
   ctx.beginPath();
   ctx.strokeStyle = color;
   ctx.lineWidth = size;
@@ -101,11 +106,13 @@ export function paint(ctx: Context, ink: Ink | null) {
       ctx.lineTo(x(points[i]), y(points[i]));
   }
   ctx.stroke();
+  ctx.restore();
 }
 
 export function redraw(ctx: Context, paper: Paper) {
   let start = paper.cursor;
   while (start && paper.strokes[start - 1]) start--;
   paint(ctx, null);
-  for (let i = start; i < paper.cursor; i++) paint(ctx, paper.strokes[i]);
+  for (let i = start; i < paper.cursor; i++)
+    paint(ctx, paper.strokes[i], paper.aspect);
 }

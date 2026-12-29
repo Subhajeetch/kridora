@@ -108,6 +108,7 @@ export type {
 } from "@kridora/shared/games/pocket-war";
 
 import type {
+  PickupPadDef,
   PocketWarCharacterId,
   PocketWarChatMessage,
   PocketWarKillFeedEntry,
@@ -147,7 +148,7 @@ export interface HudTelemetry {
   kills: number;
   deaths: number;
   damageDealt: number;
-  nearbyPickupLabel: string | null;
+  nearbyPickup: PickupPadDef | null;
   soloWaitEndsAt: number | null;
   alivePlayersCount: number;
 }

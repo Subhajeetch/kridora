@@ -126,3 +126,35 @@ export function MagazineReloadIcon({
     </svg>
   );
 }
+
+export function LeftClickIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 24"
+      role="img"
+      aria-label="Left mouse button"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
+    >
+      <rect x="2" y="1" width="16" height="22" rx="7" fill="#102638" />
+      <path
+        d="M2 11V8A7 7 0 0 1 9 1H10V11Z"
+        fill="var(--accent)"
+        stroke="var(--accent)"
+      />
+      <path d="M10 1V11H18" />
+      <rect
+        x="8.35"
+        y="4"
+        width="3.3"
+        height="5"
+        rx="1.65"
+        fill="currentColor"
+        stroke="#102638"
+        strokeWidth="1.2"
+      />
+    </svg>
+  );
+}

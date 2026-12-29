@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type PointerEvent,
 } from "react";
 import {
@@ -63,6 +64,11 @@ interface Drag {
 }
 const encoder = new TextEncoder();
 
+function aspectOf(canvas: HTMLCanvasElement) {
+  const { width, height } = canvas.getBoundingClientRect();
+  return Math.min(4, Math.max(0.4, width / height));
+}
+
 export function Drawing({ turn, paper, editable, resync, children }: Props) {
   const base = useRef<HTMLCanvasElement>(null);
   const preview = useRef<HTMLCanvasElement>(null);
@@ -70,6 +76,7 @@ export function Drawing({ turn, paper, editable, resync, children }: Props) {
   const replacePaper = useRef(true);
   const drag = useRef<Drag | null>(null);
   const [history, setHistory] = useState({
+    aspect: paper.aspect,
     undo: false,
     redo: false,
     clear: false,
@@ -80,6 +87,7 @@ export function Drawing({ turn, paper, editable, resync, children }: Props) {
 
   function updateButtons(p: Paper) {
     setHistory({
+      aspect: p.cursor ? (p.aspect ?? W / H) : undefined,
       undo: p.cursor > 0,
       redo: p.cursor < p.strokes.length,
       clear: !!p.strokes[p.cursor - 1],
@@ -133,9 +141,9 @@ export function Drawing({ turn, paper, editable, resync, children }: Props) {
       }
       if (!alreadyDrawn) {
         const board = base.current!.getContext("2d")!;
-        if (op.type === "stroke") paint(board, op.ink);
+        if (op.type === "stroke") paint(board, op.ink, p.aspect);
         else if (op.type === "extend" && last && prev !== undefined)
-          paint(board, { ...last, points: [prev, ...op.points] });
+          paint(board, { ...last, points: [prev, ...op.points] }, p.aspect);
         else redraw(board, p);
       }
       if (op.type !== "extend") updateButtons(p);
@@ -152,6 +160,8 @@ export function Drawing({ turn, paper, editable, resync, children }: Props) {
         (drag.current && op.type !== "extend" && op.type !== "stroke")
       )
         return;
+      if (op.type === "stroke" && !local.current.cursor && preview.current)
+        op = { ...op, aspect: aspectOf(preview.current) };
       const packet = { turn, revision: local.current.revision, op };
       if (apply(packet, alreadyDrawn))
         socket.sendBinary(encoder.encode(JSON.stringify(packet)));
@@ -236,7 +246,7 @@ export function Drawing({ turn, paper, editable, resync, children }: Props) {
       const ctx = canvas.getContext("2d")!;
       ctx.clearRect(0, 0, W, H);
       d.ink.points[1] = coordinate(canvas, e.clientX, e.clientY);
-      paint(ctx, d.ink);
+      paint(ctx, d.ink, history.aspect ?? aspectOf(canvas));
       return;
     }
     const samples = e.nativeEvent.getCoalescedEvents?.();
@@ -250,7 +260,11 @@ export function Drawing({ turn, paper, editable, resync, children }: Props) {
       if (d.pending.length >= 256) flush(d);
     }
     if (points.length > 1) {
-      paint(base.current!.getContext("2d")!, { ...d.ink, points });
+      paint(
+        base.current!.getContext("2d")!,
+        { ...d.ink, points },
+        local.current.aspect,
+      );
       d.timer ??= window.setTimeout(() => flush(d), 65);
     }
   }
@@ -264,7 +278,12 @@ export function Drawing({ turn, paper, editable, resync, children }: Props) {
   }
   return (
     <>
-      <div className={styles.sheet} data-editable={editable}>
+      <div
+        className={styles.sheet}
+        data-editable={editable}
+        data-sized={history.aspect !== undefined}
+        style={{ "--aspect": history.aspect } as CSSProperties}
+      >
         <canvas ref={base} width={W} height={H} aria-label="Live drawing" />
         {editable && (
           <canvas

@@ -3,9 +3,11 @@ import {
   type ActiveSessionDTO,
 } from "@kridora/shared";
 import {
+  CircleCheck,
   Laptop,
   Loader2,
   LogOut,
+  MonitorSmartphone,
   RefreshCw,
   Smartphone,
   Tablet,
@@ -18,6 +20,7 @@ import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { describeUserAgent, formatSessionTimestamp } from "../profile-helpers";
 import type { ProfileSectionContext } from "../profile-types";
+import { ProfileCard } from "./ProfileCard";
 
 interface ApiErrorShape {
   error?: { code?: string; message?: string };
@@ -158,151 +161,163 @@ export function SessionsSection({ identity }: ProfileSectionContext) {
     }
   }
 
-  const hasOtherSessions =
-    Array.isArray(sessions) && sessions.some((s) => !s.isCurrent);
   const busy = refreshing || revokingOthers || busyId !== null;
+  const devices = Array.isArray(sessions) ? sessions : [];
+  const current = devices.find((device) => device.isCurrent);
+  const others = devices.filter((device) => !device.isCurrent);
 
   return (
-    <div>
-      {/* Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#7c4e2e]/10 pb-4">
-        <div>
-          <h2 className="font-display text-base font-bold tracking-tight text-foreground">
-            Active devices
-          </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {sessions === null
-              ? "Checking signed-in browsers..."
-              : sessions === "failed"
-                ? "Couldn’t load your devices."
-                : `${sessions.length} ${sessions.length === 1 ? "session" : "sessions"} signed in`}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-4">
+      <ProfileCard
+        icon={MonitorSmartphone}
+        title={devices.length ? `Active sessions (${devices.length})` : "Active sessions"}
+        action={
           <Button
-            type="button"
-            variant="secondary"
-            size="xs"
+            variant="outline"
+            size="sm"
             disabled={busy || sessions === null}
+            className={cn(sessions !== "failed" && "@max-sm:size-9 @max-sm:px-0")}
             onClick={() => void handleRefresh()}
           >
             <RefreshCw
               className={cn("size-3.5", refreshing && "animate-spin")}
             />
-            <span>
-              {refreshing
-                ? "Refreshing…"
-                : sessions === "failed"
-                  ? "Try again"
-                  : "Refresh"}
-            </span>
+            {sessions === "failed" ? "Retry" : <span className="@max-sm:sr-only">Refresh</span>}
           </Button>
-
-          {hasOtherSessions && (
-            <Button
-              type="button"
-              variant="destructive"
-              size="xs"
-              disabled={busy}
-              onClick={() => void handleRevokeOthers()}
-            >
-              {revokingOthers ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <LogOut className="size-3.5" />
-              )}
-              <span>Sign out other devices</span>
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {sessions === null ? (
-        <div className="divide-y divide-[#7c4e2e]/10">
-          <div className="py-4">
-            <div className="h-4 w-44 animate-pulse rounded-full bg-[#f4eae1]" />
-            <div className="mt-2 h-3 w-64 animate-pulse rounded-full bg-[#f7efe7]" />
+        }
+      >
+        {sessions === null ? (
+          <div
+            role="status"
+            className="mt-4 h-28 animate-pulse rounded-2xl bg-secondary/70"
+          >
+            <span className="sr-only">Loading sessions…</span>
           </div>
-          <div className="py-4">
-            <div className="h-4 w-40 animate-pulse rounded-full bg-[#f4eae1]" />
-            <div className="mt-2 h-3 w-56 animate-pulse rounded-full bg-[#f7efe7]" />
-          </div>
+        ) : sessions === "failed" ? (
+          <p
+            role="alert"
+            className="mt-4 rounded-2xl bg-rose-50 p-4 text-sm text-rose-800"
+          >
+            Couldn’t load your sessions. Check your connection and try again.
+          </p>
+        ) : sessions.length === 0 ? (
+          <p className="mt-4 text-sm text-muted-foreground">
+            No active sessions found.
+          </p>
+        ) : (
+          <>
+            {current && (
+              <div className="mt-4 rounded-2xl bg-secondary/50 p-4">
+                <SessionDetails session={current} />
+              </div>
+            )}
+            {others.length > 0 ? (
+              <ul className="mt-1 divide-y">
+                {others.map((item) => (
+                  <li key={item.id} className="py-4 last:pb-0 @sm:px-4">
+                    <SessionDetails
+                      session={item}
+                      disabled={busy}
+                      pending={busyId === item.id}
+                      onSignOut={() => void handleRevokeSession(item.id)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-4 flex items-center gap-2 text-[13px] text-muted-foreground">
+                <CircleCheck className="size-4 shrink-0 text-emerald-700" />
+                You’re only signed in here.
+              </p>
+            )}
+          </>
+        )}
+      </ProfileCard>
+
+      {others.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+          <p className="text-[13px] text-muted-foreground">
+            This session will stay signed in.
+          </p>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={busy}
+            onClick={() => void handleRevokeOthers()}
+          >
+            {revokingOthers ? <Loader2 className="animate-spin" /> : <LogOut />}
+            Sign out all other sessions
+          </Button>
         </div>
-      ) : sessions === "failed" ? null : sessions.length === 0 ? (
-        <p className="py-10 text-center text-xs text-muted-foreground">
-          No active session records found.
-        </p>
-      ) : (
-        <ul className="divide-y divide-[#7c4e2e]/10">
-          {sessions.map((item) => {
-            const isCurrent = item.isCurrent;
-            const parsed = describeUserAgent(item.userAgent);
-            const DeviceIcon =
-              parsed.deviceType === "mobile"
-                ? Smartphone
-                : parsed.deviceType === "tablet"
-                  ? Tablet
-                  : Laptop;
-            const isBusy = busyId === item.id;
-
-            return (
-              <li
-                key={item.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-4"
-              >
-                <div className="flex min-w-0 flex-1 items-start gap-3">
-                  <span
-                    className={cn(
-                      "mt-0.5 grid size-8 shrink-0 place-items-center",
-                      isCurrent ? "text-[#1b6b3a]" : "text-primary",
-                    )}
-                  >
-                    <DeviceIcon className="size-4.5" />
-                  </span>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate font-display text-sm font-bold text-foreground">
-                        {parsed.label}
-                      </p>
-                      {isCurrent && (
-                        <span className="rounded-full bg-[#dcf5e4] px-2 py-0.5 text-[10px] font-semibold text-[#1b6b3a]">
-                          Current
-                        </span>
-                      )}
-                    </div>
-
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      Started {formatSessionTimestamp(item.createdAt)}
-                      {item.ipAddress ? ` · IP ${item.ipAddress}` : ""} ·
-                      Expires {formatSessionTimestamp(item.expiresAt)}
-                    </p>
-                  </div>
-                </div>
-
-                {!isCurrent && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    disabled={busy}
-                    onClick={() => void handleRevokeSession(item.id)}
-                    className="shrink-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                  >
-                    {isBusy ? (
-                      <Loader2 className="size-3 animate-spin" />
-                    ) : (
-                      <LogOut className="size-3" />
-                    )}
-                    <span>Revoke</span>
-                  </Button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
       )}
+    </div>
+  );
+}
+
+function SessionDetails({
+  session,
+  disabled,
+  pending,
+  onSignOut,
+}: {
+  session: ActiveSessionDTO;
+  disabled?: boolean;
+  pending?: boolean;
+  onSignOut?: () => void;
+}) {
+  const { deviceType, label } = describeUserAgent(session.userAgent);
+  const Icon =
+    deviceType === "mobile"
+      ? Smartphone
+      : deviceType === "tablet"
+        ? Tablet
+        : Laptop;
+
+  return (
+    <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2 @sm:gap-x-3 @sm:gap-y-0.5">
+      <span className="grid size-9 place-items-center rounded-2xl border bg-white text-primary @sm:row-span-2 @sm:size-10">
+        <Icon className="size-5" />
+      </span>
+      <h3 className={cn("text-sm font-semibold", !session.ipAddress && "@sm:row-span-2")}>{label}</h3>
+        {session.ipAddress && (
+          <p className="col-span-full row-start-2 text-xs text-muted-foreground wrap-anywhere @sm:col-span-1 @sm:col-start-2">
+            IP&nbsp;{session.ipAddress}
+          </p>
+        )}
+      <div className="col-start-3 row-start-1 @sm:row-span-2">
+        {session.isCurrent ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+            <span className="size-1.5 rounded-full bg-emerald-600" />
+            Current
+          </span>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            onClick={onSignOut}
+            aria-label={`Sign out of ${label}`}
+            className="text-rose-700 hover:border-rose-200 hover:bg-rose-50 @max-sm:px-2.5"
+          >
+            {pending ? <Loader2 className="animate-spin" /> : <LogOut className="@max-sm:hidden" />}
+            Sign out
+          </Button>
+        )}
+      </div>
+      <dl className="col-span-full grid gap-1.5 text-xs @sm:mt-2.5 @sm:row-start-3 @sm:grid-cols-2 @sm:pl-13">
+        <div>
+          <dt className="inline font-medium">Started </dt>
+          <dd className="inline text-muted-foreground">
+            {formatSessionTimestamp(session.createdAt)}
+          </dd>
+        </div>
+        <div>
+          <dt className="inline font-medium">Expires </dt>
+          <dd className="inline text-muted-foreground">
+            {formatSessionTimestamp(session.expiresAt)}
+          </dd>
+        </div>
+      </dl>
     </div>
   );
 }

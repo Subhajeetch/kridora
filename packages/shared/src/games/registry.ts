@@ -61,6 +61,7 @@ export const GAME_DEFINITIONS = {
       "A word offered once stays out of the deck for the rest of the match.",
       "Up to three letters appear as time passes. Short words always keep at least one letter hidden.",
       "Spaces and capitalization do not affect guesses. Never spell out the answer on the canvas.",
+      "If the clue giver goes offline, the clock pauses for up to 30 seconds. Missed turns are skipped until they reconnect.",
       "Chat while the next player picks a word. During play, tap a thumb to rate the drawing. Votes don’t affect scores.",
     ],
     controls: [
@@ -91,6 +92,18 @@ export const GAME_DEFINITIONS = {
         url: "/games/ss/draw-n-guess/recap.webp",
         title: "See who solved it",
         caption: "Check the points earned on this word before the next turn.",
+      },
+      {
+        url: "/games/ss/draw-n-guess/chat.webp",
+        title: "Between turns",
+        caption:
+          "Scroll back through guesses and solver chat while the next player picks a word.",
+      },
+      {
+        url: "/games/ss/draw-n-guess/settings.webp",
+        title: "Match settings",
+        caption:
+          "Set the pace, choose a clue style and allow custom words in a private room.",
       },
     ],
   },
@@ -496,6 +509,8 @@ export const GAME_DEFINITIONS = {
     controls: [
       { key: "W / Space / Up", action: "Engage Jetpack Boost" },
       { key: "A / D / Left / Right", action: "Move Left / Right" },
+      { key: "S / Down", action: "Drop through a bridge" },
+      { key: "Tab", action: "Hold for standings" },
       { key: "Mouse Aim + Left Click", action: "Aim weapon & Shoot" },
       { key: "Right Click / G", action: "Throw Grenade" },
       { key: "Q / 1 / 2", action: "Switch weapon" },
@@ -506,14 +521,27 @@ export const GAME_DEFINITIONS = {
       {
         key: "Touch Screen (Mobile)",
         action:
-          "Use the left stick to move and fly, and the right stick to aim and fire",
+          "Use the left stick to move or boost upward. Aim with the right stick and push past halfway to fire.",
       },
     ],
     screenshots: [
       {
         url: "/games/ss/pocket-war/gameplay.webp",
         title: "Canopy Rift",
-        caption: "Take the high ground above the falls and fire from the air.",
+        caption:
+          "Check the weapon preview before picking up a shotgun on the ledge.",
+      },
+      {
+        url: "/games/ss/pocket-war/touch.webp",
+        title: "Twin-stick controls",
+        caption:
+          "Boost with your left thumb and aim with your right. Push farther to fire.",
+      },
+      {
+        url: "/games/ss/pocket-war/loadout.webp",
+        title: "Choose your fighter",
+        caption:
+          "Compare weapons, health and jetpack time before you confirm your pick.",
       },
     ],
   },

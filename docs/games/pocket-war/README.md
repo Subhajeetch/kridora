@@ -13,6 +13,12 @@ Pocket War runs in the existing Kridora room. Start the game with two to eight p
 
 Starting grenades apply on every spawn. Ground pickups can still replenish grenades up to three. Attacking cancels spawn protection. The health bar shows damage in the current life. The heart count includes that life.
 
+## Arena controls
+
+On desktop, health, lives and fuel are at the bottom left. The two weapon slots and active magazine are at the bottom right. Use 1 or 2 to equip a slot, Q to switch, R to reload and Tab to see standings.
+
+On a landscape phone, push the left stick up to boost or down to drop through a bridge. Move the right stick a little to aim and push farther to fire. Tap the weapon to switch or use another finger to throw a grenade while aiming. Releasing a stick leaves the other one active.
+
 ## Network model
 
 - The Worker processes ordered MessagePack input packets in `apps/api/src/games/pocket-war.ts`. It owns movement, collision, weapon timing, inventories, hits, explosion damage, respawns and scoring. Clients send controls and an input sequence. The Worker derives the launch point from its own player position and the aim on that input.

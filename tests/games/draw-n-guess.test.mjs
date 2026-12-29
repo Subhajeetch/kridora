@@ -177,7 +177,7 @@ test("a three-letter word keeps at least one blank and cannot be offered again",
   await tick(59000);
   assert.equal(view("p1").word.split("_").length, 2);
   await tick(1000);
-  await tick(2000);
+  await tick(3000);
   assert.equal(state.artist, "p1");
   assert.throws(() => pick("C AT"), { code: "CONFLICT" });
 });
@@ -201,7 +201,7 @@ test("all 240 suggestions stay distinct across an eight-player five-round match"
     await tick(20000);
     assert.equal(state.word, choices[0]);
     await tick(120000);
-    await tick(2000);
+    await tick(3000);
   }
   assert.equal(state.phase, "finished");
   await tick(8000);
@@ -242,7 +242,7 @@ test("a correct guess scores once, never enters chat, and stale turn IDs are rej
   assert.equal(state.players[0].score, 200);
   assert.deepEqual(messages, ["hare"]);
   assert.equal(state.phase, "reveal");
-  await tick(2000);
+  await tick(3000);
   assert.throws(() => act("p1", { type: "pick", turn, word: "cat" }), {
     code: "CONFLICT",
   });
@@ -285,6 +285,27 @@ test("only the artist can edit, with bounded points, ordered revisions and whole
   assert.equal(state.paper.strokes[1].tool, "pen");
 });
 
+test("the first stroke sets the paper proportions for viewers and undo", (t) => {
+  const { start, pick, ink, errors, view } = setup(t);
+  start();
+  pick();
+  const stroke = {
+    type: "stroke",
+    ink: { tool: "pen", color: "#fd5699", size: 5, points: [1] },
+  };
+  for (const aspect of [0, 5]) ink("p0", { ...stroke, aspect });
+  assert.equal(errors.length, 2);
+  ink("p0", { ...stroke, aspect: 0.85 });
+  ink("p0", { ...stroke, aspect: 2 });
+  ink("p0", { type: "clear" });
+  ink("p0", { type: "undo" });
+  assert.equal(view("p1").paper.aspect, 0.85);
+  ink("p0", { type: "undo" });
+  ink("p0", { type: "undo" });
+  ink("p0", stroke);
+  assert.equal(view("p2").paper.aspect, 960 / 600);
+});
+
 test("bucket fill stays inside boundaries and does not wrap between rows", () => {
   const pixels = new Uint8ClampedArray(
     [255, 255, 0, 255, 255, 0, 255, 0, 0].flatMap((v) => [v, v, v, 255]),
@@ -304,7 +325,7 @@ test("matched standings remain visible briefly and complete exactly once after a
   const { state, tick, guess, pick, outcomes } = setup(t, 3, true);
   assert.equal(state.phase, "choose");
   game.onPlayerLeft(state, "p0");
-  await tick(2000);
+  await tick(3000);
   for (const [artist, solver] of [
     ["p1", "p2"],
     ["p2", "p1"],
@@ -317,7 +338,7 @@ test("matched standings remain visible briefly and complete exactly once after a
     pick();
     if (artist === "p1") await tick(10000);
     guess(solver, state.word);
-    await tick(2000);
+    await tick(3000);
   }
   assert.ok(game.isMatchEnded(state));
   assert.equal(outcomes.length, 0);
@@ -430,7 +451,7 @@ test("voting is limited to one changeable choice per guesser and resets each tur
   assert.deepEqual(view("p1").votes.reactions, [replacement]);
   assert.equal(view("p1").votes.dislikes, 1);
   await tick(120000);
-  await tick(2000);
+  await tick(3000);
   assert.deepEqual(view("p1").votes, {
     likes: 0,
     dislikes: 0,
@@ -439,7 +460,7 @@ test("voting is limited to one changeable choice per guesser and resets each tur
   });
 });
 
-test("private chat is delivered only to the eligible audience at send time and expires on rotation", async (t) => {
+test("private chat is delivered only to the eligible audience at send time and persists across rotation", async (t) => {
   const {
     state,
     players,
@@ -480,8 +501,13 @@ test("private chat is delivered only to the eligible audience at send time and e
   guess("p3", word);
   chat("p3", "Got it");
   assert.equal(view("p1").messages.length, 3);
-  await tick(2000);
-  assert.deepEqual(view("p1").messages, []);
+  await tick(3000);
+  assert.equal(view("p1").messages.length, 3);
+  assert.deepEqual(
+    view("p2").messages.map((m) => m.text),
+    ["Thanks", "Got it"],
+  );
+  assert.deepEqual(view("p4").messages, []);
   assert.throws(() => chat("p1", "stale"), { code: "CONFLICT" });
 });
 
@@ -512,7 +538,7 @@ test("room chat works between turns and cannot bypass guesses or solver privacy"
   await tick(120000);
   room("p2", "So close");
   assert.throws(() => room("p1", "secret"), { code: "CONFLICT" });
-  await tick(2000);
+  await tick(3000);
   assert.throws(() => room("p1", "late message", turn), { code: "CONFLICT" });
   room("p2", "Next!");
   assert.deepEqual(messages, [
@@ -561,7 +587,7 @@ test("one-letter misses flag only the corresponding public chat message", async 
   assert.equal(view("p2").closeIds.length, 3);
 });
 
-test("the two-second recap contains per-turn points and resets them on rotation", async (t) => {
+test("the three-second recap contains per-turn points and resets them on rotation", async (t) => {
   const { state, configure, start, pick, guess, tick, view } = setup(t);
   configure({ seconds: 45 });
   start();
@@ -574,7 +600,7 @@ test("the two-second recap contains per-turn points and resets them on rotation"
     view("p1").players.map((p) => p.gained),
     [100, 0, 200],
   );
-  await tick(1999);
+  await tick(2999);
   assert.equal(state.phase, "reveal");
   await tick(1);
   assert.equal(state.phase, "choose");
@@ -595,6 +621,143 @@ test("the two-second recap contains per-turn points and resets them on rotation"
     state.players.map((p) => p.score),
     [400, 200, 500],
   );
-  await tick(2000);
+  await tick(3000);
   assert.equal(state.phase, "choose");
+});
+
+test("an offline seat gets 30 seconds on its turn, then sits out until reconnect", async (t) => {
+  const { state, players, start, pick, tick, guess, view } = setup(t);
+  start();
+  pick();
+  players[1].connected = false;
+  game.onRoomPresenceChanged(state, ["p0", "p2"], Date.now());
+  guess("p2", state.word);
+  await tick(3000);
+  assert.equal(state.artist, "p1");
+  assert.equal(view("p0").artistOfflineAt, Date.now());
+  await tick(29999);
+  assert.equal(state.phase, "choose");
+  assert.equal(state.word, "");
+  await tick(1);
+  assert.equal(state.phase, "reveal");
+  assert.ok(view("p2").players[1].skipped);
+  await tick(3000);
+  assert.equal(state.artist, "p2");
+  pick();
+  guess("p0", state.word);
+  await tick(3000);
+  assert.equal(state.round, 2);
+  pick();
+  guess("p2", state.word);
+  await tick(3000);
+  assert.equal(state.artist, "p2");
+  players[1].connected = true;
+  game.onRoomPresenceChanged(state, ["p0", "p1", "p2"], Date.now());
+  assert.equal(view("p0").players[1].skipped, false);
+  pick();
+  guess("p0", state.word);
+  guess("p1", state.word);
+  await tick(3000);
+  pick();
+  guess("p1", state.word);
+  guess("p2", state.word);
+  await tick(3000);
+  assert.equal(state.artist, "p1");
+});
+
+test("a disconnected drawer gets the full grace period and resumes the same clock and paper", async (t) => {
+  const { state, players, start, pick, tick, guess, view } = setup(t);
+  start();
+  pick();
+  await tick(118000);
+  const turn = state.turn;
+  const paper = state.paper;
+  players[0].connected = false;
+  game.onRoomPresenceChanged(state, ["p1", "p2"], Date.now());
+  await tick(29000);
+  assert.throws(() => guess("p1", state.word), { code: "CONFLICT" });
+  assert.equal(view("p1").phase, "play");
+  players[0].connected = true;
+  game.onRoomPresenceChanged(state, ["p0", "p1", "p2"], Date.now());
+  assert.equal(state.artistOfflineAt, null);
+  assert.equal(state.deadline - Date.now(), 2000);
+  assert.equal(state.turn, turn);
+  assert.equal(state.paper, paper);
+  await tick(2000);
+  assert.equal(state.phase, "reveal");
+});
+
+test("a scored leaver forfeits placement and solver messages stay private through results", async (t) => {
+  const {
+    state,
+    players,
+    configure,
+    start,
+    pick,
+    tick,
+    guess,
+    view,
+    act,
+    outcomes,
+  } = setup(t);
+  configure({ rounds: 1 });
+  start();
+  pick();
+  guess("p1", state.word);
+  act("p1", { type: "chat", text: "Nice", turn: state.turn });
+  players.splice(1, 1);
+  game.onPlayerLeft(state, "p1");
+  game.onRoomPresenceChanged(state, ["p0", "p2"], Date.now());
+  guess("p2", state.word);
+  await tick(3000);
+  pick();
+  guess("p0", state.word);
+  await tick(3000);
+  assert.equal(state.phase, "finished");
+  assert.deepEqual(
+    view("p0").messages.map((m) => m.text),
+    ["Nice"],
+  );
+  assert.deepEqual(view("p2").messages, []);
+  assert.equal(view("p0").solves.length, 3);
+  assert.equal(
+    outcomes[0].placements.some((p) => p.userId === "p1"),
+    false,
+  );
+});
+
+test("disconnecting in the recap still gives the next artist a 30-second turn in a two-player room", async (t) => {
+  const { state, players, start, pick, guess, tick } = setup(t, 2);
+  start();
+  pick();
+  guess("p1", state.word);
+  players[1].connected = false;
+  game.onRoomPresenceChanged(state, ["p0"], Date.now());
+  await tick(3000);
+  assert.equal(state.artist, "p1");
+  assert.equal(state.artistOfflineAt, Date.now());
+  await tick(30000);
+  assert.equal(state.players[1].skipped, true);
+  assert.equal(state.phase, "reveal");
+  players[1].connected = true;
+  game.onRoomPresenceChanged(state, ["p0", "p1"], Date.now());
+  await tick(3000);
+  assert.equal(state.artist, "p0");
+  assert.equal(state.players[1].skipped, false);
+});
+
+test("leaving during grace removes the paused artist immediately", async (t) => {
+  const { state, players, start, tick } = setup(t);
+  start();
+  players[0].connected = false;
+  game.onRoomPresenceChanged(state, ["p1", "p2"], Date.now());
+  await tick(5000);
+  players.shift();
+  game.onPlayerLeft(state, "p0");
+  game.onRoomPresenceChanged(state, ["p1", "p2"], Date.now());
+  assert.equal(state.artistOfflineAt, null);
+  assert.equal(state.pausedAt, null);
+  await tick(3000);
+  assert.equal(state.artist, "p1");
+  assert.equal(state.players.length, 2);
 });

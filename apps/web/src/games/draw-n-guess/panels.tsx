@@ -7,6 +7,7 @@ import {
   ChevronRight,
   MessageSquareText,
   PenLine,
+  WifiOff,
   Send,
   Trophy,
 } from "lucide-react";
@@ -57,7 +58,12 @@ export function Scoreboard({ state }: { state: DrawView }) {
             key={p.userId}
             data-artist={artist}
             data-solved={solved}
-            title={name}
+            data-skipped={p.skipped}
+            title={
+              p.skipped
+                ? name + " missed a turn and will rejoin on reconnect"
+                : name
+            }
           >
             <small>
               {p.score || done
@@ -65,11 +71,16 @@ export function Scoreboard({ state }: { state: DrawView }) {
                 : "–"}
             </small>
             <Face id={p.userId} />
-            <span className={s.playerName}>{name}</span>
+            <span className={s.playerName}>
+              {name}
+              {!player?.connected && (
+                <small className={s.connection}>
+                  {p.skipped ? "Skipped" : "Offline"}
+                </small>
+              )}
+            </span>
             {userId === p.userId && <small className={s.you}>you</small>}
-            {!player?.connected ? (
-              <small>offline</small>
-            ) : artist ? (
+            {!player?.connected ? null : artist ? (
               state.mode === "draw" ? (
                 <PenLine aria-label="Drawing" />
               ) : (
@@ -225,6 +236,17 @@ export function Choose({ state, submit, busy }: TurnProps) {
   const pick = (word: string) =>
     void submit({ type: "pick", word, turn: state.turn });
   const artist = room.players.find((p) => p.userId === state.artist);
+  if (state.artistOfflineAt !== null)
+    return (
+      <div className={s.choice} role="status">
+        <div className={s.picker}>
+          <Face id={state.artist} />
+          <WifiOff />
+        </div>
+        <h2>Waiting for {artist?.name ?? "the clue giver"} to reconnect</h2>
+        <p>We’ll skip this turn if the timer runs out.</p>
+      </div>
+    );
   if (userId !== state.artist)
     return (
       <div className={s.choice}>
@@ -410,11 +432,15 @@ export function TurnResults({ state }: { state: DrawView }) {
   const everyone = state.players.every(
     (p) => p.userId === state.artist || p.solvedAt !== null,
   );
-  const title = !state.word
-    ? "Turn skipped"
-    : everyone
-      ? "Everyone got it!"
-      : "The word was";
+  const skipped =
+    !state.word && state.players.some((p) => p.userId === state.artist);
+  const title = skipped
+    ? "Clue giver offline"
+    : !state.word
+      ? "Turn skipped"
+      : everyone
+        ? "Everyone got it!"
+        : "The word was";
   return (
     <motion.div
       role="status"
@@ -431,7 +457,7 @@ export function TurnResults({ state }: { state: DrawView }) {
         transition={{ duration: 0.3, ease: [0.21, 0.85, 0.25, 1] }}
       >
         <p>{title}</p>
-        <h2>{state.word || "Clue giver left"}</h2>
+        <h2>{state.word || (skipped ? "Turn skipped" : "Clue giver left")}</h2>
         <ol className={s.ranking} aria-label="Points this turn">
           {sorted.map((p) => {
             const artist = p.userId === state.artist;
@@ -452,7 +478,6 @@ export function TurnResults({ state }: { state: DrawView }) {
                 key={p.userId}
                 data-artist={artist}
                 data-solved={p.solvedAt !== null}
-                data-self={userId === p.userId}
               >
                 <small>
                   {p.gained

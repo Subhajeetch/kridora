@@ -1,5 +1,6 @@
 import {
   applyInk,
+  ARTIST_GRACE_MS,
   blankPaper,
   DRAW_DEFAULTS,
   drawActionSchema,
@@ -26,7 +27,6 @@ interface Game extends Omit<DrawView, "serverTime" | "votes" | "messages"> {
   remaining: string[];
   positions: number[];
   lastGuess: Record<string, number>;
-  artistOfflineAt: number | null;
   checkpointAt: number;
   dirty: boolean;
   matched: boolean;
@@ -88,6 +88,8 @@ function view(s: Game, userId: string): DrawView {
     startedAt: s.startedAt,
     deadline: s.deadline,
     pausedAt: s.pausedAt,
+    artistOfflineAt: s.artistOfflineAt,
+    solves: s.solves ?? [],
     serverTime: Date.now(),
     paper: s.paper,
     choices: artist && s.phase === "choose" ? s.choices : [],
@@ -112,18 +114,27 @@ function finished(s: Game) {
   return s.phase === "finished";
 }
 
-function nextTurn(s: Game, now: number) {
-  if (!s.remaining.length) {
-    if (s.round === s.settings.rounds) {
-      s.phase = "finished";
-      s.chat = [];
-      s.deadline = now + (s.matched ? 7000 : 0);
-      return;
+function nextTurn(s: Game, now: number, online: readonly string[]) {
+  // Check skipped seats only when their turn comes up. A player who
+  // reconnects earlier in the round keeps their place in the queue.
+  const skipped = new Set(
+    s.players.filter((p) => p.skipped).map((p) => p.userId),
+  );
+  while (true) {
+    if (!s.remaining.length) {
+      if (s.round === s.settings.rounds) {
+        s.phase = "finished";
+        s.deadline = now + (s.matched ? 7000 : 0);
+        return;
+      }
+      s.round++;
+      s.remaining = s.players.map((p) => p.userId);
     }
-    s.round++;
-    s.remaining = s.players.map((p) => p.userId);
+    const next = s.remaining.shift()!;
+    if (skipped.has(next)) continue;
+    s.artist = next;
+    break;
   }
-  s.artist = s.remaining.shift()!;
   s.turn = crypto.randomUUID();
   s.startedAt = now;
   s.deadline = now + 20000;
@@ -136,7 +147,6 @@ function nextTurn(s: Game, now: number) {
   s.hintLimit = 0;
   s.clues = [];
   s.draft = "";
-  s.chat = [];
   s.reactions = [];
   s.lastGuess = {};
   s.paper = blankPaper();
@@ -151,6 +161,7 @@ function nextTurn(s: Game, now: number) {
     takeRandom(pool),
   );
   s.reserved.push(...s.choices.map(normalized));
+  syncPresence(s, online, now);
 }
 
 function pick(s: Game, word: string, now: number) {
@@ -186,8 +197,59 @@ function pick(s: Game, word: string, now: number) {
 
 function reveal(s: Game, now: number) {
   s.phase = "reveal";
-  s.deadline = now + 2000;
+  s.artistOfflineAt = null;
+  s.pausedAt = null;
+  s.deadline = now + 3000;
   s.choices = [];
+}
+
+// Solo and missing-artist pauses can overlap. Freeze the game clock once,
+// but let the artist's independent reconnect deadline keep running.
+function syncPresence(s: Game, online: readonly string[], now: number) {
+  if (s.phase === "setup" || finished(s)) return false;
+  let changed = false;
+  const artist = s.players.find((p) => p.userId === s.artist);
+  if (
+    s.artistOfflineAt !== null &&
+    now >= s.artistOfflineAt + ARTIST_GRACE_MS
+  ) {
+    if (artist) artist.skipped = true;
+    reveal(s, now);
+    changed = true;
+  }
+  for (const player of s.players) {
+    if (player.skipped && online.includes(player.userId)) {
+      player.skipped = false;
+      changed = true;
+    }
+  }
+  if (s.phase === "reveal") return changed;
+
+  const missing = !online.includes(s.artist);
+  if (missing !== (s.artistOfflineAt !== null)) {
+    s.artistOfflineAt = missing ? now : null;
+    changed = true;
+  }
+  if (missing || online.length < 2) {
+    if (s.pausedAt === null) {
+      s.pausedAt = now;
+      changed = true;
+    }
+  } else if (s.pausedAt !== null) {
+    s.deadline += now - s.pausedAt;
+    s.pausedAt = null;
+    changed = true;
+  }
+  if (
+    !missing &&
+    online.length >= 2 &&
+    s.phase === "play" &&
+    allSolved(s, online)
+  ) {
+    reveal(s, now);
+    changed = true;
+  }
+  return changed;
 }
 
 function requireTurn(s: Game, turn: string, now: number) {
@@ -209,8 +271,17 @@ function requireArtist(s: Game, id: string) {
     throw new ApiError("FORBIDDEN", "Only the current clue giver can do that.");
 }
 
-function allSolved(s: Game) {
-  return s.players.every((p) => p.userId === s.artist || p.solvedAt !== null);
+function connected(players: GameActionContext<Game>["players"]) {
+  return players.filter((p) => p.connected).map((p) => p.userId);
+}
+
+function allSolved(s: Game, online: readonly string[]) {
+  return s.players.every(
+    (p) =>
+      p.userId === s.artist ||
+      p.solvedAt !== null ||
+      !online.includes(p.userId),
+  );
 }
 
 function sendUpdate(
@@ -363,7 +434,7 @@ function action(ctx: GameActionContext<Game>, raw: unknown): DrawReply {
           "START_REQUIREMENTS_NOT_MET",
           "At least two players must be online.",
         );
-      nextTurn(s, now);
+      nextTurn(s, now, connected(ctx.players));
     }
   } else {
     // Bind the intended audience to each request. A delayed message must
@@ -472,6 +543,7 @@ function action(ctx: GameActionContext<Game>, raw: unknown): DrawReply {
           return "miss";
         }
         player.solvedAt = now;
+        (s.solves ??= []).push({ userId: user.id, time: now });
         player.gained =
           100 +
           Math.round(
@@ -481,7 +553,7 @@ function action(ctx: GameActionContext<Game>, raw: unknown): DrawReply {
         const artist = s.players.find((p) => p.userId === s.artist)!;
         artist.score += 100;
         artist.gained += 100;
-        if (allSolved(s)) reveal(s, now);
+        if (allSolved(s, connected(ctx.players))) reveal(s, now);
         reply = "correct";
       }
     }
@@ -562,6 +634,7 @@ export const drawGameModule: ServerGameModule<Game> = {
         score: 0,
         gained: 0,
         solvedAt: null,
+        skipped: false,
       })),
       round: 0,
       turn: crypto.randomUUID(),
@@ -579,6 +652,7 @@ export const drawGameModule: ServerGameModule<Game> = {
       reactions: [],
       closeIds: [],
       chat: [],
+      solves: [],
       paper: blankPaper(),
       lastGuess: {},
       startedAt: 0,
@@ -588,7 +662,7 @@ export const drawGameModule: ServerGameModule<Game> = {
       dirty: false,
       checkpointAt: 0,
     };
-    if (s.matched) nextTurn(s, Date.now());
+    if (s.matched) nextTurn(s, Date.now(), connected(players));
     return s;
   },
   isMatchEnded: finished,
@@ -628,34 +702,22 @@ export const drawGameModule: ServerGameModule<Game> = {
     }
   },
   onPlayerLeft(s, id) {
-    if (s.phase === "finished") return false;
+    if (finished(s) && !s.matched) return false;
     s.players = s.players.filter((p) => p.userId !== id);
     s.reactions = s.reactions?.filter((r) => r.userId !== id) ?? [];
     s.remaining = s.remaining.filter((uid) => uid !== id);
-    if (
-      (s.phase === "play" || s.phase === "choose") &&
-      (s.artist === id || allSolved(s))
-    )
+    if ((s.phase === "play" || s.phase === "choose") && s.artist === id)
       reveal(s, Date.now());
     return true;
   },
-  onRoomPresenceChanged(s, online, now) {
-    if (s.phase === "setup" || s.phase === "finished") return false;
-    if (online.length < 2 && s.pausedAt === null) {
-      s.pausedAt = now;
-      return true;
-    }
-    if (online.length >= 2 && s.pausedAt !== null) {
-      s.deadline += now - s.pausedAt;
-      s.pausedAt = null;
-      s.artistOfflineAt = null;
-      return true;
-    }
-    return false;
-  },
+  onRoomPresenceChanged: syncPresence,
   async onTick(ctx, now) {
     const s = ctx.state;
-    if (s.phase === "setup" || s.players.length < 2) return;
+    if (s.players.length < 2) {
+      await ctx.endMatch();
+      return;
+    }
+    if (s.phase === "setup") return;
     if (s.phase === "finished") {
       if (s.deadline && now >= s.deadline) {
         s.deadline = 0;
@@ -663,22 +725,25 @@ export const drawGameModule: ServerGameModule<Game> = {
       }
       return;
     }
-    if (ctx.players.filter((p) => p.connected).length < 2) return;
-    const online = ctx.players.some(
-      (p) => p.userId === s.artist && p.connected,
-    );
-    if (online) s.artistOfflineAt = null;
-    else s.artistOfflineAt ??= now;
+    const online = connected(ctx.players);
+    const changed = syncPresence(s, online, now);
+    // A disconnect during the recap must not prevent the next artist's
+    // countdown. Keep a solo room from advancing through multiple rounds.
+    const pendingArtist =
+      s.phase === "reveal" &&
+      s.remaining.some((id) =>
+        s.players.some((p) => p.userId === id && !p.skipped),
+      );
     if (
-      s.phase !== "reveal" &&
-      s.artistOfflineAt !== null &&
-      now - s.artistOfflineAt >= 12000
+      s.pausedAt !== null ||
+      !online.length ||
+      (online.length === 1 && !pendingArtist)
     ) {
-      reveal(s, now);
+      if (!changed) return;
     } else if (now >= s.deadline) {
       if (s.phase === "choose") pick(s, s.choices[0]!, now);
       else if (s.phase === "play") reveal(s, now);
-      else nextTurn(s, now);
+      else nextTurn(s, now, online);
     } else {
       const duration = s.settings.seconds * 1000;
       const elapsed = duration - (s.deadline - now);
@@ -686,7 +751,7 @@ export const drawGameModule: ServerGameModule<Game> = {
         s.hintLimit,
         Math.floor((elapsed * (s.settings.hints + 1)) / duration),
       );
-      if (s.phase !== "play" || hints <= s.hints) {
+      if (!changed && (s.phase !== "play" || hints <= s.hints)) {
         if (s.dirty && now >= s.checkpointAt) {
           s.dirty = false;
           s.checkpointAt = now + 3000;
@@ -694,7 +759,7 @@ export const drawGameModule: ServerGameModule<Game> = {
         }
         return;
       }
-      s.hints = hints;
+      if (s.phase === "play") s.hints = Math.max(s.hints, hints);
     }
     ctx.setState(s);
     ctx.broadcastState();

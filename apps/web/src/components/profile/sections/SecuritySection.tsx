@@ -1,15 +1,26 @@
-import { passwordSchema } from "@kridora/shared";
-import { Loader2, ShieldCheck } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import {
+  PASSWORD_MIN_LENGTH,
+  passwordSchema,
+  type AccountDetails,
+} from "@kridora/shared";
+import {
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  LockKeyhole,
+  ShieldCheck,
+} from "lucide-react";
+import { useId, useState, type FormEvent } from "react";
 import { GoogleIcon } from "@/components/AuthPanel";
 import { Button } from "@/components/ui/button";
-import { Field, Input } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
 import { toast } from "@/lib/toast";
-import { AccountContent } from "./AccountSection";
-import type { AccountDetails } from "@kridora/shared";
 import { extractAuthErrorMessage } from "../profile-helpers";
 import type { ProfileSectionContext } from "../profile-types";
+import { AccountContent } from "./AccountSection";
+import { ProfileCard } from "./ProfileCard";
 
 export function SecuritySection({
   identity,
@@ -22,47 +33,81 @@ export function SecuritySection({
   );
 }
 
+const fields = {
+  currentPassword: "Current password",
+  newPassword: "New password",
+  confirmPassword: "Confirm new password",
+};
+type PasswordFieldName = keyof typeof fields;
+
 function PasswordSettings({ providers }: Pick<AccountDetails, "providers">) {
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [revokeOtherSessions, setRevokeOtherSessions] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<{
+    field: PasswordFieldName;
+    message: string;
+  } | null>(null);
+  const [visible, setVisible] = useState<PasswordFieldName | null>(null);
+  const formId = useId();
 
-  const hasCredential = Boolean(
-    providers.some((p) => p.providerId === "credential"),
-  );
-  const hasGoogle = Boolean(providers.some((p) => p.providerId === "google"));
+  if (!providers.some((p) => p.providerId === "credential")) {
+    return (
+      <ProfileCard icon={ShieldCheck} title="Sign-in security">
+        <div className="mt-4 flex items-start gap-3 rounded-2xl bg-secondary/50 p-4">
+          {providers.some((p) => p.providerId === "google") ? (
+            <>
+              <GoogleIcon className="size-5 shrink-0" />
+              <div>
+                <h3 className="text-sm font-semibold">Google sign-in</h3>
+                <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
+                  You sign in with Google. You can change your password in your
+                  Google Account settings.
+                </p>
+              </div>
+            </>
+          ) : (
+            <p className="text-sm">
+              This account doesn’t have a Kridora password.
+            </p>
+          )}
+        </div>
+      </ProfileCard>
+    );
+  }
 
-  async function handleChangePassword(e: FormEvent) {
+  async function handleChangePassword(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (saving) return;
 
+    const form = e.currentTarget;
+    const data = new FormData(form);
+    const currentPassword = String(data.get("currentPassword") ?? "");
+    const newPassword = String(data.get("newPassword") ?? "");
+    function invalid(field: PasswordFieldName, message: string) {
+      setError({ field, message });
+      form.querySelector<HTMLInputElement>(`[name="${field}"]`)?.focus();
+    }
+
     if (!currentPassword) {
-      toast.error("Please enter your current password.");
-      return;
+      return invalid("currentPassword", "Enter your current password.");
     }
-
-    const parsedNew = passwordSchema.safeParse(newPassword);
-    if (!parsedNew.success) {
-      toast.error(
-        parsedNew.error.issues[0]?.message ??
-          "New password must be at least 8 characters.",
+    const parsed = passwordSchema.safeParse(newPassword);
+    if (!parsed.success) {
+      return invalid(
+        "newPassword",
+        parsed.error.issues[0]?.message ?? "Enter a valid password.",
       );
-      return;
     }
-
-    if (newPassword !== confirmPassword) {
-      toast.error("New passwords do not match.");
-      return;
-    }
-
     if (newPassword === currentPassword) {
-      toast.error("New password must be different from your current password.");
-      return;
+      return invalid("newPassword", "Choose a different password.");
+    }
+    if (newPassword !== data.get("confirmPassword")) {
+      return invalid("confirmPassword", "Passwords don’t match.");
     }
 
     setSaving(true);
+    setError(null);
+    setVisible(null);
     try {
       const res = await authClient.changePassword({
         currentPassword,
@@ -75,9 +120,7 @@ function PasswordSettings({ providers }: Pick<AccountDetails, "providers">) {
         );
       }
 
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
+      form.reset();
       toast.success(
         revokeOtherSessions
           ? "Password updated and other sessions signed out."
@@ -92,112 +135,94 @@ function PasswordSettings({ providers }: Pick<AccountDetails, "providers">) {
     }
   }
 
+  function passwordField(name: PasswordFieldName, placeholder: string) {
+    const id = `${formId}-${name}`;
+    const shown = visible === name;
+    const invalid = error?.field === name;
+    return (
+      <div className="space-y-2">
+        <label htmlFor={id} className="block text-sm font-semibold">
+          {fields[name]}
+        </label>
+        <div className="relative">
+          <Input
+            id={id}
+            name={name}
+            type={shown ? "text" : "password"}
+            autoComplete={
+              name === "currentPassword" ? "current-password" : "new-password"
+            }
+            placeholder={placeholder}
+            disabled={saving}
+            required
+            aria-invalid={invalid}
+            aria-describedby={invalid ? id + "-error" : undefined}
+            onChange={() => setError(null)}
+            className="pr-11 text-base @md:text-sm"
+          />
+          <button
+            type="button"
+            disabled={saving}
+            aria-label={`${shown ? "Hide" : "Show"} ${fields[name].toLowerCase()}`}
+            onClick={() => setVisible(shown ? null : name)}
+            className="absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center rounded-full text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/40"
+          >
+            {shown ? <EyeOff size={17} /> : <Eye size={17} />}
+          </button>
+        </div>
+        {invalid && (
+          <p
+            role="alert"
+            id={id + "-error"}
+            className="text-xs font-medium text-rose-700"
+          >
+            {error.message}
+          </p>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div>
-      {hasCredential ? (
-        <form
-          onSubmit={(e) => void handleChangePassword(e)}
-          className="space-y-5"
-          noValidate
-        >
-          <div className="border-b border-[#7c4e2e]/10 pb-4">
-            <h2 className="font-display text-base font-bold tracking-tight text-foreground">
-              Change password
-            </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Update your Kridora sign-in password across devices.
-            </p>
-          </div>
-
-          <Field label="Current password">
-            <Input
-              type="password"
-              value={currentPassword}
-              onChange={(e) => {
-                setCurrentPassword(e.target.value);
-              }}
-              placeholder="Enter current password"
-              autoComplete="current-password"
-              disabled={saving}
-            />
-          </Field>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="New password">
-              <Input
-                type="password"
-                value={newPassword}
-                onChange={(e) => {
-                  setNewPassword(e.target.value);
-                }}
-                placeholder="At least 8 characters"
-                autoComplete="new-password"
-                disabled={saving}
-              />
-            </Field>
-
-            <Field label="Confirm new password">
-              <Input
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => {
-                  setConfirmPassword(e.target.value);
-                }}
-                placeholder="Repeat new password"
-                autoComplete="new-password"
-                disabled={saving}
-              />
-            </Field>
-          </div>
-
-          <label className="flex cursor-pointer items-center gap-2.5 py-1 text-xs font-medium text-foreground">
-            <input
-              type="checkbox"
-              checked={revokeOtherSessions}
-              onChange={(e) => setRevokeOtherSessions(e.target.checked)}
-              disabled={saving}
-              className="size-4 rounded accent-[#ec561a]"
-            />
-            <span>Sign out all other devices after changing my password</span>
-          </label>
-
-          <div className="flex justify-end border-t border-[#7c4e2e]/10 pt-5">
-            <Button
-              type="submit"
-              size="default"
-              disabled={saving}
-              className="w-full sm:w-auto sm:min-w-44"
-            >
-              {saving ? (
-                <>
-                  <Loader2 className="size-4 animate-spin" />
-                  <span>Updating password...</span>
-                </>
-              ) : (
-                <span>Update password</span>
-              )}
-            </Button>
-          </div>
-        </form>
-      ) : hasGoogle ? (
-        <div className="flex items-start gap-3 border-b border-[#7c4e2e]/10 pb-5">
-          <GoogleIcon className="mt-0.5 size-5 shrink-0" />
-          <div>
-            <h2 className="font-display text-base font-bold text-foreground">
-              Secured by Google Sign-In
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Your account signs in directly through Google OAuth, so there is
-              no separate Kridora password to manage.
-            </p>
-          </div>
+    <ProfileCard
+      icon={KeyRound}
+      title="Change password"
+      description={`Use at least ${PASSWORD_MIN_LENGTH} characters and choose a password you don’t use elsewhere.`}
+    >
+      <form
+        onSubmit={(e) => void handleChangePassword(e)}
+        className="mt-4 space-y-5 border-t pt-4"
+        noValidate
+      >
+        {passwordField("currentPassword", "Enter current password")}
+        <div className="grid gap-4 @md:grid-cols-2">
+          {passwordField("newPassword", "Enter new password")}
+          {passwordField("confirmPassword", "Repeat new password")}
         </div>
-      ) : (
-        <div className="flex items-start gap-2.5 border-b border-[#7c4e2e]/10 pb-5 text-xs text-muted-foreground">
-          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
-          <span>No password is available to change for this account.</span>
+        <label className="flex cursor-pointer items-center gap-3 rounded-2xl bg-secondary/50 px-4 py-3.5">
+          <input
+            type="checkbox"
+            checked={revokeOtherSessions}
+            onChange={(e) => setRevokeOtherSessions(e.target.checked)}
+            disabled={saving}
+            className="size-4 shrink-0 cursor-pointer accent-primary"
+          />
+          <span>
+            <span className="block text-sm font-semibold">
+              Sign out other devices
+            </span>
+            <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
+              You’ll stay signed in on this device.
+            </span>
+          </span>
+        </label>
+        <div className="flex justify-end">
+          <Button type="submit" disabled={saving} className="w-full @sm:w-auto">
+            {saving ? <Loader2 className="animate-spin" /> : <LockKeyhole />}
+            {saving ? "Updating password…" : "Update password"}
+          </Button>
         </div>
-      )}
-    </div>
+      </form>
+    </ProfileCard>
   );
 }
