@@ -1,9 +1,10 @@
-import { useRef } from "react";
+import { useRef, type PointerEvent } from "react";
 import {
   Bug,
   ChevronLeft,
   ChevronRight,
   Crosshair,
+  Cross,
   Eye,
   Hand,
   Heart,
@@ -14,14 +15,14 @@ import {
   Pause,
   Play,
   Skull,
-  Swords,
+  ArrowLeftRight,
   Volume2,
   VolumeX,
   Zap,
 } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
-import { ABILITY_ICON_PATHS } from "../assets/AssetLoader";
-import { MagazineReloadIcon } from "./PocketWarIcons";
+import { ABILITY_ICON_PATHS, getPickupIconPath } from "../assets/AssetLoader";
+import { LeftClickIcon, MagazineReloadIcon } from "./PocketWarIcons";
 import {
   CHARACTER_CATALOG,
   WEAPON_CATALOG,
@@ -113,7 +114,23 @@ export function ArenaHud({
   onLeaveMatch,
 }: ArenaHudProps) {
   const pauseBackdropDownRef = useRef(false);
-  const activeWeapon = WEAPON_CATALOG[telemetry.activeWeaponId];
+  // Secondary touch pointers don't reliably generate a click. Dispatch on
+  // contact and accept keyboard and assistive clicks without double firing.
+  function press(action: () => void) {
+    return {
+      onPointerDown(event: PointerEvent<HTMLButtonElement>) {
+        if (event.button === 0 && !event.currentTarget.disabled) {
+          event.preventDefault();
+          action();
+        }
+      },
+      onClick(event: React.MouseEvent<HTMLButtonElement>) {
+        if (event.detail === 0) action();
+      },
+    };
+  }
+  const pickup = telemetry.nearbyPickup;
+  const pickupIcon = pickup && getPickupIconPath(pickup.kind);
   const hpPct = Math.max(
     0,
     Math.min(100, (telemetry.hp / Math.max(1, telemetry.maxHp)) * 100),
@@ -124,325 +141,258 @@ export function ArenaHud({
     <div
       className={`pointer-events-none absolute inset-0 z-20 overflow-hidden text-white ${styles.safeHud}`}
     >
-      {/* === TOP BAR (Zero-Overlap across 667x375, 844x390 & Desktop) === */}
-      <div className="flex w-full items-start justify-between gap-1.5 sm:gap-3">
-        {/* TOP-LEFT: Scope Toggle + Chat Button */}
-        <div
-          className={`pointer-events-auto flex items-center gap-1.5 ${styles.compactTopLeftScale}`}
-        >
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onToggleScope();
-            }}
-            className={`relative flex h-11 w-11 items-center justify-center rounded-full font-black transition active:scale-90 sm:h-13 sm:w-13 ${styles.hudCircleBtn} ${
-              telemetry.isScoped
-                ? "ring-2 ring-rose-400 !border-rose-300 text-rose-200"
-                : "text-white"
-            }`}
-            aria-label="Toggle scope"
-            aria-pressed={telemetry.isScoped}
-            title="Toggle Scope (F / Shift)"
-          >
-            <Crosshair className="h-6 w-6 sm:h-7 sm:w-7" />
-
-            {!isMobile && (
-              <span
-                className={`absolute -bottom-1.5 -right-1 ${styles.keycap}`}
-              >
-                F
-              </span>
-            )}
-          </button>
-
+      <div className={styles.hudLayout} data-touch={isMobile}>
+        <div className={styles.utilities}>
           {onOpenChat && (
             <button
               type="button"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onOpenChat();
-              }}
-              className={`relative flex h-9 w-9 items-center justify-center rounded-full transition active:scale-90 sm:h-10 sm:w-10 ${styles.hudCircleBtn}`}
-              aria-label="Open Chat"
+              aria-label="Open chat"
               title="Chat (T)"
+              onClick={onOpenChat}
             >
-              <MessageSquare className="h-4 w-4 text-sky-200" />
-              {!isMobile && (
-                <span
-                  className={`absolute -bottom-1.5 -right-1 ${styles.keycap}`}
-                >
-                  T
-                </span>
-              )}
+              <MessageSquare />
             </button>
           )}
+          <button
+            type="button"
+            aria-label={muted ? "Unmute audio" : "Mute audio"}
+            onClick={onToggleMute}
+          >
+            {muted ? <VolumeX /> : <Volume2 />}
+          </button>
+          <button
+            type="button"
+            aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+            onClick={onToggleFullscreen}
+          >
+            {isFullscreen ? <Minimize2 /> : <Maximize2 />}
+          </button>
+          <button
+            type="button"
+            aria-label="Pause menu"
+            title="Settings (Esc)"
+            onClick={onTogglePause}
+          >
+            <Pause />
+          </button>
         </div>
 
-        {/* TOP-CENTER: Health/Jetpack/Pause + Weapon/Ammo/Grenade Angled Panels */}
-        <div
-          className={`pointer-events-auto flex items-start gap-1.5 sm:gap-3 ${styles.compactTopScale}`}
-        >
-          {/* Left Angled Panel: HP + Jetpack Fuel + Pause + Lives */}
-          <div
-            className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 sm:gap-2.5 sm:px-3 sm:py-2 ${styles.angledPanel} ${
-              telemetry.isLowFuel ? styles.lowFuelPulse : ""
-            }`}
-          >
-            <div className="w-28 space-y-1 sm:w-40 sm:space-y-1.5">
-              {/* HP Bar */}
-              <div className="flex items-center gap-1.5">
-                <Heart className="h-3.5 w-3.5 shrink-0 fill-rose-400 text-rose-300" />
-                <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-950/85 ring-1 ring-white/25 sm:h-3">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-red-500 to-rose-400"
-                    style={{ width: `${hpPct}%` }}
-                  />
-                </div>
-              </div>
-
-              {/* Jetpack Fuel Bar */}
-              <div className="flex items-center gap-1.5">
-                <Zap
-                  className={`h-3.5 w-3.5 shrink-0 ${
-                    telemetry.isOverheated
-                      ? "text-rose-400"
-                      : "fill-sky-300 text-sky-200"
-                  }`}
-                />
-                <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-950/85 ring-1 ring-white/25 sm:h-3">
-                  <div
-                    className={`h-full rounded-full ${
-                      telemetry.isOverheated
-                        ? "bg-rose-500"
-                        : "bg-gradient-to-r from-blue-600 via-sky-400 to-cyan-300"
-                    }`}
-                    style={{ width: `${fuelPct}%` }}
-                  />
-                </div>
-              </div>
-
-              {/* Lives & Kills micro-row */}
-              <div className="flex items-center justify-between pt-0.5 text-[9px] font-black text-slate-200">
-                <div className="flex items-center gap-0.5" title="Lives Left">
-                  <Heart
-                    className="h-3.5 w-3.5 fill-rose-500 text-rose-300"
-                    aria-hidden="true"
-                  />
-                  <span
-                    className="text-xs tabular-nums text-white"
-                    aria-label={`${telemetry.livesLeft} lives left`}
-                  >
-                    × {telemetry.livesLeft}
-                  </span>
-                </div>
-                <span className="text-[10px] tabular-nums">
-                  {Math.ceil(telemetry.hp)} HP
+        {telemetry.isAlive && (
+          <>
+            <div className={styles.vitals}>
+              <div className={styles.stats}>
+                <strong>
+                  {Math.ceil(telemetry.hp)} <small>HP</small>
+                </strong>
+                <span aria-label={`${telemetry.livesLeft} lives left`}>
+                  <Heart fill="currentColor" /> {telemetry.livesLeft}
                 </span>
-                <span className="flex items-center gap-1 font-mono text-amber-300">
-                  <Swords className="h-2.5 w-2.5" />
-                  {telemetry.kills}
+                <span aria-label={`${telemetry.kills} kills`}>
+                  <Skull /> {telemetry.kills}
+                </span>
+              </div>
+              <div className={styles.health} data-low={hpPct <= 25}>
+                <div style={{ width: `${hpPct}%` }} />
+              </div>
+              <div
+                className={styles.fuel}
+                data-low={telemetry.isLowFuel}
+                data-hot={telemetry.isOverheated}
+              >
+                <Zap fill="currentColor" />
+                <div className={styles.gauge}>
+                  <div style={{ width: `${fuelPct}%` }} />
+                </div>
+                <span>
+                  {telemetry.isOverheated ? "HOT" : Math.ceil(fuelPct) + "%"}
                 </span>
               </div>
             </div>
 
-            {/* Pause Button */}
-            <button
-              type="button"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-              }}
-              onClick={(e) => {
-                e.stopPropagation();
-                onTogglePause();
-              }}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/75 bg-slate-950/60 text-white transition hover:bg-slate-800 active:scale-90 sm:h-9 sm:w-9"
-              aria-label="Pause menu"
-              title="Pause / Settings (Esc)"
-            >
-              <Pause className="h-4 w-4" />
-            </button>
-          </div>
-
-          {/* Right Angled Panel: Weapon Switch + Ammo + Grenade Badge */}
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onSwitchWeapon();
-              }}
-              className={`relative flex min-w-32 flex-col justify-between rounded-lg px-2.5 py-1.5 text-left transition active:scale-95 sm:min-w-44 sm:px-3.5 sm:py-2 ${styles.angledPanel}`}
-              title="Switch Weapon (Q / 1 / 2)"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-[10px] font-black tracking-wider text-amber-300 uppercase sm:text-xs">
-                  {activeWeapon.shortName}
+            {!isMobile && (
+              <div className={styles.bindings}>
+                <span>
+                  <kbd>A/D</kbd>Move
                 </span>
-                <span className="rounded bg-white/15 px-1 py-0.5 font-mono text-[9px] font-black text-sky-200">
-                  {telemetry.activeSlot === 0 ? "1/2" : "2/2"}
+                <span>
+                  <kbd>W</kbd>Boost
+                </span>
+                <span>
+                  <kbd>S</kbd>Drop
+                </span>
+                <span>
+                  <LeftClickIcon />
+                  Fire
+                </span>
+                <span>
+                  <kbd>X</kbd>Pick up
+                </span>
+                <span>
+                  <kbd>Tab</kbd>Scores
                 </span>
               </div>
+            )}
 
-              <div className="mt-1 flex items-baseline justify-between gap-2 font-mono">
-                <img
-                  alt=""
-                  src={activeWeapon.iconPath}
-                  className="h-6 w-14 self-center object-contain drop-shadow-[0_0_2px_#c9f0ff] sm:h-7 sm:w-20"
-                />
-                <span className="text-sm font-black tracking-wider text-white sm:text-base">
-                  {String(telemetry.ammo).padStart(3, "0")}
+            <div className={styles.loadout}>
+              {([0, 1] as const).map((slot) => {
+                const weapon =
+                  WEAPON_CATALOG[
+                    slot === 0
+                      ? telemetry.primaryWeaponId
+                      : telemetry.secondaryWeaponId
+                  ];
+                const active = telemetry.activeSlot === slot;
+                if (isMobile && !active) return null;
+                return (
+                  <button
+                    type="button"
+                    key={slot}
+                    aria-pressed={active}
+                    aria-label={
+                      isMobile ? "Switch weapon" : `Equip ${weapon.shortName}`
+                    }
+                    title="Switch weapon (Q / 1 / 2)"
+                    {...press(() =>
+                      onSwitchWeapon(isMobile ? undefined : slot),
+                    )}
+                  >
+                    <span>
+                      {!isMobile && <kbd>{slot + 1}</kbd>}
+                      {weapon.shortName}
+                    </span>
+                    <img src={weapon.iconPath} alt="" draggable={false} />
+                    {isMobile && <ArrowLeftRight />}
+                  </button>
+                );
+              })}
+              <div
+                className={styles.ammo}
+                data-low={telemetry.ammo <= telemetry.magSize * 0.25}
+              >
+                <span>
+                  {telemetry.isReloading
+                    ? "Reloading"
+                    : telemetry.ammo === 0
+                      ? "Empty"
+                      : isMobile
+                        ? ""
+                        : "Ammo"}
                 </span>
-                <span className="text-[11px] font-bold text-slate-300 sm:text-xs">
-                  {telemetry.reserveAmmo < 0
-                    ? "∞"
-                    : String(telemetry.reserveAmmo).padStart(3, "0")}
-                </span>
-              </div>
-
-              {telemetry.isReloading && (
-                <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-950/80">
+                <div>
+                  <strong>{telemetry.ammo}</strong> /{" "}
+                  {telemetry.reserveAmmo < 0 ? "∞" : telemetry.reserveAmmo}
+                </div>
+                {telemetry.isReloading && (
                   <div
-                    className="h-full bg-amber-400 transition-[width] duration-75"
+                    className={styles.reload}
                     style={{
                       width: `${Math.round(telemetry.reloadProgress * 100)}%`,
                     }}
                   />
-                </div>
-              )}
+                )}
+              </div>
+            </div>
 
-              {!isMobile && (
-                <span
-                  className={`absolute -bottom-1.5 -right-1 ${styles.keycap}`}
-                >
-                  Q
-                </span>
-              )}
-            </button>
-
-            {/* Compact Grenade Count Indicator (desktop only; mobile uses dedicated bottom-left button) */}
-            {!isMobile && (
+            <div className={styles.combat}>
               <button
                 type="button"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  onThrowBomb();
-                }}
+                aria-label="Toggle scope"
+                aria-pressed={telemetry.isScoped}
+                title="Scope (F / Shift)"
+                {...press(onToggleScope)}
+              >
+                <Crosshair />
+                {!isMobile && <kbd>F</kbd>}
+              </button>
+              <button
+                type="button"
+                aria-label="Throw grenade"
+                title="Grenade (G / Right click)"
                 disabled={
                   telemetry.bombsLeft <= 0 || telemetry.bombCooldownRatio < 1
                 }
-                className={`relative hidden h-10 w-10 items-center justify-center rounded-full transition active:scale-90 disabled:opacity-45 sm:flex ${styles.hudCircleBtn}`}
-                title="Throw Frag Grenade (G / Right Click)"
-                aria-label="Throw Grenade"
+                {...press(onThrowBomb)}
               >
                 <img
                   src={ABILITY_ICON_PATHS.grenade}
                   alt=""
                   draggable={false}
-                  className="h-7 w-6 object-contain"
                 />
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[9px] font-black text-slate-950">
-                  {telemetry.bombsLeft}
-                </span>
-                <span
-                  className={`absolute -bottom-1.5 -right-1 ${styles.keycap}`}
-                >
-                  G
-                </span>
+                <b>{telemetry.bombsLeft}</b>
+                {!isMobile && <kbd>G</kbd>}
               </button>
-            )}
-          </div>
-        </div>
-
-        {/* TOP-RIGHT: Reload Button + Mute + Fullscreen */}
-        <div
-          className={`pointer-events-auto flex items-center gap-1.5 ${styles.compactTopRightScale}`}
-        >
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onToggleMute();
-            }}
-            className={`flex h-9 w-9 items-center justify-center rounded-full transition active:scale-90 ${styles.hudCircleBtn}`}
-            aria-label={muted ? "Unmute audio" : "Mute audio"}
-          >
-            {muted ? (
-              <VolumeX className="h-4 w-4 text-rose-300" />
-            ) : (
-              <Volume2 className="h-4 w-4 text-sky-200" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onToggleFullscreen();
-            }}
-            className={`hidden h-9 w-9 items-center justify-center rounded-full transition active:scale-90 sm:flex ${styles.hudCircleBtn}`}
-            aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-          >
-            {isFullscreen ? (
-              <Minimize2 className="h-4 w-4 text-white" />
-            ) : (
-              <Maximize2 className="h-4 w-4 text-white" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onReload();
-            }}
-            className={`relative flex h-11 w-11 items-center justify-center rounded-full transition active:scale-90 sm:h-13 sm:w-13 ${styles.hudCircleBtn}`}
-            aria-label="Reload Weapon"
-            title="Reload (R)"
-          >
-            {telemetry.isReloading && (
-              <svg
-                viewBox="0 0 36 36"
-                className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
-                aria-hidden="true"
+              <button
+                type="button"
+                aria-label="Melee strike"
+                title="Melee (E)"
+                {...press(onMelee)}
               >
-                <circle
-                  cx="18"
-                  cy="18"
-                  r="15.5"
-                  fill="none"
-                  stroke="#FBBF24"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeDasharray="97.4"
-                  strokeDashoffset={
-                    97.4 *
-                    (1 - Math.max(0, Math.min(1, telemetry.reloadProgress)))
-                  }
-                />
-              </svg>
-            )}
-            <MagazineReloadIcon
-              className={`h-5 w-5 sm:h-6 sm:w-6 ${
-                telemetry.isReloading
-                  ? "animate-pulse text-amber-300"
-                  : "text-white"
-              }`}
-            />
-            {!isMobile && (
-              <span
-                className={`absolute -bottom-1.5 -right-1 ${styles.keycap}`}
+                <Hand />
+                {!isMobile && <kbd>E</kbd>}
+              </button>
+              <button
+                type="button"
+                aria-label="Reload weapon"
+                title="Reload (R)"
+                {...press(onReload)}
               >
-                R
-              </span>
+                <MagazineReloadIcon />
+                {!isMobile && <kbd>R</kbd>}
+              </button>
+              {!isMobile && (
+                <button
+                  type="button"
+                  aria-label="Switch weapon"
+                  title="Switch weapon (Q)"
+                  {...press(() => onSwitchWeapon())}
+                >
+                  <ArrowLeftRight />
+                  <kbd>Q</kbd>
+                </button>
+              )}
+            </div>
+
+            {isMobile && (
+              <>
+                <div
+                  className={styles.stick}
+                  data-active={touchVisual.boosting}
+                  ref={onBindMoveStick}
+                  aria-label="Move and jetpack joystick"
+                >
+                  <div
+                    style={{
+                      transform: `translate(${touchVisual.moveStick.dx * 69}%, ${touchVisual.moveStick.dy * 69}%)`,
+                    }}
+                  >
+                    <Zap />
+                  </div>
+                </div>
+                <div
+                  className={styles.stick}
+                  data-aim
+                  data-active={touchVisual.autoFiring}
+                  ref={onBindAimStick}
+                  aria-label="Aim and fire joystick"
+                >
+                  <div
+                    style={{
+                      transform: `translate(${touchVisual.aimStick.dx * 69}%, ${touchVisual.aimStick.dy * 69}%)`,
+                    }}
+                  >
+                    <Crosshair />
+                  </div>
+                </div>
+              </>
             )}
-          </button>
-        </div>
+          </>
+        )}
       </div>
-
       {/* === 2-SECOND AUTO-DISMISSING KILL FEED (Top-Right below HUD) === */}
       {killFeed.length > 0 && (
-        <div className="pointer-events-none absolute top-15 right-2.5 z-20 flex w-56 flex-col gap-1 sm:top-18 sm:right-4 sm:w-64">
+        <div
+          className={`pointer-events-none absolute right-3 z-20 flex w-56 flex-col gap-1 sm:w-64 ${isMobile ? "top-18" : "top-4"}`}
+        >
           {killFeed.map((item) => {
             const isLocalInvolved =
               item.entry.killerId === currentUserId ||
@@ -473,7 +423,9 @@ export function ArenaHud({
 
       {/* === TOP-LEFT STACK: DEBUG FPS & 2-SECOND CLICKABLE CHAT FEED === */}
       {(debug.showFps || debug.showCollisions || chatFeed.length > 0) && (
-        <div className="pointer-events-none absolute top-15 left-2.5 z-20 flex max-w-60 flex-col gap-1 sm:top-18 sm:left-3 sm:max-w-72">
+        <div
+          className={`pointer-events-none absolute left-3 z-20 flex max-w-60 flex-col gap-1 sm:max-w-72 ${isMobile ? "top-18" : "top-4"}`}
+        >
           {(debug.showFps || debug.showCollisions) && (
             <>
               <div className="inline-flex w-fit items-center gap-2 rounded-md border border-cyan-400/40 bg-slate-950/85 px-2 py-1 font-mono text-[10px] font-bold text-cyan-200">
@@ -526,29 +478,34 @@ export function ArenaHud({
         </div>
       )}
 
-      {/* === NEARBY PICKUP BUTTON / PROMPT === */}
-      {telemetry.isAlive && telemetry.nearbyPickupLabel && (
+      {telemetry.isAlive && pickup && (
         <button
           type="button"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onPickup();
-          }}
-          className="pointer-events-auto absolute bottom-16 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-emerald-400/75 bg-slate-950/90 px-3.5 py-1.5 text-xs font-black tracking-wide text-emerald-300 shadow-xl backdrop-blur-md transition hover:bg-emerald-950/90 active:scale-95 sm:bottom-14"
-          title="Pick up weapon or supply (X)"
+          {...press(onPickup)}
+          className={styles.pickup}
+          data-touch={isMobile}
+          data-kind={pickup.kind}
+          aria-label={`Pick up ${pickup.label}`}
+          aria-keyshortcuts={isMobile ? undefined : "X"}
         >
-          {!isMobile && <span className={styles.keycap}>X</span>}
-          <span>
-            {isMobile
-              ? `Tap: ${telemetry.nearbyPickupLabel}`
-              : telemetry.nearbyPickupLabel}
+          <span className={styles.pickupArt} aria-hidden="true">
+            {pickupIcon ? (
+              <img src={pickupIcon} alt="" draggable={false} />
+            ) : (
+              <Cross fill="currentColor" />
+            )}
           </span>
+          <span className={styles.pickupText}>
+            <small>{isMobile ? "Tap to pick up" : "Pick up"}</small>
+            {pickup.label}
+          </span>
+          {!isMobile && <kbd aria-hidden="true">X</kbd>}
         </button>
       )}
 
       {/* === RESPAWN / SPECTATOR STATUS BAR === */}
       {!telemetry.isAlive && (
-        <div className="pointer-events-auto absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-2xl border border-white/20 bg-slate-950/88 px-4 py-2 shadow-2xl backdrop-blur-md">
+        <div className="pointer-events-auto absolute bottom-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-2xl border border-white/20 bg-slate-950/88 px-4 py-2 shadow-2xl backdrop-blur-md">
           {telemetry.livesLeft > 0 ? (
             <div className="flex items-center gap-2 text-xs font-black text-amber-300 sm:text-sm">
               <Skull className="h-4 w-4 text-rose-400" />
@@ -584,134 +541,6 @@ export function ArenaHud({
               </button>
             </div>
           )}
-        </div>
-      )}
-
-      {/* === MOBILE MULTI-TOUCH CONTROLS (>= 3 Simultaneous Pointers, Zero Overlap) === */}
-      {isMobile && telemetry.isAlive && (
-        <>
-          {/* Bottom-Left: Move + Jetpack Virtual Joystick */}
-          <div
-            ref={onBindMoveStick}
-            className={`pointer-events-auto absolute bottom-2.5 left-3 flex h-28 w-28 items-center justify-center rounded-full border-3 border-white/80 bg-slate-950/25 shadow-lg backdrop-blur-[2px] ${styles.touchZone}`}
-            aria-label="Move and jetpack joystick"
-          >
-            <div
-              className={`flex h-12 w-12 items-center justify-center rounded-full border-2 shadow-md transition-colors ${
-                touchVisual.boosting
-                  ? "border-sky-300 bg-sky-500/75"
-                  : "border-white/90 bg-white/30"
-              }`}
-              style={{
-                transform: `translate3d(${touchVisual.moveStick.dx * 34}px, ${touchVisual.moveStick.dy * 34}px, 0)`,
-              }}
-            >
-              {touchVisual.boosting && (
-                <Zap className="h-5 w-5 text-white drop-shadow" />
-              )}
-            </div>
-          </div>
-
-          {/* Beside Left Stick: Frag Grenade Throw Button */}
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onThrowBomb();
-            }}
-            disabled={
-              telemetry.bombsLeft <= 0 || telemetry.bombCooldownRatio < 1
-            }
-            className={`pointer-events-auto absolute bottom-3 left-34 flex h-13 w-13 items-center justify-center rounded-full transition active:scale-90 disabled:opacity-45 ${styles.hudCircleBtn} ${styles.touchZone}`}
-            aria-label="Throw grenade"
-          >
-            <img
-              src={ABILITY_ICON_PATHS.grenade}
-              alt=""
-              draggable={false}
-              className="h-7 w-6 object-contain"
-            />
-            <span className="absolute right-0.5 bottom-0.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-black text-slate-950">
-              {telemetry.bombsLeft}
-            </span>
-          </button>
-
-          {/* Beside Right Stick: Melee Bash Button (kept clear of repositioned fire stick) */}
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onMelee();
-            }}
-            className={`pointer-events-auto absolute right-44 bottom-3 flex h-13 w-13 items-center justify-center rounded-full transition active:scale-90 ${styles.hudCircleBtn} ${styles.touchZone}`}
-            aria-label="Melee strike"
-          >
-            <Hand className="h-6 w-6 text-white" />
-          </button>
-
-          {/* Bottom-Right: Aim + Auto-Fire Virtual Joystick (+40px up, +40px left from edge) */}
-          <div
-            ref={onBindAimStick}
-            className={`pointer-events-auto absolute right-[52px] bottom-[50px] flex h-28 w-28 items-center justify-center rounded-full border-3 shadow-lg backdrop-blur-[2px] ${styles.touchZone} ${
-              touchVisual.autoFiring
-                ? "border-rose-400 bg-rose-950/40"
-                : "border-white/80 bg-rose-950/25"
-            }`}
-            aria-label="Aim and fire joystick"
-          >
-            <div
-              className={`flex h-12 w-12 items-center justify-center rounded-full border-2 shadow-md transition-colors ${
-                touchVisual.autoFiring
-                  ? "border-amber-300 bg-rose-500/85"
-                  : "border-white/90 bg-rose-500/45"
-              }`}
-              style={{
-                transform: `translate3d(${touchVisual.aimStick.dx * 34}px, ${touchVisual.aimStick.dy * 34}px, 0)`,
-              }}
-            >
-              <Crosshair className="h-5 w-5 text-white" />
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* === DESKTOP BOTTOM KEYCAPS BAR === */}
-      {!isMobile && telemetry.isAlive && (
-        <div className="pointer-events-none absolute right-3 bottom-2.5 left-3 flex items-end justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/15 bg-slate-950/72 px-2.5 py-1.5 text-[10px] font-bold text-slate-300 backdrop-blur-md">
-            <span className={styles.keycap}>A/D</span>
-            <span>Move</span>
-            <span className={styles.keycap}>W/Space</span>
-            <span>Jetpack</span>
-            <span className={styles.keycap}>S</span>
-            <span>Drop</span>
-            <span className={styles.keycap}>LMB</span>
-            <span>Fire</span>
-            <span className={styles.keycap}>RMB/G</span>
-            <span>Frag</span>
-            <span className={styles.keycap}>E</span>
-            <span>Melee</span>
-            <span className={styles.keycap}>X</span>
-            <span>Pick Up</span>
-            <span className={styles.keycap}>Tab</span>
-            <span>Scores</span>
-          </div>
-
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onMelee();
-            }}
-            className={`pointer-events-auto relative flex h-11 w-11 items-center justify-center rounded-full transition active:scale-90 ${styles.hudCircleBtn}`}
-            title="Melee Strike (E)"
-            aria-label="Melee Strike"
-          >
-            <Hand className="h-5 w-5 text-white" />
-            <span className={`absolute -right-1 -bottom-1 ${styles.keycap}`}>
-              E
-            </span>
-          </button>
         </div>
       )}
 
@@ -791,110 +620,121 @@ export function ArenaHud({
           }}
         >
           <div
-            className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/15 bg-slate-900 p-5 shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pw-pause-title"
+            className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-white/15 bg-slate-900 px-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-4 flex items-center justify-between">
+            <div className="flex shrink-0 items-center justify-between gap-3 py-3">
               <div>
-                <h2 className="text-base font-black tracking-wider text-white uppercase">
+                <h2
+                  id="pw-pause-title"
+                  className="text-base font-black tracking-wider text-white uppercase"
+                >
                   Match Paused
                 </h2>
                 <p className="text-[11px] text-slate-400">
-                  {mapName} • Multiplayer remains live in real time
+                  {mapName} • Match stays live
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={onTogglePause}
-                className="flex items-center gap-1 rounded-xl bg-sky-500 px-3 py-1.5 text-xs font-black text-white hover:bg-sky-400"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" />
-                Resume
-              </button>
-            </div>
-
-            {/* Audio Bus Volume Sliders */}
-            <div className="mb-4 space-y-2.5 rounded-xl border border-white/10 bg-slate-950/65 p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-black tracking-wider text-slate-300 uppercase">
-                  Audio Mixer
-                </span>
+              {onLeaveMatch && (
                 <button
                   type="button"
-                  onClick={onToggleMute}
-                  className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold text-slate-200 hover:bg-white/20"
+                  onClick={() => {
+                    onTogglePause();
+                    onLeaveMatch();
+                  }}
+                  className="flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-200 transition hover:bg-rose-500/25"
                 >
-                  {muted ? "Unmute All" : "Mute All"}
+                  <LogOut className="h-3.5 w-3.5" />
+                  Leave Match
+                </button>
+              )}
+            </div>
+
+            <div className="min-h-0 touch-pan-y overflow-y-auto overscroll-contain">
+              {/* Audio Bus Volume Sliders */}
+              <div className="mb-4 space-y-2.5 rounded-xl border border-white/10 bg-slate-950/65 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black tracking-wider text-slate-300 uppercase">
+                    Audio Mixer
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onToggleMute}
+                    className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold text-slate-200 hover:bg-white/20"
+                  >
+                    {muted ? "Unmute All" : "Mute All"}
+                  </button>
+                </div>
+                {(["master", "sfx", "ambience", "ui"] as const).map((bus) => (
+                  <label
+                    key={bus}
+                    className="flex items-center justify-between gap-3 text-xs"
+                  >
+                    <span className="w-20 font-bold text-slate-300 capitalize">
+                      {bus}
+                    </span>
+                    <Slider
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={volumes[bus]}
+                      onChange={(e) =>
+                        onVolumeChange(bus, Number(e.target.value))
+                      }
+                      className="h-7 flex-1 text-sky-400 [--slider-track:#334155]"
+                    />
+                    <span className="w-8 text-right font-mono text-[10px] text-slate-400">
+                      {Math.round(volumes[bus] * 100)}%
+                    </span>
+                  </label>
+                ))}
+              </div>
+
+              {/* F3 Developer & Map Collision Debug Toggles */}
+              <div className="mb-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={onToggleDebugCollisions}
+                  className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                    debug.showCollisions
+                      ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
+                      : "border-white/15 bg-slate-950/70 text-slate-300 hover:bg-slate-800"
+                  }`}
+                >
+                  <Bug className="h-3.5 w-3.5" />
+                  Collision Chains (F3)
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onToggleDebugSpawns}
+                  className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                    debug.showSpawns
+                      ? "border-emerald-400 bg-emerald-500/20 text-emerald-200"
+                      : "border-white/15 bg-slate-950/70 text-slate-300 hover:bg-slate-800"
+                  }`}
+                >
+                  Spawn & Pickup Pads
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onToggleFullscreen}
+                  className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-slate-950/70 px-2.5 py-1.5 text-[11px] font-bold text-slate-300 hover:bg-slate-800"
+                >
+                  {isFullscreen ? (
+                    <Minimize2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  )}
+                  {isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
                 </button>
               </div>
-              {(["master", "sfx", "ambience", "ui"] as const).map((bus) => (
-                <label
-                  key={bus}
-                  className="flex items-center justify-between gap-3 text-xs"
-                >
-                  <span className="w-20 font-bold text-slate-300 capitalize">
-                    {bus}
-                  </span>
-                  <Slider
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={volumes[bus]}
-                    onChange={(e) =>
-                      onVolumeChange(bus, Number(e.target.value))
-                    }
-                    className="h-7 flex-1 text-sky-400 [--slider-track:#334155]"
-                  />
-                  <span className="w-8 text-right font-mono text-[10px] text-slate-400">
-                    {Math.round(volumes[bus] * 100)}%
-                  </span>
-                </label>
-              ))}
             </div>
-
-            {/* F3 Developer & Map Collision Debug Toggles */}
-            <div className="mb-4 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={onToggleDebugCollisions}
-                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
-                  debug.showCollisions
-                    ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
-                    : "border-white/15 bg-slate-950/70 text-slate-300 hover:bg-slate-800"
-                }`}
-              >
-                <Bug className="h-3.5 w-3.5" />
-                Collision Chains (F3)
-              </button>
-
-              <button
-                type="button"
-                onClick={onToggleDebugSpawns}
-                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
-                  debug.showSpawns
-                    ? "border-emerald-400 bg-emerald-500/20 text-emerald-200"
-                    : "border-white/15 bg-slate-950/70 text-slate-300 hover:bg-slate-800"
-                }`}
-              >
-                Spawn & Pickup Pads
-              </button>
-
-              <button
-                type="button"
-                onClick={onToggleFullscreen}
-                className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-slate-950/70 px-2.5 py-1.5 text-[11px] font-bold text-slate-300 hover:bg-slate-800"
-              >
-                {isFullscreen ? (
-                  <Minimize2 className="h-3.5 w-3.5" />
-                ) : (
-                  <Maximize2 className="h-3.5 w-3.5" />
-                )}
-                {isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
-              </button>
-            </div>
-
-            {/* Room / Leave Actions */}
-            <div className="flex flex-wrap gap-2 border-t border-white/10 pt-3">
+            <div className="flex shrink-0 gap-2 border-t border-white/10 py-3">
               {onBackToRoom && (
                 <button
                   type="button"
@@ -907,19 +747,14 @@ export function ArenaHud({
                   Back to Room
                 </button>
               )}
-              {onLeaveMatch && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onTogglePause();
-                    onLeaveMatch();
-                  }}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2 text-xs font-black text-white transition hover:bg-rose-500"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  Leave Match
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={onTogglePause}
+                className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-sky-400 px-3 py-2 text-sm font-black text-slate-950 transition hover:bg-sky-300"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                Resume
+              </button>
             </div>
           </div>
         </div>

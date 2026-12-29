@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { connect, setupWorker, signIn } from "../helpers/worker.mjs";
+import { setTimeout as delay } from "node:timers/promises";
+import { connect, server, setupWorker, signIn } from "../helpers/worker.mjs";
 
 setupWorker();
 const gameSlug = "draw-n-guess";
@@ -8,7 +9,16 @@ const read = async (socket) =>
   (await socket.send(gameSlug + ":get-state")).data;
 const send = (socket, data) => socket.send(gameSlug + ":action", data);
 
-test("private guesses never enter room history, even on a second socket", async (t) => {
+async function waitFor(check) {
+  const deadline = Date.now() + 7000;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await delay(100);
+  }
+  assert.fail("Timed out waiting for the Worker to advance the match");
+}
+
+test("solver chat stays private through results and a departing drawer forfeits rewards", async (t) => {
   const guest = await signIn();
   const login = () =>
     signIn("sign-up/email", {
@@ -16,7 +26,8 @@ test("private guesses never enter room history, even on a second socket", async 
       password: crypto.randomUUID(),
     });
   const account = await login();
-  const host = await connect(t, await login());
+  const drawer = await login();
+  const host = await connect(t, drawer);
   const visitor = await connect(t, guest);
   const member = await connect(t, account);
   const observer = await connect(t, await login());
@@ -31,7 +42,7 @@ test("private guesses never enter room history, even on a second socket", async 
     (
       await send(host, {
         type: "settings",
-        settings: { ...settings, custom: true },
+        settings: { ...settings, custom: true, rounds: 1 },
       })
     ).ok,
   );
@@ -122,8 +133,57 @@ test("private guesses never enter room history, even on a second socket", async 
       !JSON.stringify(socket.events).toLowerCase().includes("purple hat"),
     );
   }
+  const { matchId } = host.events.findLast(
+    (e) => e.event === "room:state",
+  ).data;
+  assert.ok((await read(host)).players[0].score > 0);
   await host.send("room:leave");
   assert.equal((await read(member)).phase, "reveal");
+  await visitor.send("room:leave");
+  for (const [artist, solver] of [
+    [member, observer],
+    [observer, member],
+  ]) {
+    await waitFor(() =>
+      artist.events.some(
+        (e) =>
+          e.event === "draw-n-guess:state" &&
+          e.data.phase === "choose" &&
+          e.data.choices.length,
+      ),
+    );
+    const { turn, choices } = await read(artist);
+    assert.ok(
+      (await send(artist, { type: "pick", turn, word: choices[0] })).ok,
+    );
+    assert.equal(
+      (await send(solver, { type: "guess", turn, text: choices[0] })).data,
+      "correct",
+    );
+  }
+  await waitFor(() =>
+    member.events.some(
+      (e) => e.event === "draw-n-guess:state" && e.data.phase === "finished",
+    ),
+  );
+  assert.deepEqual(
+    (await read(reconnected)).messages.map((m) => m.text),
+    ["Excellent sketch", "Thanks!"],
+  );
+  assert.deepEqual((await read(observer)).messages, []);
+  const { DB } = await server.getWorker().getEnv();
+  const rewards = (id) =>
+    DB.prepare(
+      "SELECT placement, xp_earned, rings_earned FROM match_players WHERE match_id=? AND user_id=?",
+    )
+      .bind(matchId, id)
+      .first();
+  await waitFor(async () => (await rewards(account.user.id))?.placement > 0);
+  assert.deepEqual(await rewards(drawer.user.id), {
+    placement: null,
+    xp_earned: 0,
+    rings_earned: 0,
+  });
 });
 
 test("matched games launch directly and guests can solve without chat permissions", async (t) => {

@@ -86,7 +86,11 @@ export const inkPacketSchema = z.strictObject({
   turn,
   revision: z.int().nonnegative(),
   op: z.discriminatedUnion("type", [
-    z.strictObject({ type: z.literal("stroke"), ink: inkSchema }),
+    z.strictObject({
+      type: z.literal("stroke"),
+      ink: inkSchema,
+      aspect: z.number().min(0.4).max(4).optional(),
+    }),
     z.strictObject({
       type: z.literal("extend"),
       points: inkSchema.shape.points,
@@ -99,6 +103,7 @@ export const inkPacketSchema = z.strictObject({
 export type InkPacket = z.infer<typeof inkPacketSchema>;
 export interface Paper {
   revision: number;
+  aspect?: number;
   strokes: (Ink | null)[];
   cursor: number;
 }
@@ -128,6 +133,9 @@ export function applyInk(paper: Paper, op: InkPacket["op"]): boolean {
     }
     case "stroke":
     case "clear":
+      // Keep a single projection for the entire undo history, including clears.
+      if (op.type === "stroke" && !cursor)
+        paper.aspect = op.aspect ?? PAPER_WIDTH / PAPER_HEIGHT;
       strokes.length = cursor;
       strokes.push(op.type === "clear" ? null : op.ink);
       paper.cursor++;
@@ -142,6 +150,7 @@ export interface DrawPlayer {
   score: number;
   gained: number;
   solvedAt: number | null;
+  skipped: boolean;
 }
 export interface DrawingReaction {
   userId: string;
@@ -163,7 +172,8 @@ export interface SolverMessage {
   time: number;
 }
 
-export const SOLVER_HISTORY_LIMIT = 40;
+export const SOLVER_HISTORY_LIMIT = 250;
+export const ARTIST_GRACE_MS = 30_000;
 
 // Frequent updates carry only the changed data, never the full board.
 export type DrawUpdate =
@@ -188,10 +198,12 @@ export interface DrawView {
   draft: string;
   votes: DrawingVotes;
   messages: SolverMessage[];
+  solves: { userId: string; time: number }[];
   closeIds: string[];
   paper: Paper;
   startedAt: number;
   pausedAt: number | null;
+  artistOfflineAt: number | null;
   deadline: number;
   serverTime: number;
 }

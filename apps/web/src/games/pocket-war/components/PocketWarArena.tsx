@@ -91,7 +91,7 @@ function buildInitialTelemetry(
     kills: me?.kills ?? 0,
     deaths: me?.deaths ?? 0,
     damageDealt: me?.damageDealt ?? 0,
-    nearbyPickupLabel: null,
+    nearbyPickup: null,
     soloWaitEndsAt: state.soloWaitEndsAt,
     alivePlayersCount: Object.values(state.players).filter((p) => p.isAlive)
       .length,

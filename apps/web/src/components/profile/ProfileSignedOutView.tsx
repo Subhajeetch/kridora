@@ -219,17 +219,10 @@ export function ProfileSignedOutView({
             </Link>
           </div>
 
-          <div className="cozy-card rounded-3xl p-5 sm:p-7">
-            <div className="mb-5 border-b border-[#7c4e2e]/10 pb-4">
-              <h1 className="font-display text-xl font-bold tracking-tight text-foreground">
-                Audio Settings
-              </h1>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Manage lobby music and game sound effects on this device.
-              </p>
-            </div>
-            <AudioSettingsSection />
-          </div>
+          <h1 className="font-display text-xl font-bold tracking-tight text-foreground">
+            Audio Settings
+          </h1>
+          <AudioSettingsSection />
         </section>
       );
     }

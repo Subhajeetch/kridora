@@ -68,6 +68,8 @@ interface VendorFullscreenElement extends HTMLElement {
 
 function detectTouchDevice(): boolean {
   if (typeof window === "undefined") return false;
+  if (window.matchMedia("(pointer: fine) and (hover: hover)").matches)
+    return false;
   return (
     "ontouchstart" in window ||
     navigator.maxTouchPoints > 0 ||

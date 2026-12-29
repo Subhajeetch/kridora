@@ -1,117 +1,149 @@
+import {
+  Circle,
+  Gamepad2,
+  LockKeyhole,
+  Medal,
+  Star,
+  Trophy,
+} from "lucide-react";
 import { computeXpProgress } from "@/lib/profile-utils";
 import type { ProfileSectionContext } from "../profile-types";
+import { ProfileCard } from "./ProfileCard";
 
 export function PlayerStatsSection({ identity, me }: ProfileSectionContext) {
-  const rings = me?.profile.rings ?? 0;
-  const gamesPlayed = me?.profile.gamesPlayed ?? 0;
-  const gamesWon = me?.profile.gamesWon ?? 0;
+  if (!me) {
+    return (
+      <div role="status" className="space-y-4">
+        <span className="sr-only">Loading player stats…</span>
+        <div className="h-36 animate-pulse rounded-3xl bg-secondary/70" />
+        <div className="h-56 animate-pulse rounded-3xl bg-secondary/70" />
+      </div>
+    );
+  }
+
+  const { gamesPlayed, gamesWon, level, xp, rings } = me.profile;
   const winRate =
     gamesPlayed > 0 ? Math.round((gamesWon / gamesPlayed) * 100) : 0;
-
-  const xpProgress =
-    typeof me?.profile.level === "number" && typeof me?.profile.xp === "number"
-      ? computeXpProgress(me.profile.level, me.profile.xp)
-      : null;
-
-  const summaryMetrics = [
-    identity.isGuest
-      ? { label: "XP", value: (me?.profile.xp ?? 0).toLocaleString() }
-      : { label: "Rings", value: rings.toLocaleString() },
-    { label: "Games played", value: gamesPlayed.toLocaleString() },
-    { label: "Victories", value: gamesWon.toLocaleString() },
-    { label: "Win rate", value: `${winRate}%` },
-  ] as const;
+  const progress =
+    level !== null && xp !== null ? computeXpProgress(level, xp) : null;
+  const metrics = [
+    { label: "Games played", value: gamesPlayed, icon: Gamepad2 },
+    { label: "Victories", value: gamesWon, icon: Medal },
+    ...(identity.isGuest
+      ? []
+      : [{ label: "Rings", value: rings, icon: Circle }]),
+  ];
 
   return (
-    <div>
-      {/* XP & Level Progression */}
-      <div className="border-b border-[#7c4e2e]/10 pb-7">
-        {xpProgress ? (
-          <div>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="font-display text-lg font-bold tracking-tight text-foreground">
-                Level {xpProgress.level}
-              </h2>
-              <span className="text-xs font-medium tabular-nums text-muted-foreground">
-                {xpProgress.xp.toLocaleString()} XP ·{" "}
-                {xpProgress.intoLevel.toLocaleString()} /{" "}
-                {xpProgress.neededForNext.toLocaleString()} to Level{" "}
-                {xpProgress.level + 1}
+    <div className="space-y-4">
+      {progress ? (
+        <ProfileCard
+          icon={Star}
+          title={`Level ${progress.level}`}
+          action={
+            <span className="text-sm font-semibold tabular-nums">
+              {progress.xp.toLocaleString()} total XP
+            </span>
+          }
+        >
+          <div className="mt-4 rounded-2xl bg-secondary/50 p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 text-[13px]">
+              <span className="font-semibold">
+                {Math.max(0, progress.next - progress.xp).toLocaleString()} XP
+                to level {progress.level + 1}
+              </span>
+              <span className="text-muted-foreground tabular-nums">
+                {progress.intoLevel.toLocaleString()} /{" "}
+                {progress.neededForNext.toLocaleString()} XP
               </span>
             </div>
-
             <div
-              className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#efe2d5]"
+              className="mt-3 h-2.5 overflow-hidden rounded-full bg-secondary"
               role="progressbar"
               aria-label="Level XP progress"
-              aria-valuenow={Math.round(xpProgress.ratio * 100)}
-              aria-valuemin={0}
-              aria-valuemax={100}
+              aria-valuenow={Math.round(progress.ratio * 100)}
             >
               <div
-                className="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#f68a44] to-[#ec561a] transition-transform duration-300 ease-out motion-reduce:transition-none"
-                style={{ transform: `scaleX(${xpProgress.ratio})` }}
+                className="h-full rounded-full bg-linear-to-r from-orange-400 to-primary transition-[width] motion-reduce:transition-none"
+                style={{ width: `${progress.ratio * 100}%` }}
               />
             </div>
           </div>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-primary pl-3.5">
-            <div>
-              <h2 className="font-display text-sm font-bold text-foreground">
-                {identity.isGuest ? "Level progress" : "XP progression locked"}
-              </h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {identity.isGuest
-                  ? "Loading your XP…"
-                  : "Verify your email to start earning XP."}
+        </ProfileCard>
+      ) : (
+        <ProfileCard
+          icon={LockKeyhole}
+          title="Level progress"
+          description={
+            identity.isGuest
+              ? "Loading your XP…"
+              : "Verify your email to start earning XP."
+          }
+        />
+      )}
+
+      <ProfileCard icon={Trophy} title="Lifetime performance">
+        <div className="mt-4 flex flex-col items-center gap-4 border-t pt-4 @sm:flex-row @sm:gap-8">
+          <div className="relative grid size-32 shrink-0 place-items-center @sm:mx-3">
+            <svg
+              viewBox="0 0 100 100"
+              className="absolute inset-0 -rotate-90"
+              fill="none"
+              strokeWidth="8"
+              aria-hidden="true"
+            >
+              <circle
+                cx="50"
+                cy="50"
+                r="45"
+                stroke="currentColor"
+                className="text-secondary"
+              />
+              {winRate > 0 && (
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="45"
+                  stroke="currentColor"
+                  className="text-emerald-500"
+                  pathLength="100"
+                  strokeDasharray={`${winRate} 100`}
+                  strokeLinecap="round"
+                />
+              )}
+            </svg>
+            <div className="text-center">
+              <p className="font-display text-3xl font-semibold">
+                {gamesPlayed ? `${winRate}%` : "—"}
+              </p>
+              <p className="text-xs font-medium text-muted-foreground">
+                Win rate
               </p>
             </div>
           </div>
+          <dl className="w-full min-w-0 divide-y">
+            {metrics.map(({ label, value, icon: Icon }) => (
+              <div
+                key={label}
+                className="flex items-center justify-between gap-3 py-3"
+              >
+                <dt className="flex items-center gap-2.5 text-sm font-medium">
+                  <Icon className="size-4.5 shrink-0 text-primary" />
+                  {label}
+                </dt>
+                <dd className="font-display text-xl font-semibold tabular-nums wrap-anywhere">
+                  {value.toLocaleString()}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        {!gamesPlayed && (
+          <p className="mt-3 text-[13px] text-muted-foreground">
+            Your win rate will appear after your first match.
+          </p>
         )}
-      </div>
-
-      {/* Hairline-Divided Lifetime Metric Strip */}
-      <div className="border-b border-[#7c4e2e]/10 py-7">
-        <h2 className="mb-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Lifetime performance
-        </h2>
-
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-4 sm:gap-x-0 sm:gap-y-0 sm:divide-x sm:divide-[#7c4e2e]/10">
-          {summaryMetrics.map((metric) => (
-            <div
-              key={metric.label}
-              className="sm:px-6 sm:first:pl-0 sm:last:pr-0"
-            >
-              <dt className="text-xs font-medium text-muted-foreground">
-                {metric.label}
-              </dt>
-              <dd className="mt-1 font-display text-2xl font-bold tabular-nums tracking-tight text-foreground sm:text-3xl">
-                {metric.value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-
-      {/* Victory Ratio Bar */}
-      <div className="pt-7">
-        <div className="flex items-baseline justify-between gap-2 text-xs">
-          <span className="font-semibold text-foreground">Victory ratio</span>
-          <span className="font-medium tabular-nums text-muted-foreground">
-            {gamesPlayed > 0
-              ? `${gamesWon.toLocaleString()} wins of ${gamesPlayed.toLocaleString()} matches`
-              : "No matches completed yet"}
-          </span>
-        </div>
-        <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[#efe2d5]">
-          <div
-            className="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#28a75a] to-[#1d8546] transition-transform duration-300 ease-out motion-reduce:transition-none"
-            style={{
-              transform: `scaleX(${Math.min(1, Math.max(0, winRate / 100))})`,
-            }}
-          />
-        </div>
-      </div>
+      </ProfileCard>
     </div>
   );
 }

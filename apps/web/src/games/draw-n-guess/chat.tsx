@@ -1,4 +1,14 @@
-import { Fragment, memo, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useMemo,
+  type ReactNode,
+  Fragment,
+  memo,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   Check,
   Flame,
@@ -8,7 +18,12 @@ import {
   ThumbsUp,
   ThumbsDown,
 } from "lucide-react";
-import { ROOM_CHAT_MAX_LENGTH, type DrawView } from "@kridora/shared";
+import {
+  ROOM_CHAT_MAX_LENGTH,
+  type RoomChatMessage,
+  type SolverMessage,
+  type DrawView,
+} from "@kridora/shared";
 import { useInGameRoom, useRoomChat } from "@/games/hooks";
 import { Face, type TurnProps } from "./panels";
 import s from "./game.module.css";
@@ -18,6 +33,58 @@ interface LocalGuess {
   time: number;
   close: boolean;
 }
+
+// The server bounds reconnect payloads. Keep earlier messages in memory
+// for the lifetime of this match, including when the chat dialog is closed.
+function useHistory<T extends { id: string }>(recent: T[]) {
+  const [history, setHistory] = useState({ recent, all: recent });
+  if (history.recent !== recent) {
+    const ids = new Set(history.all.map((message) => message.id));
+    setHistory({
+      recent,
+      all: [
+        ...history.all,
+        ...recent.filter((message) => !ids.has(message.id)),
+      ],
+    });
+  }
+  return history.all;
+}
+
+const History = createContext<{
+  canChat: boolean;
+  messages: RoomChatMessage[];
+  solverMessages: SolverMessage[];
+  privateGuesses: LocalGuess[];
+  onPrivate: (entry: LocalGuess) => void;
+} | null>(null);
+
+export function MatchChat({
+  children,
+  state,
+}: {
+  children: ReactNode;
+  state: DrawView | null;
+}) {
+  const { roomCode } = useInGameRoom();
+  const chat = useRoomChat({ roomCode, isVisible: true });
+  const [privateGuesses, setPrivateGuesses] = useState<LocalGuess[]>([]);
+  const messages = useHistory(chat.messages);
+  const solverMessages = useHistory(state?.messages ?? emptyMessages);
+  const value = useMemo(
+    () => ({
+      canChat: chat.canChat,
+      messages,
+      solverMessages,
+      privateGuesses,
+      onPrivate: (entry: LocalGuess) =>
+        setPrivateGuesses((old) => [...old, entry]),
+    }),
+    [chat.canChat, messages, solverMessages, privateGuesses],
+  );
+  return <History.Provider value={value}>{children}</History.Provider>;
+}
+const emptyMessages: SolverMessage[] = [];
 
 type Audience = "guess" | "room" | "chat";
 function Composer({
@@ -100,9 +167,8 @@ function Composer({
 // Keep draft updates out of the chat render path.
 export const Guesses = memo(
   function Guesses({ state, submit, busy }: TurnProps) {
-    const { userId, room, roomCode, isSpectator } = useInGameRoom();
-    const chat = useRoomChat({ roomCode, isVisible: true });
-    const [privateGuesses, setPrivateGuesses] = useState<LocalGuess[]>([]);
+    const { userId, room, isSpectator } = useInGameRoom();
+    const chat = useContext(History)!;
     const feed = useRef<HTMLDivElement>(null);
     const me = state.players.find((p) => p.userId === userId);
     const artist = userId === state.artist;
@@ -113,34 +179,36 @@ export const Guesses = memo(
     const name = (id: string) =>
       room.players.find((p) => p.userId === id)?.name ?? "Someone";
     const closeIds = new Set(state.closeIds);
-    const entries = [
+    const entries: {
+      key: string;
+      id: string;
+      text: string;
+      time: number;
+      kind: string;
+      name?: string;
+    }[] = [
       ...chat.messages.map((m) => ({
         key: m.id,
         id: m.userId,
         text: m.text,
         time: m.timestamp,
+        name: m.name,
         kind: closeIds.has(m.id) ? "close" : "room",
       })),
-      ...privateGuesses.map((m) => ({
+      ...chat.privateGuesses.map((m) => ({
         key: String(m.time),
         id: userId,
         text: m.text,
         time: m.time,
         kind: m.close ? "local-close" : "local",
       })),
-      ...state.players.flatMap((p) =>
-        p.solvedAt === null || state.phase === "finished"
-          ? []
-          : [
-              {
-                key: p.userId,
-                id: p.userId,
-                text: "got it!",
-                time: p.solvedAt,
-                kind: "solve",
-              },
-            ],
-      ),
+      ...state.solves.map((solve, index) => ({
+        key: "solve-" + index,
+        id: solve.userId,
+        text: "got it!",
+        time: solve.time,
+        kind: "solve",
+      })),
       ...state.votes.reactions.map((reaction) => ({
         key: "reaction-" + reaction.userId,
         id: reaction.userId,
@@ -151,7 +219,7 @@ export const Guesses = memo(
         time: reaction.time,
         kind: reaction.vote,
       })),
-      ...state.messages.map((m) => ({
+      ...chat.solverMessages.map((m) => ({
         key: m.id,
         id: m.userId,
         text: m.text,
@@ -173,12 +241,13 @@ export const Guesses = memo(
         : []),
     ].sort((a, b) => a.time - b.time);
     const last = entries.at(-1);
+    const follow = useRef(true);
     useEffect(() => {
       const el = feed.current;
       if (!el) return;
       const bottom = () => {
         el.style.visibility = el.clientHeight < 36 ? "hidden" : "";
-        el.scrollTop = el.scrollHeight;
+        if (follow.current) el.scrollTop = el.scrollHeight;
       };
       const observer = new ResizeObserver(bottom);
       observer.observe(el);
@@ -194,6 +263,11 @@ export const Guesses = memo(
         <div
           className={s.feed}
           ref={feed}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            follow.current =
+              el.scrollHeight - el.scrollTop - el.clientHeight < 28;
+          }}
           role="log"
           aria-label="Chat messages"
         >
@@ -210,7 +284,8 @@ export const Guesses = memo(
                   <ThumbsDown aria-hidden="true" />
                 )}
                 <span>
-                  <b>{m.id === userId ? "You" : name(m.id)}</b> {m.text}
+                  <b>{m.id === userId ? "You" : (m.name ?? name(m.id))}</b>{" "}
+                  {m.text}
                 </span>
               </p>
             ) : (
@@ -221,7 +296,8 @@ export const Guesses = memo(
                 >
                   <Face id={m.id} />
                   <span>
-                    <b>{m.id === userId ? "You" : name(m.id)}</b> {m.text}
+                    <b>{m.id === userId ? "You" : (m.name ?? name(m.id))}</b>{" "}
+                    {m.text}
                   </span>
                   {m.kind === "solve" && <Check />}
                   {m.kind.startsWith("local") && (
@@ -243,14 +319,12 @@ export const Guesses = memo(
         </div>
         {isSpectator ? null : chat.canChat || audience === "guess" ? (
           <Composer
-            key={privateChat ? "private" : "public"}
+            key={state.turn + audience}
             state={state}
             submit={submit}
             busy={busy}
             audience={audience}
-            onPrivate={(entry) =>
-              setPrivateGuesses((old) => [...old.slice(-49), entry])
-            }
+            onPrivate={chat.onPrivate}
           />
         ) : (
           <div className={s.status}>
@@ -281,7 +355,7 @@ const chatKeys = [
   "artist",
   "players",
   "mode",
-  "messages",
+  "solves",
   "votes",
   "closeIds",
   "startedAt",

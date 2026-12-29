@@ -1304,7 +1304,7 @@ export async function mountPhaserArena(
           controlFrame,
           nowEpoch,
         );
-        const sig = `${Math.round(nextTelemetry.hp)}|${nextTelemetry.livesLeft}|${nextTelemetry.isAlive ? 1 : 0}|${nextTelemetry.respawnSecondsLeft}|${nextTelemetry.jetpackFuel}|${nextTelemetry.isOverheated ? 1 : 0}|${nextTelemetry.activeSlot}|${nextTelemetry.activeWeaponId}|${nextTelemetry.ammo}|${nextTelemetry.reserveAmmo}|${nextTelemetry.isReloading ? Math.round(nextTelemetry.reloadProgress * 25) : -1}|${nextTelemetry.bombsLeft}|${Math.round(nextTelemetry.bombCooldownRatio * 10)}|${nextTelemetry.isScoped ? 1 : 0}|${nextTelemetry.kills}|${nextTelemetry.deaths}|${nextTelemetry.nearbyPickupLabel ?? ""}|${nextTelemetry.soloWaitEndsAt ?? 0}|${nextTelemetry.alivePlayersCount}`;
+        const sig = `${Math.round(nextTelemetry.hp)}|${nextTelemetry.livesLeft}|${nextTelemetry.isAlive ? 1 : 0}|${nextTelemetry.respawnSecondsLeft}|${nextTelemetry.jetpackFuel}|${nextTelemetry.isOverheated ? 1 : 0}|${nextTelemetry.activeSlot}|${nextTelemetry.activeWeaponId}|${nextTelemetry.ammo}|${nextTelemetry.reserveAmmo}|${nextTelemetry.isReloading ? Math.round(nextTelemetry.reloadProgress * 25) : -1}|${nextTelemetry.bombsLeft}|${Math.round(nextTelemetry.bombCooldownRatio * 10)}|${nextTelemetry.isScoped ? 1 : 0}|${nextTelemetry.kills}|${nextTelemetry.deaths}|${nextTelemetry.nearbyPickup?.id ?? ""}|${nextTelemetry.soloWaitEndsAt ?? 0}|${nextTelemetry.alivePlayersCount}`;
         if (sig !== this.lastHudSignature) {
           this.lastHudSignature = sig;
           options.onTelemetry(nextTelemetry, netClient.buildScoreRows());

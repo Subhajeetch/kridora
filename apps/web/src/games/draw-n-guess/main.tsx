@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  ARTIST_GRACE_MS,
   ROOM_CHAT_MAX_HISTORY,
   SOLVER_HISTORY_LIMIT,
   type DrawUpdate,
@@ -35,7 +36,7 @@ import { describeError, request, RequestError, socket } from "@/lib/socket";
 import { playNotificationSound } from "@/lib/audio-settings";
 import type { GameComponentProps } from "../types";
 import { Drawing } from "./canvas";
-import { Guesses } from "./chat";
+import { Guesses, MatchChat } from "./chat";
 import {
   Choose,
   Clues,
@@ -257,7 +258,9 @@ function Clock({ state }: { state: Synced }) {
   const seconds = Math.max(
     0,
     Math.ceil(
-      (state.deadline - (state.pausedAt ?? time + state.offset)) / 1000,
+      (state.artistOfflineAt !== null
+        ? state.artistOfflineAt + ARTIST_GRACE_MS - time - state.offset
+        : state.deadline - (state.pausedAt ?? time + state.offset)) / 1000,
     ),
   );
   return (
@@ -297,13 +300,16 @@ function BoardHeader({ state }: { state: Synced }) {
   const mine = userId === state.artist;
   const reveal = state.phase === "reveal";
   const choosing = state.phase === "choose";
-  const label = reveal
-    ? "Clue giver"
-    : choosing
-      ? "Choosing"
-      : state.mode === "draw"
-        ? "Drawing"
-        : "Writing";
+  const label =
+    state.artistOfflineAt !== null
+      ? "Offline"
+      : reveal
+        ? "Clue giver"
+        : choosing
+          ? "Choosing"
+          : state.mode === "draw"
+            ? "Drawing"
+            : "Writing";
   return (
     <div className={s.info}>
       <div className={s.artist}>
@@ -365,7 +371,8 @@ function Table({
     state.mode === "draw" &&
     state.artist === userId;
   const choosing = state.phase === "choose";
-  const offline = room.players.filter((p) => p.connected).length < 2;
+  const waiting = state.artistOfflineAt !== null;
+  const solo = room.players.filter((p) => p.connected).length < 2;
   return (
     <div className={s.table} data-drawing={editable}>
       <Controls turn={turnProps} key={state.turn} />
@@ -374,7 +381,7 @@ function Table({
           <BoardHeader state={state} />
           {choosing && <Choose {...turnProps} />}
           {!choosing && (
-            <div hidden={state.mode !== "write"}>
+            <div className={s.pad} hidden={state.mode !== "write"}>
               <Clues {...turnProps} key={state.clues.length} />
             </div>
           )}
@@ -393,9 +400,11 @@ function Table({
                 </Drawing>
               </div>
             )}
-          {offline && (
+          {((waiting && !choosing) || (solo && !waiting)) && (
             <div className={s.away} role="status">
-              Waiting for another player to reconnect…
+              {waiting
+                ? "Clue giver offline. We’ll skip this turn if the timer runs out."
+                : "Waiting for another player to reconnect…"}
             </div>
           )}
         </main>
@@ -407,7 +416,10 @@ function Table({
             </h3>
             <Scoreboard state={state} />
           </section>
-          <Guesses {...turnProps} />
+          <Guesses
+            {...turnProps}
+            busy={busy || (state.phase === "play" && state.pausedAt !== null)}
+          />
         </aside>
       </div>
     </div>
@@ -420,7 +432,7 @@ function message(cause: unknown) {
     (cause instanceof RequestError ? " (" + cause.code + ")" : "")
   );
 }
-export default function DrawGame({ userId }: GameComponentProps) {
+export default function DrawGame({ userId, room }: GameComponentProps) {
   const [state, setState] = useState<Synced | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -549,35 +561,38 @@ export default function DrawGame({ userId }: GameComponentProps) {
     },
     [busy, refresh],
   );
+  const showRecap =
+    state?.phase === "reveal" &&
+    room.players.filter((p) => p.connected).length >= 2;
   return (
-    <div ref={screen} className={s.game}>
-      {(!state || state.phase === "setup" || state.phase === "finished") && (
-        <Controls turn={state ? { state, submit, busy } : undefined} />
-      )}
-      <div className={s.play} inert={state?.phase === "reveal"}>
-        {!state ? (
-          <button className={s.primary} onClick={refresh}>
-            Connecting · Retry
+    <MatchChat state={state}>
+      <div ref={screen} className={s.game}>
+        {(!state || state.phase === "setup" || state.phase === "finished") && (
+          <Controls turn={state ? { state, submit, busy } : undefined} />
+        )}
+        <div className={s.play} inert={showRecap}>
+          {!state ? (
+            <button className={s.primary} onClick={refresh}>
+              Connecting · Retry
+            </button>
+          ) : state.phase === "setup" ? (
+            <Setup state={state} submit={submit} busy={busy} />
+          ) : state.phase === "finished" ? (
+            <Standings state={state} />
+          ) : (
+            <Table state={state} submit={submit} busy={busy} resync={resync} />
+          )}
+        </div>
+        <AnimatePresence>
+          {showRecap && <TurnResults key={state.turn} state={state} />}
+        </AnimatePresence>
+        {error && (
+          <button className={s.error} role="alert" onClick={() => setError("")}>
+            {error}
+            <X />
           </button>
-        ) : state.phase === "setup" ? (
-          <Setup state={state} submit={submit} busy={busy} />
-        ) : state.phase === "finished" ? (
-          <Standings state={state} />
-        ) : (
-          <Table state={state} submit={submit} busy={busy} resync={resync} />
         )}
       </div>
-      <AnimatePresence>
-        {state?.phase === "reveal" && (
-          <TurnResults key={state.turn} state={state} />
-        )}
-      </AnimatePresence>
-      {error && (
-        <button className={s.error} role="alert" onClick={() => setError("")}>
-          {error}
-          <X />
-        </button>
-      )}
-    </div>
+    </MatchChat>
   );
 }

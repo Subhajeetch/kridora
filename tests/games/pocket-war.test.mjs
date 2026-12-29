@@ -376,3 +376,113 @@ test("close cover blocks muzzle and grenade launch on the near side", () => {
   assert.ok(world.muzzle(500, 200, 0).x > 521);
   assert.ok(world.grenadeLaunch(500, 200, 0, 100, 0).x > 521);
 });
+
+const { InputManager } = await vite.ssrLoadModule(
+  "/apps/web/src/games/pocket-war/engine/InputManager.ts",
+);
+
+class StickZone extends EventTarget {
+  getBoundingClientRect() {
+    return { left: 0, top: 0, width: 100, height: 100 };
+  }
+  setPointerCapture(id) {
+    this.captured = id;
+  }
+  pointer(type, pointerId, clientX = 50, clientY = 50) {
+    this.dispatchEvent(
+      Object.assign(new Event(type), { pointerId, clientX, clientY }),
+    );
+  }
+}
+
+test("simultaneous sticks keep separate pointers, support a grenade and release independently", (t) => {
+  const input = new InputManager({});
+  t.after(() => input.destroy());
+  const move = new StickZone();
+  const aim = new StickZone();
+  input.bindMoveStickZone(move);
+  input.bindAimStickZone(aim);
+  const frame = () => input.getSnapshot(0, 0, true);
+  move.pointer("pointerdown", 1, 80, 15);
+  aim.pointer("pointerdown", 2, 50, 50);
+  aim.pointer("pointermove", 2, 15, 50);
+  aim.pointer("pointerdown", 3, 100, 50);
+  input.triggerThrowBombFlag();
+  assert.equal(move.captured, 1);
+  assert.equal(aim.captured, 2);
+  assert.equal(frame().boost, true);
+  assert.ok(frame().moveX > 0.5);
+  assert.equal(frame().shooting, true);
+  assert.equal(frame().aimAngle, Math.PI);
+  assert.equal(
+    input.buildPacketFlags(frame()),
+    pw.INPUT_FLAG_SHOOT | pw.INPUT_FLAG_BOOST | pw.INPUT_FLAG_THROW_BOMB,
+  );
+  aim.pointer("pointermove", 2, 24, 50);
+  assert.equal(frame().shooting, true);
+  aim.pointer("pointermove", 2, 30, 50);
+  assert.equal(frame().shooting, false);
+  aim.pointer("lostpointercapture", 2);
+  assert.equal(input.getTouchVisualState().aimStick.active, false);
+  assert.equal(frame().boost, true);
+  move.pointer("pointercancel", 1);
+  assert.equal(frame().boost, false);
+  assert.equal(frame().moveX, 0);
+});
+
+test("a flick fires once at its release direction and opening chat clears pending inputs", (t) => {
+  const input = new InputManager({});
+  t.after(() => input.destroy());
+  const aim = new StickZone();
+  const detach = input.bindAimStickZone(aim);
+  aim.pointer("pointerdown", 1);
+  aim.pointer("pointermove", 1, 50, 10);
+  aim.pointer("pointerup", 1);
+  assert.equal(input.getAimAngle(), -Math.PI / 2);
+  assert.equal(input.consumeEdgeFlags(), pw.INPUT_FLAG_SHOOT);
+  assert.equal(input.consumeEdgeFlags(), 0);
+  aim.pointer("pointerdown", 2, 10, 50);
+  input.triggerMeleeFlag();
+  input.setSuspendedForChat(true);
+  input.setSuspendedForChat(false);
+  assert.equal(input.consumeEdgeFlags(), 0);
+  assert.equal(input.getTouchVisualState().autoFiring, false);
+  aim.pointer("pointerdown", 3, 0, 50);
+  detach();
+  assert.equal(input.getTouchVisualState().autoFiring, false);
+});
+
+test("pickup prompt carries the ground weapon and hides unavailable pickups", async (t) => {
+  const { state, start } = fixture(t);
+  await start();
+  const { PocketWarNetClient } = await vite.ssrLoadModule(
+    "/apps/web/src/games/pocket-war/engine/NetClient.ts",
+  );
+  const { getPickupIconPath } = await vite.ssrLoadModule(
+    "/apps/web/src/games/pocket-war/assets/AssetLoader.ts",
+  );
+  const player = state.players.host;
+  player.weapons[0].ammo = 0;
+  const now = Date.now();
+  for (const pad of map.pickupPads.filter((p) =>
+    p.kind.startsWith("weapon_"),
+  )) {
+    Object.assign(player, { x: pad.x, y: pad.y });
+    state.pickups[pad.id].availableAt = now + 500;
+    const net = new PocketWarNetClient(state, "host", {
+      onLocalShot: noop,
+      onLocalReload: noop,
+      onLocalStepEvents: noop,
+      onServerEvents: noop,
+      onKillFeed: noop,
+    });
+    const input = { activeSlot: 0, isScoped: false };
+    assert.equal(net.buildHudTelemetry(input, now).nearbyPickup, null);
+    const pickup = net.buildHudTelemetry(input, now + 501).nearbyPickup;
+    assert.equal(pickup.label, pad.label);
+    assert.equal(
+      getPickupIconPath(pickup.kind),
+      pw.WEAPON_CATALOG[pad.kind.slice("weapon_".length)].iconPath,
+    );
+  }
+});

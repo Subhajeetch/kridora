@@ -1351,7 +1351,7 @@ export class PocketWarNetClient {
     const def = WEAPON_CATALOG[activeWeaponId];
     const wState = this.resolveLocalWeaponState(localFrame, nowEpoch);
 
-    let nearbyPickupLabel: string | null = null;
+    let nearbyPickup: HudTelemetry["nearbyPickup"] = null;
     if (this.localAlive) {
       for (const pad of this.map.pickupPads) {
         const cdUntil = this.pickupCooldownUntil.get(pad.id) ?? 0;
@@ -1385,7 +1385,7 @@ export class PocketWarNetClient {
           ) {
             continue;
           }
-          nearbyPickupLabel = padWeaponId ? `Pick up ${pad.label}` : pad.label;
+          nearbyPickup = pad;
           break;
         }
       }
@@ -1440,7 +1440,7 @@ export class PocketWarNetClient {
       kills: me?.kills ?? 0,
       deaths: me?.deaths ?? 0,
       damageDealt: me?.damageDealt ?? 0,
-      nearbyPickupLabel,
+      nearbyPickup,
       soloWaitEndsAt: this.soloWaitEndsAt,
       alivePlayersCount,
     };

@@ -28,10 +28,11 @@ export interface InputManagerCallbacks {
   onFirstInteraction?: () => void;
 }
 
-const MOVE_STICK_MAX_RADIUS = 56;
-const AIM_STICK_MAX_RADIUS = 70;
+const FLOATING_RADIUS = 54;
 const STICK_DEADZONE = 0.14;
-const AIM_STICK_FIRE_THRESHOLD = 0.46;
+// A small gap between press and release prevents repeated shots near the boundary.
+const FIRE_START = 0.58;
+const FIRE_STOP = 0.44;
 const STICK_BOOST_THRESHOLD = -0.34;
 const STICK_DROP_THRESHOLD = 0.64;
 const AIM_SMOOTH_FINE_RATE = 10.5;
@@ -44,8 +45,11 @@ function wrapAngle(angle: number): number {
   return a;
 }
 
-function createEmptyStick(): VirtualStickVisual {
+type Stick = VirtualStickVisual & { radius: number };
+
+function createEmptyStick(): Stick {
   return {
+    radius: FLOATING_RADIUS,
     active: false,
     pointerId: null,
     originX: 0,
@@ -83,8 +87,8 @@ export class InputManager {
   private shootEdgePressed = false;
   private wasAimAutoFiring = false;
 
-  private moveStick: VirtualStickVisual = createEmptyStick();
-  private aimStick: VirtualStickVisual = createEmptyStick();
+  private moveStick: Stick = createEmptyStick();
+  private aimStick: Stick = createEmptyStick();
   private canvasEl: HTMLElement | null = null;
   private detachFns: Array<() => void> = [];
 
@@ -148,6 +152,7 @@ export class InputManager {
 
   public clearHeldInputs(): void {
     this.keys.clear();
+    this.latchedEdgeFlags = 0;
     this.mouseLeftDown = false;
     this.shootEdgePressed = false;
     this.wasAimAutoFiring = false;
@@ -323,6 +328,9 @@ export class InputManager {
     window.addEventListener("keydown", onKeyDown, { passive: false });
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("orientationchange", onWindowBlur);
+    document.addEventListener("visibilitychange", onWindowBlur);
+    targetEl.addEventListener("lostpointercapture", onPointerUpOrCancel);
     targetEl.addEventListener("pointermove", onPointerMove);
     targetEl.addEventListener("pointermove", onPointerMoveTouch);
     targetEl.addEventListener("pointerdown", onPointerDown);
@@ -335,6 +343,9 @@ export class InputManager {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("orientationchange", onWindowBlur);
+      document.removeEventListener("visibilitychange", onWindowBlur);
+      targetEl.removeEventListener("lostpointercapture", onPointerUpOrCancel);
       targetEl.removeEventListener("pointermove", onPointerMove);
       targetEl.removeEventListener("pointermove", onPointerMoveTouch);
       targetEl.removeEventListener("pointerdown", onPointerDown);
@@ -397,6 +408,8 @@ export class InputManager {
     el.addEventListener("lostpointercapture", onEnd);
 
     const cleanup = () => {
+      this.endStick(getStick());
+      this.detachFns = this.detachFns.filter((fn) => fn !== cleanup);
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerup", onEnd);
@@ -408,7 +421,7 @@ export class InputManager {
   }
 
   private beginStick(
-    stick: VirtualStickVisual,
+    stick: Stick,
     captureEl: HTMLElement,
     e: PointerEvent,
     centerOnElement = false,
@@ -424,6 +437,9 @@ export class InputManager {
     const ox = centerOnElement ? rect.left + rect.width * 0.5 : e.clientX;
     const oy = centerOnElement ? rect.top + rect.height * 0.5 : e.clientY;
 
+    stick.radius = centerOnElement
+      ? Math.max(1, Math.min(rect.width, rect.height) / 2)
+      : FLOATING_RADIUS;
     stick.active = true;
     stick.pointerId = e.pointerId;
     stick.originX = ox;
@@ -440,9 +456,8 @@ export class InputManager {
     }
   }
 
-  private updateStick(stick: VirtualStickVisual, e: PointerEvent): void {
-    const maxRadius =
-      stick === this.aimStick ? AIM_STICK_MAX_RADIUS : MOVE_STICK_MAX_RADIUS;
+  private updateStick(stick: Stick, e: PointerEvent): void {
+    const maxRadius = stick.radius;
     const rawDx = e.clientX - stick.originX;
     const rawDy = e.clientY - stick.originY;
     const dist = Math.hypot(rawDx, rawDy);
@@ -456,8 +471,11 @@ export class InputManager {
 
     if (stick === this.aimStick) {
       const mag = Math.hypot(stick.dx, stick.dy);
-      const isFiring = stick.active && mag >= AIM_STICK_FIRE_THRESHOLD;
+      const isFiring =
+        stick.active && mag >= (this.wasAimAutoFiring ? FIRE_STOP : FIRE_START);
       if (isFiring && !this.wasAimAutoFiring) {
+        // A quick flick can begin and end between animation frames.
+        this.aimAngle = angle;
         this.shootEdgePressed = true;
         this.latchEdgeFlag(INPUT_FLAG_SHOOT);
       }
@@ -465,7 +483,7 @@ export class InputManager {
     }
   }
 
-  private endStick(stick: VirtualStickVisual): void {
+  private endStick(stick: Stick): void {
     stick.active = false;
     stick.pointerId = null;
     stick.dx = 0;
@@ -502,11 +520,10 @@ export class InputManager {
   }
 
   public getTouchVisualState(): TouchControllerVisualState {
-    const aimMag = Math.hypot(this.aimStick.dx, this.aimStick.dy);
     return {
       moveStick: { ...this.moveStick },
       aimStick: { ...this.aimStick },
-      autoFiring: this.aimStick.active && aimMag >= AIM_STICK_FIRE_THRESHOLD,
+      autoFiring: this.wasAimAutoFiring,
       boosting:
         this.moveStick.active && this.moveStick.dy <= STICK_BOOST_THRESHOLD,
     };
@@ -548,14 +565,13 @@ export class InputManager {
       this.keys.has("ArrowDown") ||
       (this.moveStick.active && this.moveStick.dy >= STICK_DROP_THRESHOLD);
 
-    let shooting = this.mouseLeftDown;
-
-    if (this.aimStick.active) {
-      const mag = Math.hypot(this.aimStick.dx, this.aimStick.dy);
-      if (mag >= AIM_STICK_FIRE_THRESHOLD) {
-        shooting = true;
-      }
-    } else if (!isMobile && this.hasMouseMoved && this.canvasEl) {
+    const shooting = this.mouseLeftDown || this.wasAimAutoFiring;
+    if (
+      !this.aimStick.active &&
+      !isMobile &&
+      this.hasMouseMoved &&
+      this.canvasEl
+    ) {
       this.aimAngle = Math.atan2(
         this.mouseScreenY - playerScreenY,
         this.mouseScreenX - playerScreenX,
