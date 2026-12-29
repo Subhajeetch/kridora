@@ -69,6 +69,31 @@ test("offline players can reconnect, then are removed on expiry without leaving 
   assert.equal(events.at(-1), "matchmaking:ended");
 });
 
+test("Cluemoji keeps a lone connection playing beyond the old solo timeout", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 10000 });
+  const rooms = new RoomManager(
+    {},
+    { broadcastToRoom() {}, broadcastGameState() {} },
+  );
+  const { code } = rooms.createRoom({ id: "a", name: "Alice" }, "cluemoji");
+  const bob = { id: "b", name: "Bob" };
+  rooms.joinRoom(bob, code);
+  const room = rooms.getRequiredRoomForUser("a");
+  room.status = "in_progress";
+  room.gameStatus = "playing";
+  room.gameState = { phase: "playing", deadline: 100000 };
+  rooms.onUserLastSocketDisconnected("b");
+  assert.equal(room.soloReturnAt, null);
+  // Rooms persisted before the update can still carry an old solo timeout.
+  room.soloReturnAt = Date.now() + 45000;
+  rooms.hydrate(rooms.serialize(), new Set(["a"]));
+  t.mock.timers.tick(60000);
+  rooms.processAlarms(Date.now());
+  assert.equal(room.status, "in_progress");
+  rooms.onUserConnected(bob);
+  assert.equal(room.gameState.deadline, 100000);
+});
+
 test("a private room transfers ownership after 40 seconds and the old owner rejoins as a player", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 10000 });
   const rooms = new RoomManager({}, { broadcastToRoom() {} });

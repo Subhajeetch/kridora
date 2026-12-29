@@ -1340,7 +1340,6 @@ export class RealtimeHub extends DurableObject<Env> {
       case "chat-send":
         return this.sendRoomChat(user, rawPayload);
       case "chat-history": {
-        assertRegisteredAccount(user);
         emptySchema.parse(rawPayload);
         return this.roomManager.getRoomChatHistory(user.id);
       }
@@ -1353,7 +1352,6 @@ export class RealtimeHub extends DurableObject<Env> {
   }
 
   private sendRoomChat(user: SocketUser, payload: unknown) {
-    assertRegisteredAccount(user);
     if (!this.roomChatLimiter.allow(user.id)) {
       throw new ApiError(
         "RATE_LIMITED",
@@ -1425,7 +1423,6 @@ export class RealtimeHub extends DurableObject<Env> {
     data: unknown,
   ): void {
     const encoded = JSON.stringify({ type: "event", event, data });
-    const membersOnly = event === "room:chat" || event === "ludo:emote";
     for (const p of roomMembers(room)) {
       if (room.watchTargets[p.userId]) {
         if (event === "room:chat") continue;
@@ -1438,7 +1435,7 @@ export class RealtimeHub extends DurableObject<Env> {
           continue;
         }
       }
-      if (membersOnly && p.isAnonymous !== false) continue;
+      if (event === "ludo:emote" && p.isAnonymous !== false) continue;
       for (const ws of this.getOpenSockets(p.userId)) {
         try {
           ws.send(encoded);

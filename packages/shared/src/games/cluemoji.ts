@@ -39,6 +39,7 @@ export interface CluemojiView {
   players: { userId: string; score: number; gained: number }[];
   notices: { userId: string; name: string; timestamp: number; round: number }[];
   deadline: number;
-  pausedAt: number | null;
+  /** @deprecated Always null for compatibility with older clients. */
+  pausedAt: null;
   serverTime: number;
 }

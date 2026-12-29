@@ -212,7 +212,7 @@ test("solver chat stays private through results and a departing drawer forfeits 
   });
 });
 
-test("matched games launch directly and guests can solve without chat permissions", async (t) => {
+test("matched games keep guest room messages separate from guesses and solver chat", async (t) => {
   const [a, b] = await Promise.all([signIn(), signIn()]);
   const artist = await connect(t, a);
   const solver = await connect(t, b);
@@ -229,6 +229,9 @@ test("matched games launch directly and guests can solve without chat permission
   assert.equal(
     (await send(artist, { type: "start" })).error.code,
     "MATCH_RESTRICTED",
+  );
+  assert.ok(
+    (await send(solver, { type: "room", turn: s.turn, text: "Good luck!" })).ok,
   );
   const word = s.choices[0];
   assert.ok((await send(artist, { type: "pick", turn: s.turn, word })).ok);
@@ -248,9 +251,10 @@ test("matched games launch directly and guests can solve without chat permission
       .ok,
   );
   assert.equal((await read(artist)).messages.at(-1).text, "Nice drawing");
-  assert.equal(
-    (await solver.send("room:chat-history")).error.code,
-    "ACCOUNT_REQUIRED",
+  const history = await solver.send("room:chat-history");
+  assert.deepEqual(
+    history.data.map((m) => m.text),
+    ["Good luck!"],
   );
   await solver.send("room:leave");
 });

@@ -26,7 +26,7 @@ Guessers earn 100 points plus up to 200 for time left. The clue giver earns 100 
 - The Worker keeps the word bank, reserved words and future hint positions. Only the clue giver receives suggestions and the active answer. Reconnects and state requests use the same player-specific view as broadcasts.
 - During play, guesses go to all seated players, including guests. A correct answer produces a solve notice. A longer message containing the answer stays on the sender’s device. Only the sender of a one-letter miss gets the “very close” hint, including on reconnect.
 - During play and the recap, the drawer and solvers send green, lock-marked messages to their own group. Each message records its recipients at send time. A later solver cannot read earlier private messages. The game keeps the last 250 messages for reconnects and shows the authorized subset. An open client retains its earlier feed across turns.
-- Registered players can use room chat in setup, during word selection and after the game. The game feed stays separate from room chat. Both use the same link filter. The Worker also checks written clues and draft previews.
+- Guests and registered players can use room chat in setup, during word selection and after the game. The game feed stays separate from room chat. Both use the same link filter. The Worker also checks written clues and draft previews.
 - Each guesser can rate a drawing once. After voting, both thumbs are replaced with live totals. Reactions reset on the next turn and have no effect on points.
 
 ## Sound and motion

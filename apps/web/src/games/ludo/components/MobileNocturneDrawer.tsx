@@ -34,7 +34,7 @@ interface MobileNocturneDrawerProps {
   unreadChatCount: number;
   chatOpen: boolean;
   latestChatPopup: RoomChatMessage | null;
-  onOpenChat: () => void;
+  onOpenChat?: () => void;
 }
 
 const StaticDieFaces = memo(function StaticDieFaces() {
@@ -465,78 +465,77 @@ export const MobileNocturneDrawer = memo(function MobileNocturneDrawer({
           </span>
         </button>
 
+        {onOpenChat && (
+          <button
+            type="button"
+            onClick={() => {
+              setEmojiDropdownOpen(false);
+              onOpenChat();
+            }}
+            aria-label={
+              unreadChatCount > 0
+                ? `Open room chat (${unreadChatCount} unread)`
+                : "Open room chat"
+            }
+            className={cn(
+              "relative flex size-11 min-[375px]:size-12 shrink-0 cursor-pointer items-center justify-center rounded-2xl border shadow-md transition-all active:scale-95 touch-manipulation",
+              chatOpen || unreadChatCount > 0
+                ? "border-amber-400/50 bg-[#282d40] text-amber-300"
+                : "border-white/10 bg-[#1e2230] text-slate-200 hover:bg-[#282d40] hover:text-white",
+            )}
+          >
+            <MessageCircle className="size-5" />
+            {chatBadge && (
+              <span className="absolute -top-1 -right-1 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-gradient-to-b from-[#ff4d64] to-[#e11d48] px-1 text-[10px] leading-none font-black tabular-nums text-white shadow ring-2 ring-[#12141f]">
+                {chatBadge}
+              </span>
+            )}
+          </button>
+        )}
         {onEmote && (
-          <>
+          <div className="relative">
             <button
+              ref={emojiButtonRef}
               type="button"
-              onClick={() => {
-                setEmojiDropdownOpen(false);
-                onOpenChat();
-              }}
+              onClick={() => setEmojiDropdownOpen((prev) => !prev)}
               aria-label={
-                unreadChatCount > 0
-                  ? `Open room chat (${unreadChatCount} unread)`
-                  : "Open room chat"
+                emojiDropdownOpen ? "Close emoji menu" : "Reaction emojis"
               }
               className={cn(
-                "relative flex size-11 min-[375px]:size-12 shrink-0 cursor-pointer items-center justify-center rounded-2xl border shadow-md transition-all active:scale-95 touch-manipulation",
-                chatOpen || unreadChatCount > 0
-                  ? "border-amber-400/50 bg-[#282d40] text-amber-300"
-                  : "border-white/10 bg-[#1e2230] text-slate-200 hover:bg-[#282d40] hover:text-white",
+                "flex size-11 min-[375px]:size-12 shrink-0 cursor-pointer items-center justify-center rounded-2xl border border-white/10 shadow-md transition-transform active:scale-95 touch-manipulation",
+                emojiDropdownOpen
+                  ? "border-amber-400/50 bg-[#282d40] text-slate-200"
+                  : "bg-[#1e2230] text-amber-400 hover:bg-[#282d40]",
               )}
             >
-              <MessageCircle className="size-5" />
-              {chatBadge && (
-                <span className="absolute -top-1 -right-1 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-gradient-to-b from-[#ff4d64] to-[#e11d48] px-1 text-[10px] leading-none font-black tabular-nums text-white shadow ring-2 ring-[#12141f]">
-                  {chatBadge}
-                </span>
+              {emojiDropdownOpen ? (
+                <ChevronDown className="size-5 text-slate-300" />
+              ) : (
+                <Smile className="size-5 text-amber-400" />
               )}
             </button>
 
-            <div className="relative">
-              <button
-                ref={emojiButtonRef}
-                type="button"
-                onClick={() => setEmojiDropdownOpen((prev) => !prev)}
-                aria-label={
-                  emojiDropdownOpen ? "Close emoji menu" : "Reaction emojis"
-                }
-                className={cn(
-                  "flex size-11 min-[375px]:size-12 shrink-0 cursor-pointer items-center justify-center rounded-2xl border border-white/10 shadow-md transition-transform active:scale-95 touch-manipulation",
-                  emojiDropdownOpen
-                    ? "border-amber-400/50 bg-[#282d40] text-slate-200"
-                    : "bg-[#1e2230] text-amber-400 hover:bg-[#282d40]",
-                )}
+            {emojiDropdownOpen && (
+              <div
+                ref={emojiDropdownRef}
+                className="absolute right-0 bottom-14 z-50 flex w-12 flex-col items-center gap-1 rounded-2xl border border-white/15 bg-[#141624] p-1 shadow-2xl animate-in fade-in zoom-in-95 duration-150"
               >
-                {emojiDropdownOpen ? (
-                  <ChevronDown className="size-5 text-slate-300" />
-                ) : (
-                  <Smile className="size-5 text-amber-400" />
-                )}
-              </button>
-
-              {emojiDropdownOpen && (
-                <div
-                  ref={emojiDropdownRef}
-                  className="absolute right-0 bottom-14 z-50 flex w-12 flex-col items-center gap-1 rounded-2xl border border-white/15 bg-[#141624] p-1 shadow-2xl animate-in fade-in zoom-in-95 duration-150"
-                >
-                  {EMOTES.map((emoji) => (
-                    <button
-                      key={emoji}
-                      type="button"
-                      onClick={() => {
-                        onEmote(emoji);
-                        setEmojiDropdownOpen(false);
-                      }}
-                      className="flex size-9 cursor-pointer items-center justify-center rounded-xl text-2xl transition-transform hover:bg-white/15 active:scale-90 touch-manipulation"
-                    >
-                      {emoji}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </>
+                {EMOTES.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => {
+                      onEmote(emoji);
+                      setEmojiDropdownOpen(false);
+                    }}
+                    className="flex size-9 cursor-pointer items-center justify-center rounded-xl text-2xl transition-transform hover:bg-white/15 active:scale-90 touch-manipulation"
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         )}
       </div>
 

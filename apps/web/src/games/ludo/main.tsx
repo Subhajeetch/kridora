@@ -187,6 +187,11 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
     onMessage: handleIncomingChat,
   });
 
+  const canOpenChat = !isSpectator && roomChat.canChat;
+  const canEmote =
+    canOpenChat &&
+    room.players.find((p) => p.userId === userId)?.isAnonymous === false;
+
   const handleOpenChat = useCallback(() => {
     setChatSheetOpen(true);
   }, []);
@@ -1005,12 +1010,12 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
             }
             onRoll={handleRoll}
             onPass={handlePass}
-            onEmote={
-              !isSpectator && roomChat.canChat ? handleSendEmote : undefined
-            }
+            onEmote={canEmote ? handleSendEmote : undefined}
             activeEmotes={activeEmotes}
             playerAvatars={playerAvatars}
-            onOpenChat={!isDesktopChatDocked ? handleOpenChat : undefined}
+            onOpenChat={
+              canOpenChat && !isDesktopChatDocked ? handleOpenChat : undefined
+            }
             unreadChatCount={roomChat.unreadCount}
           />
         </div>
@@ -1032,15 +1037,13 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
           }
           onRoll={handleRoll}
           onPass={handlePass}
-          onEmote={
-            !isSpectator && roomChat.canChat ? handleSendEmote : undefined
-          }
+          onEmote={canEmote ? handleSendEmote : undefined}
           activeEmotes={activeEmotes}
           playerAvatars={playerAvatars}
           unreadChatCount={roomChat.unreadCount}
           chatOpen={chatSheetOpen}
           latestChatPopup={roomChat.latestPopup}
-          onOpenChat={handleOpenChat}
+          onOpenChat={canOpenChat ? handleOpenChat : undefined}
         />
 
         {/* OFFLINE WAIT SCREEN (kept over play arena so desktop chat stays usable while waiting) */}
@@ -1091,7 +1094,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
       </div>
 
       {/* REGION 2: DOCKED RIGHT-SIDE ROOM CHAT RAIL ON DESKTOP (lg+, 1024px+) */}
-      {!isSpectator && roomChat.canChat && isDesktopChatDocked && (
+      {canOpenChat && isDesktopChatDocked && (
         <aside
           aria-label="Room Chat"
           className="relative z-20 flex h-full min-h-0 w-[264px] shrink-0 flex-col border-l border-white/10 bg-[#0f111c]/90 backdrop-blur-xl xl:w-[300px] 2xl:w-[340px]"

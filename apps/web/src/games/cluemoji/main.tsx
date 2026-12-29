@@ -225,7 +225,7 @@ function Setup({ state, match }: PanelProps) {
       {host ? (
         <button
           className={s.primary}
-          disabled={match.busy || state.pausedAt !== null}
+          disabled={match.busy}
           onClick={() => void match.submit({ type: "start" })}
         >
           Start match <ArrowRight />
@@ -233,7 +233,6 @@ function Setup({ state, match }: PanelProps) {
       ) : (
         <p>Waiting for {owner?.name ?? "the host"} to start…</p>
       )}
-      {state.pausedAt !== null && <p>Waiting for a player to reconnect…</p>}
     </section>
   );
 }
@@ -246,11 +245,7 @@ function Guess({ state, match }: PanelProps) {
   const input = useRef<HTMLInputElement>(null);
   const gained = state.players.find((p) => p.userId === userId)?.gained;
   const locked =
-    state.phase !== "playing" ||
-    !!gained ||
-    isSpectator ||
-    state.pausedAt !== null ||
-    !match.seconds;
+    state.phase !== "playing" || !!gained || isSpectator || !match.seconds;
   useEffect(() => {
     if (
       !locked &&
@@ -379,11 +374,7 @@ function Puzzle({ state, match }: PanelProps) {
             <span key={i}>{emoji}</span>
           ))}
         </div>
-        {state.pausedAt !== null ? (
-          <p role="status">Waiting for another player to reconnect…</p>
-        ) : (
-          <Guess state={state} match={match} />
-        )}
+        <Guess state={state} match={match} />
       </div>
     </section>
   );
@@ -453,9 +444,7 @@ export default function Cluemoji({ userId, room }: GameComponentProps) {
   const { state, error } = match;
   const screen = useViewport();
   const results =
-    state &&
-    (state.phase === "finished" ||
-      (state.phase === "reveal" && state.pausedAt === null));
+    state && (state.phase === "finished" || state.phase === "reveal");
   return (
     <div ref={screen} className={s.game}>
       <div className={s.frame} inert={!!results}>

@@ -16,6 +16,24 @@ const read = async (client) => (await client.send("cluemoji:get-state")).data;
 const latest = (client) =>
   client.events.findLast((e) => e.event === "cluemoji:state")?.data;
 
+async function guestAccount(number) {
+  const res = await server.fetch(origin + "/api/auth/sign-in/anonymous", {
+    method: "POST",
+    headers: {
+      origin,
+      "content-type": "application/json",
+      "cf-connecting-ip": "198.51.100." + number,
+    },
+    body: JSON.stringify({ name: "Player " + number }),
+  });
+  assert.equal(res.status, 200);
+  const cookie = res.headers
+    .getSetCookie()
+    .find((line) => line.startsWith("better-auth.session_token="));
+  assert.ok(cookie);
+  return { cookie: cookie.split(";")[0], user: (await res.json()).user };
+}
+
 test("private room settings, guess privacy, late state reads and spectator masking", async (t) => {
   const vite = await createTestVite();
   t.after(() => vite.close());
@@ -82,7 +100,45 @@ test("private room settings, guess privacy, late state reads and spectator maski
   assert.equal((await owner.send("room:chat-history")).data.length, 0);
 });
 
-test("matchmaking skips setup, keeps guest restrictions and abandons on departure", async (t) => {
+test("a guest host can start, chat and solve while the other player is offline", async (t) => {
+  const vite = await createTestVite();
+  t.after(() => vite.close());
+  const { clues } = await vite.ssrLoadModule("/apps/api/src/games/cluemoji.ts");
+  const owner = await connect(t, await guestAccount(12));
+  const account = await guestAccount(13);
+  const member = await connect(t, account);
+  const { code } = (await owner.send("room:create", { gameSlug })).data;
+  assert.ok((await member.send("room:join", { code })).ok);
+  const lobby = await member.send("room:chat-send", { text: "Ready!" });
+  assert.ok(lobby.ok);
+  await member.send("room:set-ready", { ready: true });
+  assert.ok((await owner.send("room:start")).ok);
+  member.close();
+  await t.waitFor(() =>
+    owner.events
+      .findLast((e) => e.event === "room:state")
+      ?.data.players.some((p) => p.userId === account.user.id && !p.connected),
+  );
+  assert.ok((await action(owner, { type: "start" })).ok);
+  const { turn, emojis } = await read(owner);
+  const word = clues.find((c) => c.emojis.join("") === emojis.join("")).word;
+  const chat = await owner.send("room:chat-send", { text: "First round!" });
+  assert.ok(chat.ok);
+  assert.equal(
+    (await action(owner, { type: "guess", turn, word })).data,
+    "correct",
+  );
+  const recap = await read(owner);
+  assert.equal(recap.phase, "reveal");
+  const restored = await connect(t, account);
+  assert.equal((await read(restored)).deadline, recap.deadline);
+  assert.deepEqual((await restored.send("room:chat-history")).data, [
+    lobby.data,
+    chat.data,
+  ]);
+});
+
+test("matchmaking skips setup, shares guest chat and abandons on departure", async (t) => {
   const clients = [
     await connect(t, await signIn()),
     await connect(
@@ -104,9 +160,12 @@ test("matchmaking skips setup, keeps guest restrictions and abandons on departur
   assert.deepEqual(view.settings, { rounds: 25, seconds: 45 });
   assert.equal((await read(b)).turn, view.turn);
   assert.equal((await action(a, { type: "start" })).error.code, "FORBIDDEN");
-  assert.equal(
-    (await a.send("room:chat-send", { text: "Hi" })).error.code,
-    "ACCOUNT_REQUIRED",
+  const message = await a.send("room:chat-send", { text: "Hi" });
+  assert.ok(message.ok);
+  assert.deepEqual((await b.send("room:chat-history")).data, [message.data]);
+  assert.deepEqual(
+    b.events.findLast((e) => e.event === "room:chat").data,
+    message.data,
   );
   await a.send("room:leave");
   assert.equal((await b.send("cluemoji:get-state")).error.code, "NOT_IN_ROOM");
@@ -118,23 +177,7 @@ test("matchmaking skips setup, keeps guest restrictions and abandons on departur
 
 test("private rooms seat 10 players and reject an 11th player seat", async (t) => {
   const accounts = await Promise.all(
-    Array.from({ length: 11 }, async (_, i) => {
-      const res = await server.fetch(origin + "/api/auth/sign-in/anonymous", {
-        method: "POST",
-        headers: {
-          origin,
-          "content-type": "application/json",
-          "cf-connecting-ip": "198.51.100." + (i + 1),
-        },
-        body: JSON.stringify({ name: "Player " + (i + 1) }),
-      });
-      assert.equal(res.status, 200);
-      const cookie = res.headers
-        .getSetCookie()
-        .find((line) => line.startsWith("better-auth.session_token="));
-      assert.ok(cookie);
-      return { cookie: cookie.split(";")[0], user: (await res.json()).user };
-    }),
+    Array.from({ length: 11 }, (_, i) => guestAccount(i + 1)),
   );
   const clients = await Promise.all(accounts.map((a) => connect(t, a)));
   const created = await clients[0].send("room:create", { gameSlug });

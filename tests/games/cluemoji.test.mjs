@@ -134,14 +134,53 @@ test("private misses, rate limits, server clock, stale turns and ordered solves"
   assert.equal(state.phase, "reveal");
 });
 
-test("solo pauses preserve time and departed seats are removed", async (t) => {
-  const { state, guess, tick, ctx } = setup(t, true);
+test("one online player can start, solve and advance without waiting for reconnects", async (t) => {
+  const { state, act, guess, tick, ctx } = setup(t);
+  ctx.players[1].connected = ctx.players[2].connected = false;
+  act("Ada", { type: "start" });
   const original = state.deadline;
-  game.onRoomPresenceChanged(state, ["Ada"], Date.now());
   await tick(23000);
-  assert.throws(() => guess("Ada"), { code: "CONFLICT" });
-  game.onRoomPresenceChanged(state, ["Ada", "Bea"], Date.now());
-  assert.equal(state.deadline, original + 23000);
+  assert.equal(state.deadline, original);
+  assert.equal(guess("Ada"), "correct");
+  assert.equal(state.phase, "reveal");
+  assert.equal(state.players[0].gained, 248);
+  await tick(5000);
+  assert.equal(state.round, 2);
+  assert.equal(state.phase, "playing");
+  await tick(45000);
+  assert.equal(state.phase, "reveal");
+  await tick(5000);
+  assert.equal(state.round, 3);
+  const deadline = state.deadline;
+  await tick(9000);
+  ctx.players[1].connected = true;
+  await tick(1000);
+  assert.equal(state.deadline, deadline);
+  assert.equal(guess("Bea"), "correct");
+  assert.equal(state.phase, "playing");
+  ctx.players[0].connected = false;
+  await tick(50);
+  assert.equal(state.phase, "reveal");
+});
+
+test("offline rooms keep their deadlines and catch up after idle time", async (t) => {
+  const { state, tick, ctx, sent } = setup(t, true);
+  for (const p of ctx.players) p.connected = false;
+  const original = state.deadline;
+  await tick(1000);
+  assert.equal(state.phase, "playing");
+  assert.equal(state.deadline, original);
+  ctx.players[0].connected = true;
+  await tick(104000);
+  assert.equal(state.round, 3);
+  assert.equal(state.phase, "playing");
+  assert.equal(state.deadline, original + 100000);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].answer, null);
+});
+
+test("departed seats are removed without awarding the first solve twice", (t) => {
+  const { state, guess, ctx } = setup(t, true);
   guess("Ada");
   game.onPlayerLeft(state, "Ada");
   ctx.players.shift();

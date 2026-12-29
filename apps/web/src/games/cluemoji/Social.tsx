@@ -79,6 +79,7 @@ export const Chat = memo(function Chat({
     roomCode: room.watchingFriend ? null : roomCode,
     isVisible: true,
   });
+  const canSend = chat.canChat && !isSpectator;
   const [text, setText] = useState("");
   const log = useRef<HTMLDivElement>(null);
   const sticky = useRef(true);
@@ -118,9 +119,7 @@ export const Chat = memo(function Chat({
         {!entries.length && (
           <div className={s.empty}>
             <MessagesSquare size={32} />
-            {chat.canChat
-              ? "Say hi to the room!"
-              : "See who solves each clue here."}
+            {canSend ? "Say hi to the room!" : "See who solves each clue here."}
           </div>
         )}
         {entries.map((entry) =>
@@ -137,7 +136,7 @@ export const Chat = memo(function Chat({
         )}
       </div>
       {chat.error && <small role="alert">{chat.error}</small>}
-      {chat.canChat && !isSpectator ? (
+      {canSend ? (
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -166,9 +165,7 @@ export const Chat = memo(function Chat({
           </button>
         </form>
       ) : (
-        <div className={s.readOnly}>
-          {isSpectator ? "Watching this match" : "Sign in to chat"}
-        </div>
+        <div className={s.readOnly}>Watching this match</div>
       )}
     </aside>
   );

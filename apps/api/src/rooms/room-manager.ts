@@ -110,7 +110,10 @@ export class RoomManager {
       ) {
         room.emptyCloseAt = Date.now() + EMPTY_ROOM_CLOSE_DELAY_MS;
       }
-      room.soloReturnAt ??= null;
+      // A saved deadline may outlive the game's solo wait policy.
+      room.soloReturnAt = getServerGameModule(room.gameSlug).soloWaitGraceMs
+        ? (room.soloReturnAt ?? null)
+        : null;
       room.bannedPlayers ??= [];
       for (const bannedId of room.bannedUserIds) {
         if (!room.bannedPlayers.some((b) => b.userId === bannedId)) {

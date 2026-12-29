@@ -412,12 +412,14 @@ export const NocturneSidePanel = memo(function NocturneSidePanel({
       </div>
 
       {/* Emotes Bar (+ Tablet Room Chat trigger when right sidebar isn't docked) */}
-      {onEmote && (
+      {(onEmote || onOpenChat) && (
         <div className="mt-0.5 flex flex-col gap-1.5">
           <div className="flex items-center justify-between px-1">
-            <span className="text-[11px] font-black uppercase tracking-widest text-slate-400">
-              Emotes
-            </span>
+            {onEmote && (
+              <span className="text-[11px] font-black uppercase tracking-widest text-slate-400">
+                Emotes
+              </span>
+            )}
             {onOpenChat && (
               <button
                 type="button"
@@ -445,21 +447,23 @@ export const NocturneSidePanel = memo(function NocturneSidePanel({
             )}
           </div>
 
-          <div className="rounded-2xl border border-white/6 bg-[#161822]/80 p-1.5 xl:p-2 backdrop-blur-md">
-            <div className="flex items-center justify-between gap-1">
-              {EMOTES.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  onClick={() => onEmote(emoji)}
-                  aria-label={`Send ${emoji} emote`}
-                  className="flex size-9 xl:size-10 2xl:size-11 cursor-pointer items-center justify-center rounded-xl bg-white/5 text-lg xl:text-xl 2xl:text-2xl transition-transform hover:bg-white/15 hover:shadow-md active:scale-90 touch-manipulation"
-                >
-                  {emoji}
-                </button>
-              ))}
+          {onEmote && (
+            <div className="rounded-2xl border border-white/6 bg-[#161822]/80 p-1.5 xl:p-2 backdrop-blur-md">
+              <div className="flex items-center justify-between gap-1">
+                {EMOTES.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => onEmote(emoji)}
+                    aria-label={`Send ${emoji} emote`}
+                    className="flex size-9 xl:size-10 2xl:size-11 cursor-pointer items-center justify-center rounded-xl bg-white/5 text-lg xl:text-xl 2xl:text-2xl transition-transform hover:bg-white/15 hover:shadow-md active:scale-90 touch-manipulation"
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
     </div>

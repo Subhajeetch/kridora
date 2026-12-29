@@ -482,11 +482,6 @@ function action(ctx: GameActionContext<Game>, raw: unknown): DrawReply {
           "The turn changed. Check who can see your message.",
         );
       if (a.type === "chat") return privateChat(ctx, a.text, now);
-      if (user.isAnonymous)
-        throw new ApiError(
-          "ACCOUNT_REQUIRED",
-          "Sign in to chat with other players.",
-        );
       const player = s.players.find((p) => p.userId === user.id);
       if (
         !player ||

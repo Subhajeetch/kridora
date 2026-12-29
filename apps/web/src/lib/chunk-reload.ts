@@ -1,7 +1,11 @@
 import { lazy } from "react";
 
-const CHUNK_RELOAD_KEY = "kridora_chunk_reload_timestamp";
-const RELOAD_THROTTLE_MS = 15_000;
+declare global {
+  interface Window {
+    /** Installed by index.html before any module requests. */
+    kridoraReload?: () => Promise<void>;
+  }
+}
 
 /**
  * Checks whether an error is caused by a missing dynamic import chunk.
@@ -18,8 +22,7 @@ export function isChunkLoadError(error: unknown): boolean {
         : String((error as { message?: unknown })?.message ?? "");
 
   return (
-    message.includes("Failed to fetch dynamically imported module") ||
-    message.includes("error loading dynamically imported module") ||
+    message.includes("Unable to preload CSS for") ||
     message.includes("Importing a module script failed") ||
     message.includes("Loading chunk") ||
     message.includes("dynamically imported module") ||
@@ -28,66 +31,17 @@ export function isChunkLoadError(error: unknown): boolean {
   );
 }
 
-/**
- * Safely reloads the page to fetch the latest index.html and chunk manifests.
- * Uses sessionStorage throttling to prevent infinite reload loops if offline.
- */
-export function safeReloadForNewVersion(): boolean {
-  if (typeof window === "undefined") return false;
-
-  try {
-    const storage = window.sessionStorage;
-    if (!storage) return false;
-
-    const now = Date.now();
-    const lastReload = Number(storage.getItem(CHUNK_RELOAD_KEY) || 0);
-
-    if (Number.isFinite(lastReload) && now - lastReload > RELOAD_THROTTLE_MS) {
-      storage.setItem(CHUNK_RELOAD_KEY, String(now));
-      window.location.reload();
-      return true;
-    }
-  } catch {
-    // Storage access can throw in strict privacy contexts; let the error boundary handle it.
-    return false;
-  }
-
-  return false;
-}
-
-/**
- * Global listener for Vite chunk preload failures.
- * Vite dispatches a `vite:preloadError` CustomEvent when a dynamic chunk fails.
- */
-export function initChunkErrorRecovery(): void {
-  if (typeof window === "undefined") return;
-
-  window.addEventListener("vite:preloadError", (event) => {
-    if (safeReloadForNewVersion()) {
-      event.preventDefault();
-    }
-  });
-}
-
-/**
- * Wraps dynamic React component imports with chunk recovery.
- * If the bundle chunk fails to load due to a stale deployment, it triggers
- * a version reload and returns a pending promise so React stays in Suspense
- * rather than flashing an unhandled error boundary.
- */
-export const lazyWithRetry: typeof lazy = (factory) => {
-  return lazy(async () => {
+// Retry only imports React actually needs. Vite also emits preloadError for
+// speculative background imports and exceptions thrown by module code.
+export const lazyWithRetry: typeof lazy = (factory) =>
+  lazy(async () => {
     try {
       return await factory();
     } catch (error) {
-      if (isChunkLoadError(error)) {
-        const reloaded = safeReloadForNewVersion();
-        if (reloaded) {
-          // Keep promise pending while the page reloads
-          return new Promise(() => {});
-        }
+      if (isChunkLoadError(error) && typeof window !== "undefined") {
+        void window.kridoraReload?.();
       }
+      // Keep the error boundary usable if the browser cannot navigate.
       throw error;
     }
   });
-};

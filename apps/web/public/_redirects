@@ -1,2 +1,2 @@
-/join/* /join.html 200
-/:slug/join/* /join.html 200
+/join/* /join 200
+/:slug/join/* /join 200
