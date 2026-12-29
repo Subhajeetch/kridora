@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { connect, server, setupWorker, signIn } from "../helpers/worker.mjs";
+import {
+  connect,
+  origin,
+  server,
+  setupWorker,
+  signIn,
+} from "../helpers/worker.mjs";
 
 setupWorker();
 const gameSlug = "draw-n-guess";
@@ -247,4 +253,66 @@ test("matched games launch directly and guests can solve without chat permission
     "ACCOUNT_REQUIRED",
   );
   await solver.send("room:leave");
+});
+
+test("private rooms seat 10 players and reject an 11th player seat", async (t) => {
+  const accounts = await Promise.all(
+    Array.from({ length: 11 }, async (_, i) => {
+      const res = await server.fetch(origin + "/api/auth/sign-in/anonymous", {
+        method: "POST",
+        headers: {
+          origin,
+          "content-type": "application/json",
+          "cf-connecting-ip": "198.51.100." + (i + 1),
+        },
+        body: JSON.stringify({ name: "Player " + (i + 1) }),
+      });
+      assert.equal(res.status, 200);
+      const cookie = res.headers
+        .getSetCookie()
+        .find((line) => line.startsWith("better-auth.session_token="));
+      assert.ok(cookie);
+      return { cookie: cookie.split(";")[0], user: (await res.json()).user };
+    }),
+  );
+  const clients = await Promise.all(accounts.map((a) => connect(t, a)));
+  const created = await clients[0].send("room:create", { gameSlug });
+  assert.ok(created.ok);
+  assert.equal(created.data.maxPlayers, 10);
+  const { code } = created.data;
+  for (let i = 1; i < 10; i++) {
+    const joined = await clients[i].send("room:join", { code });
+    assert.ok(joined.ok, JSON.stringify(joined.error));
+    assert.equal(joined.data.players.length, i + 1);
+    assert.equal(joined.data.spectators.length, 0);
+    assert.ok((await clients[i].send("room:set-ready", { ready: true })).ok);
+  }
+  const eleventh = await clients[10].send("room:join", { code });
+  assert.ok(eleventh.ok);
+  assert.equal(eleventh.data.players.length, 10);
+  assert.equal(eleventh.data.spectators.length, 1);
+  assert.equal(
+    (
+      await clients[0].send("room:change-seat", {
+        userId: accounts[10].user.id,
+        role: "player",
+      })
+    ).error.code,
+    "ROOM_FULL",
+  );
+  assert.ok((await clients[0].send("room:start")).ok);
+  assert.ok((await send(clients[0], { type: "start" })).ok);
+  const started = await read(clients[0]);
+  assert.equal(started.phase, "choose");
+  assert.equal(started.players.length, 10);
+  assert.equal(
+    (
+      await send(clients[10], {
+        type: "guess",
+        turn: started.turn,
+        text: "hello",
+      })
+    ).error.code,
+    "SPECTATOR_ONLY",
+  );
 });

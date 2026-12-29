@@ -256,6 +256,11 @@ export default defineConfig({
   },
   server: {
     host: true,
+    // Limit development file serving to browser code and its dependencies.
+    // The workspace root also contains the Worker's private game data.
+    fs: {
+      allow: [".", "../../packages/shared", "../../node_modules"],
+    },
     proxy,
   },
   preview: {

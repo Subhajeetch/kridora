@@ -1,3 +1,8 @@
+import type {
+  CluemojiAction,
+  CluemojiReply,
+  CluemojiView,
+} from "./games/cluemoji";
 import { z } from "zod";
 import type { AckFn, ErrorPayload } from "./errors";
 import type { NotificationDTO } from "./notifications";
@@ -216,6 +221,14 @@ export type PocketWarUpdateSettingsPayload = z.input<
 export type EmptyPayload = z.input<typeof emptySchema>;
 
 export interface ClientToServerEvents {
+  "cluemoji:get-state": (
+    payload: EmptyPayload,
+    ack: AckFn<CluemojiView>,
+  ) => void;
+  "cluemoji:action": (
+    payload: CluemojiAction,
+    ack: AckFn<CluemojiReply>,
+  ) => void;
   "draw-n-guess:get-state": (
     payload: EmptyPayload,
     ack: AckFn<DrawView>,
@@ -376,6 +389,7 @@ export interface ClientToServerEvents {
 export type ClientToServerEventName = keyof ClientToServerEvents;
 
 export interface ServerToClientEvents {
+  "cluemoji:state": (state: CluemojiView) => void;
   "draw-n-guess:update": (data: DrawUpdate) => void;
   "draw-n-guess:state": (state: DrawView) => void;
   "draw-n-guess:ink": (packet: InkPacket) => void;

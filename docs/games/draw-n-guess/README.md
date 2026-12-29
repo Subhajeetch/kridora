@@ -1,6 +1,6 @@
 # Draw N' Guess
 
-Two to eight players take turns drawing or describing a word. Open `/draw-n-guess` in development or production. **Play** starts matchmaking. **Create room** lets the host set the rules after everyone enters the game.
+Two to ten players take turns drawing or describing a word. Open `/draw-n-guess` in development or production. **Play** starts matchmaking. **Create room** lets the host set the rules after everyone enters the game.
 
 | Setting       | Choices                                 | Matchmaking and private defaults |
 | ------------- | --------------------------------------- | -------------------------------- |

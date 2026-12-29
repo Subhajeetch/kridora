@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" preserveAspectRatio="none">
+  <defs>
+    <path id="star" d="M0-20Q2-2 17 0Q2 2 0 20Q-2 2-17 0Q-2-2 0-20Z"/>
+    <path id="cloud" d="M0 0q-8-50 52-50c-8-83 129-113 150-25q55-12 56 35q51-9 61 40Z"/>
+  </defs>
+  <g fill="#fff" opacity=".50">
+    <use href="#cloud" transform="translate(-124 249) scale(1.22)"/>
+    <use href="#cloud" transform="translate(1280 180) scale(.53)"/>
+    <use href="#cloud" transform="translate(1438 600) scale(.8)"/>
+    <use href="#cloud" transform="translate(270 658) scale(.68)"/>
+  </g>
+  <g fill="#fff">
+    <use href="#star" x="394" y="125"/><use href="#star" x="1435" y="220"/>
+    <use href="#star" x="97" y="698"/><use href="#star" x="970" y="803"/>
+    <use href="#star" x="1542" y="419"/><use href="#star" x="739" y="51"/>
+  </g>
+  <g fill="#ffef81" stroke="#fff" stroke-width="3">
+    <use href="#star" x="1000" y="109"/><use href="#star" x="442" y="780"/>
+    <use href="#star" x="54" y="352"/><use href="#star" x="1458" y="710"/>
+  </g>
+  <path d="M0 824Q48 737 144 792Q235 665 381 854Q443 787 533 858Q634 748 767 884Q861 792 952 857Q1099 707 1239 813Q1339 708 1402 791Q1532 688 1600 731V900H0" fill="#fff" opacity=".52"/>
+  <path d="M0 853Q89 776 177 858Q254 805 327 890Q440 823 497 898H985Q1083 783 1215 881Q1256 811 1333 852Q1421 704 1522 817Q1562 795 1600 814V900H0" fill="#f6fcff"/>
+</svg>
