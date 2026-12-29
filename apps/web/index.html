@@ -68,6 +68,38 @@
       content="Kridora - Your room. Your friends. Game on."
     />
     <!-- SEO:END -->
+    <script>
+      (function () {
+        var key = "kridora_chunk_reload_timestamp";
+        function reloadOnce() {
+          try {
+            var now = Date.now();
+            var last = Number(sessionStorage.getItem(key) || 0);
+            if (isFinite(last) && now - last > 15000) {
+              sessionStorage.setItem(key, String(now));
+              location.reload();
+            }
+          } catch (_) {}
+        }
+        window.addEventListener(
+          "error",
+          function (event) {
+            var el = event.target;
+            if (!el || el === window) return;
+            var url = "";
+            if (el.tagName === "SCRIPT" && el.type === "module") {
+              url = el.src || "";
+            } else if (el.tagName === "LINK" && el.rel === "modulepreload") {
+              url = el.href || "";
+            }
+            if (url.indexOf(location.origin + "/assets/") === 0) {
+              reloadOnce();
+            }
+          },
+          true,
+        );
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

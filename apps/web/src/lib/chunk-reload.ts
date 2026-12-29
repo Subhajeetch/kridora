@@ -22,7 +22,9 @@ export function isChunkLoadError(error: unknown): boolean {
     message.includes("error loading dynamically imported module") ||
     message.includes("Importing a module script failed") ||
     message.includes("Loading chunk") ||
-    message.includes("dynamically imported module")
+    message.includes("dynamically imported module") ||
+    message.includes("Expected a JavaScript module script") ||
+    (message.includes("MIME type") && message.includes("text/html"))
   );
 }
 
@@ -31,17 +33,23 @@ export function isChunkLoadError(error: unknown): boolean {
  * Uses sessionStorage throttling to prevent infinite reload loops if offline.
  */
 export function safeReloadForNewVersion(): boolean {
-  if (typeof window === "undefined" || !window.sessionStorage) return false;
+  if (typeof window === "undefined") return false;
 
-  const now = Date.now();
-  const lastReload = Number(
-    window.sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0,
-  );
+  try {
+    const storage = window.sessionStorage;
+    if (!storage) return false;
 
-  if (now - lastReload > RELOAD_THROTTLE_MS) {
-    window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(now));
-    window.location.reload();
-    return true;
+    const now = Date.now();
+    const lastReload = Number(storage.getItem(CHUNK_RELOAD_KEY) || 0);
+
+    if (Number.isFinite(lastReload) && now - lastReload > RELOAD_THROTTLE_MS) {
+      storage.setItem(CHUNK_RELOAD_KEY, String(now));
+      window.location.reload();
+      return true;
+    }
+  } catch {
+    // Storage access can throw in strict privacy contexts; let the error boundary handle it.
+    return false;
   }
 
   return false;

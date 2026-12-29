@@ -54,6 +54,19 @@ function App() {
   );
 }
 
+function RouteFallback() {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Loading page"
+      className="flex min-h-dvh items-center justify-center bg-[#fff6ee]"
+    >
+      <div className="size-8 animate-spin rounded-full border-2 border-[#ec561a]/25 border-t-primary" />
+    </div>
+  );
+}
+
 function AppRoutes() {
   const { activeRoom, matchResult } = useRealtime();
   const { data: session } = authClient.useSession();
@@ -63,7 +76,7 @@ function AppRoutes() {
   if (activeRoom?.matchmade)
     return <MatchedGamePage key={activeRoom.matchId} room={activeRoom} />;
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteFallback />}>
       <Routes>
         <Route path=":slug/play" element={<RestoreMatch />} />
         <Route element={<AppShell />}>
