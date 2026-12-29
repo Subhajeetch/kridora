@@ -351,7 +351,9 @@ export function RoomSeats(props: RoomSeatsProps) {
                 ? "max-w-xl"
                 : maxPlayers <= 6
                   ? "max-w-2xl sm:grid-cols-3"
-                  : "sm:grid-cols-4",
+                  : maxPlayers <= 8
+                    ? "sm:grid-cols-4"
+                    : "sm:grid-cols-4 xl:grid-cols-5",
           )}
         >
           {players.map((player) => (

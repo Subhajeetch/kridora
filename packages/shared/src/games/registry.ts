@@ -20,7 +20,7 @@ export const GAME_DEFINITIONS = {
     accent: "#7352de",
     playTime: "10–45 min",
     minPlayers: 2,
-    maxPlayers: 8,
+    maxPlayers: 10,
     isBeta: false,
     requirements: { allPlayersReady: true, allPlayersConnected: true },
     genre: ["Drawing", "Word game", "Party", "Guessing"],

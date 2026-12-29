@@ -182,14 +182,14 @@ test("a three-letter word keeps at least one blank and cannot be offered again",
   assert.throws(() => pick("C AT"), { code: "CONFLICT" });
 });
 
-test("all 240 suggestions stay distinct across an eight-player five-round match", async (t) => {
-  const { state, configure, start, tick, outcomes } = setup(t, 8);
+test("all 300 suggestions stay distinct across a ten-player five-round match", async (t) => {
+  const { state, configure, start, tick, outcomes } = setup(t, 10);
   configure({ choices: 6, rounds: 5 });
   start();
   const seen = new Set();
-  for (let i = 0; i < 40; i++) {
-    assert.equal(state.artist, "p" + (i % 8));
-    assert.equal(state.round, 1 + Math.floor(i / 8));
+  for (let i = 0; i < 50; i++) {
+    assert.equal(state.artist, "p" + (i % 10));
+    assert.equal(state.round, 1 + Math.floor(i / 10));
     const choices = state.choices;
     assert.equal(choices.length, 6);
     for (const word of choices) {
@@ -203,6 +203,7 @@ test("all 240 suggestions stay distinct across an eight-player five-round match"
     await tick(120000);
     await tick(3000);
   }
+  assert.equal(seen.size, 300);
   assert.equal(state.phase, "finished");
   await tick(8000);
   assert.equal(outcomes.length, 1);

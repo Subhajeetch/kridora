@@ -554,7 +554,7 @@
   color: var(--sub);
 }
 .ranking small:first-child {
-  min-width: 14px;
+  min-width: 20px;
   text-align: center;
   font-weight: 650;
 }
@@ -850,6 +850,9 @@
 }
 .poster > div {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 6px;
   margin: 26px 0 9px;
   padding-left: 7px;
 }
@@ -2007,7 +2010,10 @@
   left: 50%;
   transform: translateX(-50%);
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
   pointer-events: none;
 }
 .burst {
@@ -2080,6 +2086,11 @@
 }
 .game[data-keyboard="true"] .bursts {
   visibility: visible;
+  left: auto;
+  right: 0;
+  transform: none;
+  justify-content: flex-end;
+  max-width: calc(100vw - 120px);
 }
 @media (prefers-reduced-motion: no-preference) {
   .ranking li[data-celebrate="true"] {
