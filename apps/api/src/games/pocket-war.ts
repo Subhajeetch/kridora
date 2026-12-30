@@ -1,5 +1,5 @@
 import { ApiError } from "../lib/errors";
-import type { RoomPlayer } from "@kridora/shared";
+import { gameSettings, type RoomPlayer } from "@kridora/shared";
 import {
   CHARACTER_CATALOG,
   DEFAULT_POCKET_WAR_SETTINGS,
@@ -178,7 +178,6 @@ function createDefaultPlayer(
     userId: member.userId,
     username: member.username,
     characterId: defaultChar,
-    isReady: false,
     leftMatch: false,
     isAlive: true,
     livesLeft: POCKET_WAR_LIMITS.STARTING_LIVES,
@@ -463,28 +462,6 @@ function launchMatch(
   state.matchStartedAt = now;
   runtimes.delete(roomCode);
   getOrCreateRuntime(roomCode, state);
-}
-
-function updateSetupCountdown(
-  roomCode: string,
-  state: PocketWarState,
-  now: number,
-): void {
-  if (state.phase !== "setup") return;
-  const allPlayers = Object.values(state.players).filter((p) => !p.leftMatch);
-  const everyoneReady =
-    allPlayers.length >= POCKET_WAR_LIMITS.MIN_PLAYERS &&
-    allPlayers.every((p) => p.isReady);
-
-  if (everyoneReady) {
-    if (state.setupCountdownEndsAt === null) {
-      state.setupCountdownEndsAt = now + POCKET_WAR_LIMITS.SETUP_COUNTDOWN_MS;
-    } else if (now >= state.setupCountdownEndsAt) {
-      launchMatch(roomCode, state, now);
-    }
-  } else {
-    state.setupCountdownEndsAt = null;
-  }
 }
 
 function applyAuthoritativeDamage(
@@ -942,6 +919,8 @@ async function checkAndCompleteMatch(
   state.phase = "game_over";
   runtimes.delete(ctx.roomCode);
 
+  ctx.setState(state);
+  ctx.broadcastState();
   await ctx.completeMatch({
     winnerUserId: state.winnerUserId,
     placements: rawPlacements.map((p) => ({
@@ -954,8 +933,6 @@ async function checkAndCompleteMatch(
     })),
   });
 
-  ctx.setState(state);
-  ctx.broadcastState();
   await ctx.persistState?.();
   return true;
 }
@@ -1290,8 +1267,10 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
 
   createInitialState(
     members: readonly RoomPlayer[],
-    matchedRoomCode,
+    _matchedRoomCode,
+    settings,
   ): PocketWarState {
+    const rules = gameSettings("pocket-war", settings);
     const initialMapId = pickRandomMapId();
     const players: Record<string, PocketWarPlayer> = {};
     members.slice(0, POCKET_WAR_LIMITS.MAX_PLAYERS).forEach((member, index) => {
@@ -1306,9 +1285,10 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       phase: "setup",
       settings: {
         ...DEFAULT_POCKET_WAR_SETTINGS,
+        ...rules,
         mapId: initialMapId,
       },
-      setupCountdownEndsAt: null,
+      setupCountdownEndsAt: Date.now() + POCKET_WAR_LIMITS.SETUP_COUNTDOWN_MS,
       matchStartedAt: null,
       soloWaitEndsAt: null,
       onlineUserIds: members.filter((m) => m.connected).map((m) => m.userId),
@@ -1324,7 +1304,10 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       recentSpawns: {},
       lastChatAtByUser: {},
     };
-    if (matchedRoomCode) launchMatch(matchedRoomCode, state, Date.now());
+    for (const p of Object.values(players)) {
+      p.livesLeft = p.maxLives = rules.lives;
+      p.bombsLeft = rules.startingGrenades;
+    }
     return state;
   },
 
@@ -1367,13 +1350,6 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     if (state.phase === "setup") {
       if (state.players[userId]) {
         delete state.players[userId];
-        const allPlayers = Object.values(state.players);
-        if (
-          allPlayers.length < POCKET_WAR_LIMITS.MIN_PLAYERS ||
-          !allPlayers.every((p) => p.isReady)
-        ) {
-          state.setupCountdownEndsAt = null;
-        }
         return true;
       }
       return false;
@@ -1479,7 +1455,7 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     s.phase === "playing"
       ? "continuous"
       : s.phase === "setup"
-        ? s.setupCountdownEndsAt
+        ? (s.setupCountdownEndsAt ?? 0)
         : null,
 
   async onTick(
@@ -1498,11 +1474,14 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     }
 
     if (state.phase === "setup") {
-      if (
-        state.setupCountdownEndsAt !== null &&
-        now >= state.setupCountdownEndsAt
-      ) {
+      if (now >= (state.setupCountdownEndsAt ?? 0)) {
+        if (
+          Object.values(state.players).filter((p) => !p.leftMatch).length <
+          POCKET_WAR_LIMITS.MIN_PLAYERS
+        )
+          return ctx.endMatch();
         launchMatch(ctx.roomCode, state, now);
+        syncSoloWaitState(state, now);
         ctx.setState(state);
         ctx.broadcastState();
         await ctx.persistState();
@@ -1855,23 +1834,14 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     const now = Date.now();
     const { state } = ctx;
 
-    if (action === "get-state") {
-      if (
-        state.phase === "setup" &&
-        state.setupCountdownEndsAt !== null &&
-        now >= state.setupCountdownEndsAt
-      ) {
-        launchMatch(ctx.roomCode, state, now);
-        ctx.setState(state);
-        ctx.broadcastState();
-      }
-      return state;
-    }
-
+    if (action === "get-state") return state;
     const parsed = pocketWarActionPayloadSchema.safeParse(rawPayload);
-    if (!parsed.success) return state;
+    if (!parsed.success)
+      throw new ApiError(
+        "VALIDATION_ERROR",
+        "Invalid Pocket War action. Rules are set before the match.",
+      );
     const act = parsed.data;
-    const isHost = ctx.ownerId === ctx.user.id;
 
     if (act.type === "send_chat") {
       ctx.sendRoomChat(act.text);
@@ -1890,10 +1860,15 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       if (!player.leftMatch) {
         player.leftMatch = true;
         if (state.phase === "setup") {
-          player.isReady = false;
           player.isAlive = false;
           player.livesLeft = 0;
-          state.setupCountdownEndsAt = null;
+          if (
+            Object.values(state.players).filter((p) => !p.leftMatch).length <
+            POCKET_WAR_LIMITS.MIN_PLAYERS
+          ) {
+            await ctx.endMatch();
+            return state;
+          }
         } else if (state.phase === "playing") {
           const wasAlive = player.isAlive;
           if (player.livesLeft > 0) {
@@ -1944,124 +1919,22 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       return state;
     }
 
-    if (state.phase === "setup") {
-      if (player.leftMatch) return state;
-      state.settings = { ...DEFAULT_POCKET_WAR_SETTINGS, ...state.settings };
-      if (act.type === "set_rules") {
-        if (!isHost) return state;
-        state.settings = { ...state.settings, ...act.rules };
-        state.setupCountdownEndsAt = null;
-        for (const member of Object.values(state.players)) {
-          member.isReady = false;
-          member.maxLives = act.rules.lives;
-          if (member.leftMatch) continue;
-          member.livesLeft = act.rules.lives;
-          member.bombsLeft = act.rules.startingGrenades;
-        }
-      } else if (act.type === "select_character") {
-        player.characterId = act.characterId;
-        const charDef = CHARACTER_CATALOG[act.characterId];
-        player.maxHp = charDef.maxHp;
-        player.hp = charDef.maxHp;
-        player.bombsLeft = state.settings.startingGrenades;
-        player.weapons = createStarterLoadout(act.characterId);
-        player.activeSlot = 0;
-      } else if (act.type === "select_map" && isHost) {
-        state.settings.mapId = act.mapId;
-        state.blocks = buildBlocksForMap(act.mapId);
-        state.pickups = buildPickupsForMap(act.mapId);
-      } else if (act.type === "toggle_ready") {
-        player.isReady = act.isReady;
-        updateSetupCountdown(ctx.roomCode, state, now);
-      } else if (act.type === "force_start" && isHost) {
-        const readyCount = Object.values(state.players).filter(
-          (p) => p.isReady,
-        ).length;
-        if (
-          Object.keys(state.players).length >= POCKET_WAR_LIMITS.MIN_PLAYERS &&
-          readyCount >= 1
-        ) {
-          launchMatch(ctx.roomCode, state, now);
-        }
-      }
+    if (act.type === "select_character") {
+      if (
+        player.leftMatch ||
+        state.phase !== "setup" ||
+        now >= (state.setupCountdownEndsAt ?? 0)
+      )
+        throw new ApiError("CONFLICT", "Character selection has ended.");
+      player.characterId = act.characterId;
+      const charDef = CHARACTER_CATALOG[act.characterId];
+      player.maxHp = charDef.maxHp;
+      player.hp = charDef.maxHp;
+      player.bombsLeft = state.settings.startingGrenades;
+      player.weapons = createStarterLoadout(act.characterId);
+      player.activeSlot = 0;
       ctx.setState(state);
       ctx.broadcastState();
-      return state;
-    }
-
-    if (state.phase === "game_over" && act.type === "play_again" && isHost) {
-      if (ctx.players.length < POCKET_WAR_LIMITS.MIN_PLAYERS) {
-        return state;
-      }
-      state.phase = "setup";
-      state.winnerUserId = null;
-      state.mvpUserId = null;
-      state.matchStartedAt = null;
-      state.setupCountdownEndsAt = null;
-      state.soloWaitEndsAt = null;
-      state.settings = {
-        ...DEFAULT_POCKET_WAR_SETTINGS,
-        ...state.settings,
-        mapId: pickRandomMapId(),
-      };
-      state.blocks = buildBlocksForMap(state.settings.mapId);
-      state.pickups = buildPickupsForMap(state.settings.mapId);
-      state.killFeed = [];
-      state.recentEvents = [];
-      state.recentDeaths = [];
-      state.recentSpawns = {};
-      state.onlineUserIds = ctx.players
-        .filter((m) => m.connected)
-        .map((m) => m.userId);
-
-      // Sync player roster with current room members while preserving returning players' character choices
-      const activeIds = new Set(ctx.players.map((m) => m.userId));
-      for (const id of Object.keys(state.players)) {
-        if (!activeIds.has(id)) {
-          delete state.players[id];
-        }
-      }
-      ctx.players
-        .slice(0, POCKET_WAR_LIMITS.MAX_PLAYERS)
-        .forEach((member, index) => {
-          const existing = state.players[member.userId];
-          if (!existing) {
-            state.players[member.userId] = createDefaultPlayer(
-              { userId: member.userId, username: member.name },
-              index,
-              state.settings.mapId,
-            );
-            const added = state.players[member.userId]!;
-            added.livesLeft = added.maxLives = state.settings.lives;
-            added.bombsLeft = state.settings.startingGrenades;
-            return;
-          }
-          const c = CHARACTER_CATALOG[existing.characterId];
-          existing.username = member.name;
-          existing.isReady = false;
-          existing.leftMatch = false;
-          existing.isAlive = true;
-          existing.livesLeft = state.settings.lives;
-          existing.maxLives = state.settings.lives;
-          existing.bombsLeft = state.settings.startingGrenades;
-          existing.deaths = 0;
-          existing.eliminatedAt = null;
-          existing.respawnAt = null;
-          existing.placement = null;
-          existing.hp = c.maxHp;
-          existing.maxHp = c.maxHp;
-          existing.kills = 0;
-          existing.damageDealt = 0;
-          existing.weapons = createStarterLoadout(existing.characterId);
-          existing.activeSlot = 0;
-        });
-      runtimes.delete(ctx.roomCode);
-      if (ctx.restartMatch) {
-        await ctx.restartMatch(state);
-      } else {
-        ctx.setState(state);
-        ctx.broadcastState();
-      }
       return state;
     }
 

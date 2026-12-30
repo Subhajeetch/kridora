@@ -1,17 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
-  Check,
   ChevronLeft,
   ChevronRight,
   Crosshair,
   Heart,
   Info,
   LogOut,
-  SlidersHorizontal,
   Maximize2,
   Minimize2,
-  Play,
   Swords,
   Volume2,
   VolumeX,
@@ -19,17 +16,14 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { MatchRules } from "./MatchRules";
 import { GrenadeIcon } from "./PocketWarIcons";
 import {
   CHARACTER_CATALOG,
   CHARACTER_IDS,
   MAP_CATALOG,
   DEFAULT_POCKET_WAR_RULES,
-  POCKET_WAR_LIMITS,
   type CharacterAbilityInfo,
   type PocketWarCharacterId,
-  type PocketWarRules,
   type PocketWarState,
 } from "../types";
 import { pocketWarAssets } from "../assets/AssetLoader";
@@ -39,7 +33,6 @@ import type { SoundFX } from "../engine/SoundFX";
 export interface SetupScreenProps {
   state: PocketWarState;
   currentUserId: string;
-  isHost: boolean;
   roomCode: string;
   soundFx: SoundFX;
   muted: boolean;
@@ -47,10 +40,7 @@ export interface SetupScreenProps {
   onToggleMute: () => void;
   onToggleFullscreen: () => void;
   onSelectCharacter: (characterId: PocketWarCharacterId) => void;
-  onToggleReady: (isReady: boolean) => void;
-  onSetRules: (rules: PocketWarRules) => Promise<void>;
-  onForceStart: () => void;
-  onRefreshState: () => void;
+  countdownSeconds: number;
   onBackToRoom?: () => void;
   onLeaveMatch?: () => void;
 }
@@ -124,7 +114,6 @@ function StatRow({
 export function SetupScreen({
   state,
   currentUserId,
-  isHost,
   roomCode,
   soundFx,
   muted,
@@ -132,22 +121,16 @@ export function SetupScreen({
   onToggleMute,
   onToggleFullscreen,
   onSelectCharacter,
-  onToggleReady,
-  onSetRules,
-  onForceStart,
-  onRefreshState,
+  countdownSeconds,
   onBackToRoom,
   onLeaveMatch,
 }: SetupScreenProps) {
   const stageCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const countdownPingedRef = useRef<number | null>(null);
 
   const [inspectedAbilityId, setInspectedAbilityId] = useState<string | null>(
     null,
   );
-  const [rulesOpen, setRulesOpen] = useState(false);
   const rules = { ...DEFAULT_POCKET_WAR_RULES, ...state.settings };
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const playersList = useMemo(
     () => Object.values(state.players).filter((p) => !p.leftMatch),
@@ -171,26 +154,6 @@ export function SetupScreen({
   useEffect(() => {
     pocketWarAssets.preloadAll(selectedMap);
   }, [selectedMap]);
-
-  // Countdown ticker & state refresh when all players confirm
-  useEffect(() => {
-    const endsAt = state.setupCountdownEndsAt;
-    if (endsAt === null) {
-      countdownPingedRef.current = null;
-      return;
-    }
-
-    const timer = window.setInterval(() => {
-      const current = Date.now();
-      setNowMs(current);
-      if (current >= endsAt && countdownPingedRef.current !== endsAt) {
-        countdownPingedRef.current = endsAt;
-        onRefreshState();
-      }
-    }, 150);
-
-    return () => window.clearInterval(timer);
-  }, [state.setupCountdownEndsAt, onRefreshState]);
 
   // Animated 60 FPS hero stage canvas
   useEffect(() => {
@@ -279,7 +242,7 @@ export function SetupScreen({
           timeSec,
           scale: baseScale,
           dimmed: false,
-          isBoosting: Boolean(currentPlayer?.isReady),
+          isBoosting: false,
         });
       }
 
@@ -288,16 +251,11 @@ export function SetupScreen({
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [
-    currentPlayer?.isReady,
-    nextCharId,
-    prevCharId,
-    selectedCharId,
-    selectedIndex,
-  ]);
+  }, [nextCharId, prevCharId, selectedCharId, selectedIndex]);
 
   const handleCycleCharacter = (dir: -1 | 1) => {
     soundFx.unlock();
+    if (!countdownSeconds) return;
     soundFx.playUiSwitch();
     const nextIdx =
       (selectedIndex + dir + CHARACTER_IDS.length) % CHARACTER_IDS.length;
@@ -306,26 +264,8 @@ export function SetupScreen({
     onSelectCharacter(nextId);
   };
 
-  const handleConfirmToggle = () => {
-    if (!currentPlayer) return;
-    soundFx.unlock();
-    if (currentPlayer.isReady) {
-      soundFx.playUiClick();
-    } else {
-      soundFx.playUiConfirm();
-    }
-    onToggleReady(!currentPlayer.isReady);
-  };
-
   const inspectedAbility =
     selectedChar.abilities.find((a) => a.id === inspectedAbilityId) ?? null;
-
-  const readyCount = playersList.filter((p) => p.isReady).length;
-  const needsMorePlayers = playersList.length < POCKET_WAR_LIMITS.MIN_PLAYERS;
-  const countdownSeconds =
-    state.setupCountdownEndsAt !== null
-      ? Math.max(0, Math.ceil((state.setupCountdownEndsAt - nowMs) / 1000))
-      : null;
 
   return (
     <div
@@ -359,14 +299,10 @@ export function SetupScreen({
           )}
           <div className="hidden md:block">
             <div className="text-[10px] font-bold tracking-widest text-sky-300 uppercase">
-              Pocket War • Room {roomCode}
+              Pocket War {roomCode && "• Room " + roomCode}
             </div>
             <div className="text-xs font-semibold text-slate-300">
-              {needsMorePlayers
-                ? `Waiting for ${POCKET_WAR_LIMITS.MIN_PLAYERS}+ players`
-                : countdownSeconds !== null
-                  ? `Launching in ${countdownSeconds}s...`
-                  : `${readyCount}/${playersList.length} Confirmed`}
+              Choose your character
             </div>
           </div>
         </div>
@@ -383,11 +319,9 @@ export function SetupScreen({
               >
                 <div
                   className={`relative flex h-8 w-8 items-center justify-center rounded-full border-2 text-[10px] font-black shadow-md transition sm:h-10 sm:w-10 ${
-                    p.isReady
-                      ? "border-emerald-400 bg-emerald-950/80 text-emerald-100"
-                      : isMe
-                        ? "border-sky-400 bg-sky-950/80 text-white"
-                        : "border-white/20 bg-slate-900/80 text-slate-200"
+                    isMe
+                      ? "border-sky-400 bg-sky-950/80 text-white"
+                      : "border-white/20 bg-slate-900/80 text-slate-200"
                   }`}
                 >
                   <span
@@ -396,27 +330,15 @@ export function SetupScreen({
                   >
                     {p.username.slice(0, 2).toUpperCase()}
                   </span>
-                  {p.isReady && (
-                    <span className="absolute -right-0.5 -bottom-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-400 text-slate-950 shadow">
-                      <Check className="h-2 w-2 stroke-[3]" />
-                    </span>
-                  )}
                 </div>
 
                 <div
                   className={`flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold whitespace-nowrap sm:text-[10px] ${
                     isMe
                       ? "bg-sky-500 text-white shadow"
-                      : p.isReady
-                        ? "bg-emerald-500/20 text-emerald-300"
-                        : "bg-slate-900/60 text-slate-300"
+                      : "bg-slate-900/60 text-slate-300"
                   }`}
                 >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      p.isReady ? "bg-emerald-400" : "bg-amber-400"
-                    }`}
-                  />
                   <span className="max-w-16 truncate">
                     {isMe ? "You" : p.username}
                   </span>
@@ -428,25 +350,6 @@ export function SetupScreen({
 
         {/* Top-Right Controls */}
         <div className="flex items-center gap-1.5">
-          {isHost &&
-            !needsMorePlayers &&
-            readyCount >= 1 &&
-            countdownSeconds === null && (
-              <button
-                type="button"
-                onClick={() => {
-                  soundFx.unlock();
-                  soundFx.playUiConfirm();
-                  onForceStart();
-                }}
-                className="flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 text-[10px] font-black text-amber-300 transition hover:bg-amber-500/30 active:scale-95 sm:py-1.5 sm:text-[11px]"
-                title="Force start match now"
-              >
-                <Play className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" />
-                <span className="hidden sm:inline">Force Start</span>
-              </button>
-            )}
-
           <button
             type="button"
             onClick={() => {
@@ -489,7 +392,7 @@ export function SetupScreen({
               }}
               className="flex h-8 items-center gap-1 rounded-full border border-rose-500/40 bg-rose-950/50 px-2.5 text-[10px] font-black text-rose-200 shadow transition hover:bg-rose-900/70 sm:h-9 sm:px-3 sm:text-[11px]"
               aria-label="Leave match"
-              title="Leave match (stay in room)"
+              title="Leave match"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Leave Match</span>
@@ -595,28 +498,9 @@ export function SetupScreen({
       {/* Bottom Dock */}
       <footer className="relative z-20 border-t border-white/10 bg-[#1c2331]/95 px-2.5 py-2 shadow-[0_-8px_24px_rgba(0,0,0,0.4)] backdrop-blur sm:px-5 sm:py-3">
         <div className="mx-auto grid max-w-6xl grid-cols-[auto_1fr_auto] items-center gap-2 sm:gap-4">
-          <button
-            type="button"
-            onClick={() => {
-              soundFx.playUiClick();
-              setRulesOpen(true);
-            }}
-            className="flex min-h-12 items-center gap-2 rounded-xl border border-teal-300/40 bg-teal-950/80 px-3 py-1 text-left shadow-lg transition hover:border-teal-200 sm:h-16 sm:px-4"
-          >
-            <SlidersHorizontal className="h-4 w-4 text-teal-300 sm:h-5 sm:w-5" />
-            <span>
-              <span className="block text-[10px] font-black tracking-wider uppercase sm:text-xs">
-                {isHost ? "Match rules" : "View rules"}
-              </span>
-              <span className="flex items-center gap-1 text-xs font-bold text-rose-300">
-                <Heart className="size-3 fill-current" /> × {rules.lives}{" "}
-                <span className="hidden text-slate-300 md:inline">
-                  {" "}
-                  · {selectedMap.name}
-                </span>
-              </span>
-            </span>
-          </button>
+          <div className="flex items-center gap-1 px-2 text-sm font-bold text-rose-300">
+            <Heart className="size-4 fill-current" /> × {rules.lives}
+          </div>
           {/* Ability Icons */}
           <div className="flex items-center justify-center gap-1.5 overflow-x-auto py-0.5 sm:gap-2.5">
             {selectedChar.abilities.map((ability) => {
@@ -655,42 +539,17 @@ export function SetupScreen({
             })}
           </div>
 
-          {/* Confirm Button */}
-          <div className="flex items-center justify-end">
-            <button
-              type="button"
-              onClick={handleConfirmToggle}
-              className={`flex h-12 min-w-24 items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-black tracking-wider uppercase shadow-lg transition active:scale-95 sm:h-16 sm:min-w-44 sm:px-7 sm:text-base ${
-                currentPlayer?.isReady
-                  ? "bg-emerald-500 text-slate-950 shadow-emerald-500/30 hover:bg-emerald-400"
-                  : "bg-[#1a95e8] text-white shadow-sky-500/30 hover:bg-[#2aa5f8]"
-              }`}
-            >
-              {countdownSeconds !== null ? (
-                <span>START ({countdownSeconds})</span>
-              ) : currentPlayer?.isReady ? (
-                <>
-                  <Check className="h-4 w-4 stroke-[3] sm:h-5 sm:w-5" />
-                  <span>READY</span>
-                </>
-              ) : (
-                <span>CONFIRM</span>
-              )}
-            </button>
+          <div
+            role="timer"
+            className="min-w-24 rounded-xl bg-sky-400/15 px-3 py-2 text-center text-xs font-semibold text-sky-100 sm:min-w-40 sm:text-sm"
+          >
+            Starts in{" "}
+            <strong className="text-base text-white tabular-nums sm:text-xl">
+              {countdownSeconds}s
+            </strong>
           </div>
         </div>
       </footer>
-
-      {rulesOpen && (
-        <MatchRules
-          key={String(isHost)}
-          rules={rules}
-          map={selectedMap}
-          isHost={isHost}
-          onSave={onSetRules}
-          onClose={() => setRulesOpen(false)}
-        />
-      )}
     </div>
   );
 }

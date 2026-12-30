@@ -1,6 +1,7 @@
 import type { RoomRoute } from "../realtime/routing";
 import type {
   GameSlug,
+  GameSettings,
   GameStatus,
   RoomBannedPlayer,
   RoomPlayer,
@@ -12,6 +13,8 @@ export interface InternalRoom {
   code: string;
   inviteToken: string;
   gameSlug: GameSlug;
+  settings: GameSettings;
+  settingsVersion: number;
   ownerId: string;
   matchmade?: boolean;
   status: RoomStatus;

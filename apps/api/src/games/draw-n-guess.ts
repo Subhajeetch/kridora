@@ -4,7 +4,7 @@ import {
   containsChatLink,
   ARTIST_GRACE_MS,
   blankPaper,
-  DRAW_DEFAULTS,
+  gameSettings,
   drawActionSchema,
   emptySchema,
   inkPacketSchema,
@@ -124,7 +124,7 @@ function nextTurn(s: Game, now: number, online: readonly string[]) {
     if (!s.remaining.length) {
       if (s.round === s.settings.rounds) {
         s.phase = "finished";
-        s.deadline = now + (s.matched ? 7000 : 0);
+        s.deadline = 0;
         return;
       }
       s.round++;
@@ -206,7 +206,7 @@ function reveal(s: Game, now: number) {
 // Solo and missing-artist pauses can overlap. Freeze the game clock once,
 // but let the artist's independent reconnect deadline keep running.
 function syncPresence(s: Game, online: readonly string[], now: number) {
-  if (s.phase === "setup" || finished(s)) return false;
+  if (finished(s)) return false;
   let changed = false;
   const artist = s.players.find((p) => p.userId === s.artist);
   if (
@@ -445,136 +445,112 @@ function action(ctx: GameActionContext<Game>, raw: unknown): DrawReply {
   if (!parsed.success)
     throw new ApiError(
       "VALIDATION_ERROR",
-      "Check your settings, word or clue and try again.",
+      "Check your word or clue and try again.",
     );
   const a = parsed.data;
   const now = Date.now();
   let reply: DrawReply = "ok";
-  if (a.type === "settings" || a.type === "start") {
-    if (ctx.matchmade || s.matched)
+  // Bind the intended audience to each request. A delayed message must
+  // never cross a turn boundary or fall back to a public broadcast.
+  if (a.type === "room" || a.type === "chat") {
+    if (a.turn !== s.turn)
       throw new ApiError(
-        "MATCH_RESTRICTED",
-        "Matched games use standard rules.",
+        "CONFLICT",
+        "The turn changed. Check who can see your message.",
       );
-    if (user.id !== ctx.ownerId)
+    if (a.type === "chat") return privateChat(ctx, a.text, now);
+    const player = s.players.find((p) => p.userId === user.id);
+    if (
+      !player ||
+      s.phase === "play" ||
+      (s.phase === "reveal" &&
+        (user.id === s.artist || player.solvedAt !== null))
+    )
       throw new ApiError(
-        "NOT_ROOM_OWNER",
-        "Only the host can set up the match.",
+        "CONFLICT",
+        "The chat audience changed. Check your message and try again.",
       );
-    if (s.phase !== "setup")
-      throw new ApiError("CONFLICT", "The match has already started.");
-    if (a.type === "settings") s.settings = a.settings;
-    else {
-      if (ctx.players.filter((p) => p.connected).length < 2)
-        throw new ApiError(
-          "START_REQUIREMENTS_NOT_MET",
-          "At least two players must be online.",
-        );
-      nextTurn(s, now, connected(ctx.players));
-    }
+    ctx.sendRoomChat(a.text);
+    return "ok";
+  }
+  requireTurn(s, a.turn, now);
+  if (a.type === "pick") {
+    requireArtist(s, user.id);
+    if (s.phase !== "choose")
+      throw new ApiError("CONFLICT", "A word is already in play.");
+    pick(s, a.word.toLowerCase().replace(/ +/g, " "), now);
   } else {
-    // Bind the intended audience to each request. A delayed message must
-    // never cross a turn boundary or fall back to a public broadcast.
-    if (a.type === "room" || a.type === "chat") {
-      if (a.turn !== s.turn)
-        throw new ApiError(
-          "CONFLICT",
-          "The turn changed. Check who can see your message.",
-        );
-      if (a.type === "chat") return privateChat(ctx, a.text, now);
-      const player = s.players.find((p) => p.userId === user.id);
-      if (
-        !player ||
-        s.phase === "play" ||
-        (s.phase === "reveal" &&
-          (user.id === s.artist || player.solvedAt !== null))
-      )
-        throw new ApiError(
-          "CONFLICT",
-          "The chat audience changed. Check your message and try again.",
-        );
-      ctx.sendRoomChat(a.text);
-      return "ok";
-    }
-    requireTurn(s, a.turn, now);
-    if (a.type === "pick") {
+    if (s.phase !== "play")
+      throw new ApiError("CONFLICT", "Wait for a word to be chosen.");
+    if (a.type === "vote") return rateDrawing(ctx, a.vote);
+    if (a.type === "mode") {
       requireArtist(s, user.id);
-      if (s.phase !== "choose")
-        throw new ApiError("CONFLICT", "A word is already in play.");
-      pick(s, a.word.toLowerCase().replace(/ +/g, " "), now);
-    } else {
-      if (s.phase !== "play")
-        throw new ApiError("CONFLICT", "Wait for a word to be chosen.");
-      if (a.type === "vote") return rateDrawing(ctx, a.vote);
-      if (a.type === "mode") {
-        requireArtist(s, user.id);
-        if (s.settings.mode !== "either")
-          throw new ApiError(
-            "FORBIDDEN",
-            "The host locked the clue style for this match.",
-          );
-        if (s.mode === a.mode) return "ok";
-        s.mode = a.mode;
-      } else if (a.type === "preview") {
-        if (a.index !== s.clues.length)
-          throw new ApiError("CONFLICT", "That clue has already been sent.");
-        const text = writeClue(s, user.id, a.text, true);
-        if (text !== s.draft) {
-          s.draft = text;
-          s.dirty = true;
-          ctx.broadcastEvent("draw-n-guess:update", {
-            type: "draft",
-            turn: s.turn,
-            index: a.index,
-            text,
-          } satisfies DrawUpdate);
-        }
-        return "ok";
-      } else if (a.type === "clue") {
-        s.clues.push(writeClue(s, user.id, a.text, false));
-        s.draft = "";
-      } else {
-        const text = sanitizeRoomChatText(a.text.normalize("NFKC"));
-        rejectLinks(text);
-        const key = normalized(text);
-        const answer = normalized(s.word);
-        const player = s.players.find((p) => p.userId === user.id);
-        if (!player || user.id === s.artist || player.solvedAt !== null)
-          throw new ApiError(
-            "FORBIDDEN",
-            "You already know this word. Let the others guess.",
-          );
-        if (!text)
-          throw new ApiError(
-            "VALIDATION_ERROR",
-            "Type a message or guess a word.",
-          );
-        if (now - (s.lastGuess[user.id] ?? -Infinity) < 500)
-          throw new ApiError(
-            "RATE_LIMITED",
-            "Give it half a second before guessing again.",
-          );
-        s.lastGuess[user.id] = now;
-        if (key !== answer) {
-          // Never echo an answer embedded in a longer guess, even in chat history.
-          if (key.includes(answer)) return "private";
-          postMessage(ctx, text, now, "everyone", oneLetterOff(key, answer));
-          return "miss";
-        }
-        player.solvedAt = now;
-        (s.solves ??= []).push({ userId: user.id, time: now });
-        player.gained =
-          100 +
-          Math.round(
-            200 * Math.min(1, (s.deadline - now) / (s.settings.seconds * 1000)),
-          );
-        player.score += player.gained;
-        const artist = s.players.find((p) => p.userId === s.artist)!;
-        artist.score += 100;
-        artist.gained += 100;
-        if (allSolved(s, connected(ctx.players))) reveal(s, now);
-        reply = "correct";
+      if (s.settings.mode !== "either")
+        throw new ApiError(
+          "FORBIDDEN",
+          "The host locked the clue style for this match.",
+        );
+      if (s.mode === a.mode) return "ok";
+      s.mode = a.mode;
+    } else if (a.type === "preview") {
+      if (a.index !== s.clues.length)
+        throw new ApiError("CONFLICT", "That clue has already been sent.");
+      const text = writeClue(s, user.id, a.text, true);
+      if (text !== s.draft) {
+        s.draft = text;
+        s.dirty = true;
+        ctx.broadcastEvent("draw-n-guess:update", {
+          type: "draft",
+          turn: s.turn,
+          index: a.index,
+          text,
+        } satisfies DrawUpdate);
       }
+      return "ok";
+    } else if (a.type === "clue") {
+      s.clues.push(writeClue(s, user.id, a.text, false));
+      s.draft = "";
+    } else {
+      const text = sanitizeRoomChatText(a.text.normalize("NFKC"));
+      rejectLinks(text);
+      const key = normalized(text);
+      const answer = normalized(s.word);
+      const player = s.players.find((p) => p.userId === user.id);
+      if (!player || user.id === s.artist || player.solvedAt !== null)
+        throw new ApiError(
+          "FORBIDDEN",
+          "You already know this word. Let the others guess.",
+        );
+      if (!text)
+        throw new ApiError(
+          "VALIDATION_ERROR",
+          "Type a message or guess a word.",
+        );
+      if (now - (s.lastGuess[user.id] ?? -Infinity) < 500)
+        throw new ApiError(
+          "RATE_LIMITED",
+          "Give it half a second before guessing again.",
+        );
+      s.lastGuess[user.id] = now;
+      if (key !== answer) {
+        // Never echo an answer embedded in a longer guess, even in chat history.
+        if (key.includes(answer)) return "private";
+        postMessage(ctx, text, now, "everyone", oneLetterOff(key, answer));
+        return "miss";
+      }
+      player.solvedAt = now;
+      (s.solves ??= []).push({ userId: user.id, time: now });
+      player.gained =
+        100 +
+        Math.round(
+          200 * Math.min(1, (s.deadline - now) / (s.settings.seconds * 1000)),
+        );
+      player.score += player.gained;
+      const artist = s.players.find((p) => p.userId === s.artist)!;
+      artist.score += 100;
+      artist.gained += 100;
+      if (allSolved(s, connected(ctx.players))) reveal(s, now);
+      reply = "correct";
     }
   }
   ctx.setState(s);
@@ -652,11 +628,11 @@ export const drawGameModule: ServerGameModule<Game> = {
   eventPrefix: "draw-n-guess",
   stateEvent: "draw-n-guess:state",
   soloWaitGraceMs: 45000,
-  createInitialState(players, matchedRoomCode) {
+  createInitialState(players, matchedRoomCode, settings) {
     const s: Game = {
-      phase: "setup",
+      phase: "choose",
       matched: Boolean(matchedRoomCode),
-      settings: { ...DRAW_DEFAULTS },
+      settings: gameSettings("draw-n-guess", settings),
       players: players.map(({ userId }) => ({
         userId,
         score: 0,
@@ -689,7 +665,7 @@ export const drawGameModule: ServerGameModule<Game> = {
       dirty: false,
       checkpointAt: 0,
     };
-    if (s.matched) nextTurn(s, Date.now(), connected(players));
+    nextTurn(s, Date.now(), connected(players));
     return s;
   },
   isMatchEnded: finished,
@@ -740,7 +716,6 @@ export const drawGameModule: ServerGameModule<Game> = {
   onRoomPresenceChanged: syncPresence,
   nextWake(s, players, now) {
     if (s.players.length < 2) return now;
-    if (s.phase === "setup") return null;
     if (s.phase === "finished") return s.deadline || null;
     if (s.artistOfflineAt !== null) return s.artistOfflineAt + ARTIST_GRACE_MS;
     const online = connected(players);
@@ -764,7 +739,6 @@ export const drawGameModule: ServerGameModule<Game> = {
       await ctx.endMatch();
       return;
     }
-    if (s.phase === "setup") return;
     if (s.phase === "finished") {
       if (s.deadline && now >= s.deadline) {
         s.deadline = 0;
@@ -805,7 +779,7 @@ export const drawGameModule: ServerGameModule<Game> = {
     }
     ctx.setState(s);
     ctx.broadcastState();
-    if (finished(s) && !s.matched) {
+    if (finished(s)) {
       s.deadline = 0;
       await ctx.completeMatch(outcome(s));
     } else await ctx.persistState();

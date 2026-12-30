@@ -184,11 +184,15 @@ Kridora's multiplayer features rely on Cloudflare Durable Objects using the **We
 
 ### Play and private rooms
 
-**Play** starts a search for the selected game. The hub fills seats in arrival order without using skill or XP. A full group starts automatically. Where a game supports smaller groups, players can opt in to start once enough other players have made the same choice. Each search ends after four minutes. Cancelling, signing out or disconnecting the last socket removes that player from the queue.
+**Play** opens a dialog on desktop or a bottom drawer on phones. **Join any match** is checked by default. Open **Advanced** to choose exact rules. Changing a value unchecks Join any match. Check it again to accept other rules. **Join with minimum players** is off by default. When enabled, a smaller group can start if every selected player opted in. Press **Start** to search.
 
-A matched game opens at `/<slug>/play` with default settings. Reloading with the same session restores a live seat. Leaving voluntarily gives up the seat. If the roster falls below the minimum, the server abandons the match without rewards. Normal completion uses the usual XP and Rings rules. A result dialog shows the winner or draw and available placements until **Back to lobby** is selected. Abandoned matches explain why play stopped.
+The hub fills compatible seats in arrival order. A full group starts automatically. Flexible players can fill an exact group. A group of flexible players uses game defaults. The search panel shows a compatible group count and lets you change the minimum-player preference. Searches end after four minutes, cancellation, sign-out or loss of the last socket.
 
-**Create room** opens a private room with a code and invite link. Use Home or the navigation’s Join button to enter a friend’s code. Cancel any current search first.
+**Create room** opens the same game controls before creating a private code and invite link. Everyone in the room can see the saved rules by the code. Only the owner can edit them between games. Starting requires the minimum number of players and all seated players online. Ready is optional. Rules persist for rematches and reset when changing games. Use Home or Join to enter a friend’s code. Cancel an active search first.
+
+Both modes launch directly. In Pocket War everyone gets 15 seconds to choose a character. The current selection applies automatically when time runs out.
+
+Matched games open at `/<slug>/play`. Reloading restores a live seat. Leaving voluntarily gives it up. Falling below the minimum abandons the match without rewards. Normal completion uses the usual XP and Rings rules. The same game standings stay visible until **Back to game** returns a matched player to the game page or **Back to room** returns a private player to the room.
 
 Each private room supports the game's player limit plus 30 spectators. The grid shows one seat per player the game supports. Select an empty seat to invite someone. When every seat is taken, new members join as spectators below the grid. Switching to a smaller game keeps the host and the earliest seated players. A switch that would exceed the spectator limit is rejected without changing the room. Use the menu on a member’s card between matches to move them or swap a spectator with a seated player. Spectators share the room lobby and can use **Back to room** while watching. Spectators do not ready up, take turns, affect disconnect timers for players or earn match rewards.
 

@@ -16,6 +16,7 @@ import {
 import { useInGameRoom, useRoomChat } from "@/games/hooks";
 import { describeError, request as socketRequest, socket } from "@/lib/socket";
 import { toast } from "@/lib/toast";
+import { useCountdown } from "@/hooks/useCountdown";
 import { useRealtime } from "@/providers/realtime-context";
 import type { GameComponentProps } from "../types";
 import { ChatOverlay } from "./components/ChatOverlay";
@@ -31,10 +32,10 @@ import {
   type PocketWarActionPayload,
   type PocketWarCharacterId,
   type PocketWarChatMessage,
-  type PocketWarRules,
   type PocketWarState,
 } from "./types";
 
+const FADE_MS = 1200;
 export interface PocketWarMainProps {
   state: PocketWarState;
   currentUserId: string;
@@ -46,7 +47,6 @@ export interface PocketWarMainProps {
     event: "pocket-war:action",
     payload: PocketWarActionPayload,
   ) => Promise<void>;
-  onRefreshState: () => void;
   onBackToRoom?: () => void;
   onLeaveMatch?: () => Promise<void> | void;
   onKickPlayer?: (targetUserId: string) => Promise<void>;
@@ -116,13 +116,25 @@ export function PocketWarMain({
   roomCode,
   roomPlayers = [],
   request,
-  onRefreshState,
   onBackToRoom,
   onLeaveMatch,
   onKickPlayer,
 }: PocketWarMainProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [soundInstance] = useState<SoundFX>(() => new SoundFX());
+  const { clockOffset } = useRealtime();
+  const seconds = useCountdown(state.setupCountdownEndsAt, clockOffset) ?? 0;
+  const [arenaVisible, setArenaVisible] = useState(state.phase === "playing");
+  const fading = state.phase === "game_over" && arenaVisible;
+  // Preserve the live canvas through the last hit, even after the server releases the room.
+  if (state.phase === "playing" && !arenaVisible) setArenaVisible(true);
+  useEffect(() => {
+    if (!fading) return;
+    soundInstance.fadeOut(FADE_MS);
+    const timer = window.setTimeout(() => setArenaVisible(false), FADE_MS);
+    return () => window.clearTimeout(timer);
+  }, [fading, soundInstance]);
+
   const [isMobile] = useState<boolean>(detectTouchDevice);
   const [muted, setMuted] = useState<boolean>(false);
   const [chatOpen, setChatOpen] = useState<boolean>(false);
@@ -311,32 +323,14 @@ export function PocketWarMain({
     [dispatchAction],
   );
 
-  const handleToggleReady = useCallback(
-    (isReady: boolean) => {
-      dispatchAction({ type: "toggle_ready", isReady });
-    },
-    [dispatchAction],
-  );
-
-  const handleSetRules = useCallback(
-    async (rules: PocketWarRules) => {
-      if (!isHost) throw new Error("Only the room owner can change the rules.");
-      await request("pocket-war:action", { type: "set_rules", rules });
-    },
-    [request, isHost],
-  );
-
-  const handleForceStart = useCallback(() => {
-    if (!isHost) return;
-    dispatchAction({ type: "force_start" });
-  }, [dispatchAction, isHost]);
-
   const handlePlayAgain = useCallback(() => {
     if (!isHost) return;
     soundInstance.unlock();
     soundInstance.playUiConfirm();
-    dispatchAction({ type: "play_again" });
-  }, [dispatchAction, isHost, soundInstance]);
+    void socketRequest("room:start", {}).catch((err) =>
+      toast.error(describeError(err)),
+    );
+  }, [isHost, soundInstance]);
 
   const playersList = useMemo(
     () => Object.values(state.players),
@@ -363,6 +357,7 @@ export function PocketWarMain({
 
   // Show mobile landscape/fullscreen entry guard across setup, arena, and game_over
   const showMobileLandscapeGuard =
+    state.phase !== "game_over" &&
     Boolean(myPlayer) &&
     isMobile &&
     (isPortrait || (!isFullscreen && !mobileGuardAck));
@@ -401,8 +396,7 @@ export function PocketWarMain({
         <div className="grid h-full place-content-center gap-3 p-4 text-center text-white">
           <h1 className="text-xl font-bold">Choosing characters</h1>
           <p className="text-sm text-slate-300">
-            {playersList.filter((p) => p.isReady).length} of{" "}
-            {playersList.length} ready · {selectedMap.name}
+            {selectedMap.name} · Starts in {seconds}s
           </p>
         </div>
       );
@@ -413,19 +407,17 @@ export function PocketWarMain({
           <SetupScreen
             state={state}
             currentUserId={currentUserId}
-            isHost={isHost}
-            roomCode={roomCode}
+            roomCode={matchmade ? "" : roomCode}
             soundFx={soundInstance}
             muted={muted}
             isFullscreen={isFullscreen}
             onToggleMute={handleToggleMute}
             onToggleFullscreen={handleToggleFullscreen}
             onSelectCharacter={handleSelectCharacter}
-            onToggleReady={handleToggleReady}
-            onSetRules={handleSetRules}
-            onForceStart={handleForceStart}
-            onRefreshState={onRefreshState}
-            onBackToRoom={onBackToRoom ? handleSafeBackToRoom : undefined}
+            countdownSeconds={seconds}
+            onBackToRoom={
+              !matchmade && onBackToRoom ? handleSafeBackToRoom : undefined
+            }
             onLeaveMatch={onLeaveMatch ? handleOpenLeaveDialog : undefined}
           />
 
@@ -444,7 +436,7 @@ export function PocketWarMain({
       );
     }
 
-    if (state.phase === "game_over") {
+    if (state.phase === "game_over" && !fading) {
       const ranked = [...playersList].sort(
         (a, b) => (a.placement ?? 99) - (b.placement ?? 99),
       );
@@ -454,7 +446,7 @@ export function PocketWarMain({
       const mvp = state.mvpUserId ? state.players[state.mvpUserId] : null;
 
       return (
-        <div className="relative flex h-full w-full flex-col items-center justify-center overflow-y-auto bg-gradient-to-b from-[#0f172a] via-[#132a2e] to-[#090d16] p-3 text-white sm:p-6">
+        <div className="relative flex h-full w-full flex-col items-center justify-safe-center overflow-y-auto bg-gradient-to-b from-[#0f172a] via-[#132a2e] to-[#090d16] p-3 text-white sm:p-6">
           <div className="w-full max-w-2xl rounded-3xl border border-amber-400/35 bg-slate-900/92 p-4 shadow-2xl backdrop-blur-md sm:p-7">
             <div className="mb-4 flex flex-col items-center text-center">
               <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/40 bg-amber-500/15 shadow-lg shadow-amber-500/15 sm:h-14 sm:w-14">
@@ -466,9 +458,7 @@ export function PocketWarMain({
               <h2 className="mt-1 text-xl font-black text-white sm:text-3xl">
                 {winner ? `${winner.username} Wins!` : "Match Over"}
               </h2>
-              <p className="mt-1 text-xs text-slate-400">
-                Your match rewards have been added to your profile.
-              </p>
+              <p className="mt-1 text-xs text-slate-400">Final standings</p>
 
               {mvp && (
                 <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/15 px-3 py-1 text-xs font-black text-sky-200">
@@ -547,20 +537,21 @@ export function PocketWarMain({
             </div>
 
             <div className="flex flex-wrap justify-center gap-2">
-              {isHost ? (
-                <button
-                  type="button"
-                  onClick={handlePlayAgain}
-                  className="flex items-center gap-2 rounded-xl bg-[#1a95e8] px-5 py-2.5 text-xs font-black text-white shadow-lg shadow-sky-500/25 transition hover:bg-[#2aa5f8] active:scale-95 sm:text-sm"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  Play Again
-                </button>
-              ) : (
-                <div className="rounded-xl border border-white/10 bg-slate-950/60 px-4 py-2.5 text-xs font-semibold text-slate-400">
-                  Waiting for host to start another match...
-                </div>
-              )}
+              {!matchmade &&
+                (isHost ? (
+                  <button
+                    type="button"
+                    onClick={handlePlayAgain}
+                    className="flex items-center gap-2 rounded-xl bg-[#1a95e8] px-5 py-2.5 text-xs font-black text-white shadow-lg shadow-sky-500/25 transition hover:bg-[#2aa5f8] active:scale-95 sm:text-sm"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    Play Again
+                  </button>
+                ) : (
+                  <div className="rounded-xl border border-white/10 bg-slate-950/60 px-4 py-2.5 text-xs font-semibold text-slate-400">
+                    Waiting for host to start another match...
+                  </div>
+                ))}
 
               {onBackToRoom && (
                 <button
@@ -568,11 +559,11 @@ export function PocketWarMain({
                   onClick={handleSafeBackToRoom}
                   className="rounded-xl border border-white/15 bg-slate-800 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-slate-700 sm:text-sm"
                 >
-                  Return to Room
+                  {matchmade ? "Back to game" : "Back to room"}
                 </button>
               )}
 
-              {onLeaveMatch && (
+              {!matchmade && onLeaveMatch && (
                 <button
                   type="button"
                   disabled={isLeavingMatch}
@@ -586,7 +577,7 @@ export function PocketWarMain({
             </div>
           </div>
 
-          {roomChat.canChat && (
+          {!matchmade && roomChat.canChat && (
             <ChatOverlay
               messages={chatMessages}
               currentUserId={currentUserId}
@@ -602,7 +593,11 @@ export function PocketWarMain({
     }
 
     return (
-      <>
+      <div
+        className="h-full w-full transition-opacity ease-in-out"
+        inert={fading}
+        style={{ opacity: fading ? 0 : 1, transitionDuration: FADE_MS + "ms" }}
+      >
         <PocketWarArena
           state={state}
           currentUserId={currentUserId}
@@ -614,7 +609,7 @@ export function PocketWarMain({
           muted={muted}
           isMobile={isMobile}
           isFullscreen={isFullscreen}
-          chatFocused={chatFocused}
+          chatFocused={chatFocused || fading}
           onToggleMute={handleToggleMute}
           onToggleFullscreen={handleToggleFullscreen}
           onOpenChat={roomChat.canChat ? handleOpenChat : undefined}
@@ -635,7 +630,7 @@ export function PocketWarMain({
             isMobile={isMobile}
           />
         )}
-      </>
+      </div>
     );
   };
 
@@ -660,7 +655,7 @@ export function PocketWarMain({
 
       {/* Ludo-style In-Match Leave Confirmation Modal (never leaves room) */}
       <LeaveMatchDialog
-        open={leaveDialogOpen}
+        open={leaveDialogOpen && state.phase !== "game_over"}
         phase={state.phase}
         roomCode={roomCode}
         isLastActivePlayer={isLastActivePlayer}
@@ -767,16 +762,6 @@ export default function PocketWarGame({ room, userId }: GameComponentProps) {
     async (event: "pocket-war:action", payload: PocketWarActionPayload) => {
       const next = await socketRequest(event, payload);
       setState(next);
-      // The server returns unchanged state if ownership or the phase changed.
-      if (payload.type === "set_rules") {
-        const requested = payload.rules;
-        const keys = Object.keys(requested) as (keyof PocketWarRules)[];
-        if (keys.some((key) => next.settings[key] !== requested[key])) {
-          throw new Error(
-            "The match rules didn’t change. Check the current rules and try again.",
-          );
-        }
-      }
     },
     [],
   );
@@ -852,7 +837,6 @@ export default function PocketWarGame({ room, userId }: GameComponentProps) {
       roomCode={roomCode}
       roomPlayers={room.players}
       request={handleAction}
-      onRefreshState={refreshState}
       onBackToRoom={onBackToRoom}
       onLeaveMatch={room.matchmade ? onBackToRoom : handleLeaveMatch}
       onKickPlayer={handleKickOfflinePlayer}

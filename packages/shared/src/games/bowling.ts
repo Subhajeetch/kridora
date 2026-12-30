@@ -35,7 +35,7 @@ export interface BowlingThrow {
 }
 
 export interface BowlingState {
-  phase: "setup" | "playing" | "finished";
+  phase: "playing" | "finished";
   players: BowlingPlayer[];
   turnIndex: number;
   frameIndex: number;

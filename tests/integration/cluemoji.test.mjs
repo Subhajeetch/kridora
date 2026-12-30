@@ -57,17 +57,43 @@ test("private room settings, guess privacy, late state reads and spectator maski
       })
     ).ok,
   );
-  await member.send("room:set-ready", { ready: true });
-  assert.ok((await owner.send("room:start")).ok);
-  assert.equal((await read(member)).phase, "setup");
   const settings = { rounds: 15, seconds: 25 };
+  const edit = { gameSlug, settingsVersion: 0, settings };
   assert.equal(
-    (await action(member, { type: "start" })).error.code,
-    "FORBIDDEN",
+    (await member.send("room:settings", edit)).error.code,
+    "NOT_ROOM_OWNER",
   );
-  assert.ok((await action(owner, { type: "settings", settings })).ok);
+  assert.equal(
+    (
+      await owner.send("room:settings", {
+        ...edit,
+        settings: { ...settings, rounds: 14 },
+      })
+    ).error.code,
+    "INVALID_GAME_SETTINGS",
+  );
+  assert.equal(
+    (await owner.send("room:settings", edit)).data.settingsVersion,
+    1,
+  );
+  assert.equal(
+    (await owner.send("room:settings", edit)).error.code,
+    "STALE_GAME_SETTINGS",
+  );
+  for (const client of [member, spectator]) {
+    await client.send("room:chat-history");
+    assert.deepEqual(
+      client.events.findLast((e) => e.event === "room:state").data.settings,
+      settings,
+    );
+  }
+  assert.ok((await owner.send("room:start")).ok);
+  assert.equal(
+    (await owner.send("room:settings", edit)).error.code,
+    "ROOM_IN_PROGRESS",
+  );
+  assert.equal((await read(member)).phase, "playing");
   assert.deepEqual((await read(member)).settings, settings);
-  assert.ok((await action(owner, { type: "start" })).ok);
   const { turn, emojis } = await read(member);
   const word = clues.find((c) => c.emojis.join("") === emojis.join("")).word;
   const guess = { type: "guess", turn, word };
@@ -125,7 +151,6 @@ test("a guest host can start, chat and solve while the other player is offline",
       .findLast((e) => e.event === "room:state")
       ?.data.players.some((p) => p.userId === account.user.id && !p.connected),
   );
-  assert.ok((await action(owner, { type: "start" })).ok);
   const { turn, emojis } = await read(owner);
   const word = clues.find((c) => c.emojis.join("") === emojis.join("")).word;
   const chat = await owner.send("room:chat-send", { text: "First round!" });
@@ -165,7 +190,10 @@ test("matchmaking skips setup, shares guest chat and abandons on departure", asy
   assert.equal(view.round, 1);
   assert.deepEqual(view.settings, { rounds: 25, seconds: 45 });
   assert.equal((await read(b)).turn, view.turn);
-  assert.equal((await action(a, { type: "start" })).error.code, "FORBIDDEN");
+  assert.equal(
+    (await action(a, { type: "start" })).error.code,
+    "VALIDATION_ERROR",
+  );
   const message = await a.send("room:chat-send", { text: "Hi" });
   assert.ok(message.ok);
   assert.deepEqual((await b.send("room:chat-history")).data, [message.data]);
@@ -211,7 +239,6 @@ test("private rooms seat 10 players and reject an 11th player seat", async (t) =
     "ROOM_FULL",
   );
   assert.ok((await clients[0].send("room:start")).ok);
-  assert.ok((await action(clients[0], { type: "start" })).ok);
   const started = await read(clients[0]);
   assert.equal(started.phase, "playing");
   assert.equal(started.players.length, 10);

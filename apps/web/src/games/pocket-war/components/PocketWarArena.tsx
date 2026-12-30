@@ -404,6 +404,10 @@ export function PocketWarArena({
   ]);
 
   useEffect(() => {
+    if (state.phase === "game_over") bridgeRef.current?.finish();
+  }, [state.phase, phaserReady]);
+
+  useEffect(() => {
     bridgeRef.current?.setPaused(isPaused);
   }, [isPaused]);
 

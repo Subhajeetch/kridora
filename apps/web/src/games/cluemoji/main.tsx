@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -12,8 +6,6 @@ import {
   CircleHelp,
   CornerDownLeft,
   Flag,
-  Minus,
-  Plus,
   Tag,
   Timer,
   Trophy,
@@ -22,7 +14,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { CLUEMOJI_LIMITS, type CluemojiView } from "@kridora/shared";
+import { type CluemojiView } from "@kridora/shared";
 import { useGameAudio, useInGameRoom } from "../hooks";
 import type { GameComponentProps } from "../types";
 import { useMatch, useViewport } from "./useMatch";
@@ -147,93 +139,6 @@ function Header({ state, solves }: Pick<Match, "state" | "solves">) {
         </Popup>
       )}
     </header>
-  );
-}
-
-function Setup({ state, match }: PanelProps) {
-  const { room, owner, userId, isSpectator } = useInGameRoom();
-  const host = !isSpectator && !room.matchmade && room.ownerId === userId;
-  const [draft, setDraft] = useState<CluemojiView["settings"]>();
-  const settings = host && draft ? draft : state.settings;
-  function save(updated = settings) {
-    if (match.busy) return;
-    setDraft(undefined);
-    if (
-      updated.rounds === state.settings.rounds &&
-      updated.seconds === state.settings.seconds
-    )
-      return;
-    void match.submit({ type: "settings", settings: updated });
-  }
-  return (
-    <section className={s.setup}>
-      <h2>Match settings</h2>
-      {(["rounds", "seconds"] as const).map((key) => {
-        const label = key === "rounds" ? "Rounds" : "Seconds per word";
-        const { min, max } = CLUEMOJI_LIMITS[key];
-        const adjust = (change: number) =>
-          save({ ...settings, [key]: settings[key] + change });
-        return (
-          <div key={key} className={s.rule}>
-            <label htmlFor={key}>
-              {key === "rounds" ? <Flag /> : <Timer />}
-              {label}
-              <b>{settings[key]}</b>
-            </label>
-            {host && (
-              <div>
-                <button
-                  aria-label={"Decrease " + label}
-                  disabled={settings[key] === min || match.busy}
-                  onClick={() => adjust(-1)}
-                >
-                  <Minus />
-                </button>
-                <input
-                  type="range"
-                  min={min}
-                  max={max}
-                  value={settings[key]}
-                  style={
-                    {
-                      "--fill":
-                        (100 * (settings[key] - min)) / (max - min) + "%",
-                    } as CSSProperties
-                  }
-                  id={key}
-                  disabled={match.busy}
-                  onChange={(e) =>
-                    setDraft({ ...settings, [key]: e.target.valueAsNumber })
-                  }
-                  onPointerUp={() => save()}
-                  onPointerCancel={() => setDraft(undefined)}
-                  onKeyUp={() => save()}
-                  onBlur={() => save()}
-                />
-                <button
-                  aria-label={"Increase " + label}
-                  disabled={settings[key] === max || match.busy}
-                  onClick={() => adjust(1)}
-                >
-                  <Plus />
-                </button>
-              </div>
-            )}
-          </div>
-        );
-      })}
-      {host ? (
-        <button
-          className={s.primary}
-          disabled={match.busy}
-          onClick={() => void match.submit({ type: "start" })}
-        >
-          Start match <ArrowRight />
-        </button>
-      ) : (
-        <p>Waiting for {owner?.name ?? "the host"} to start…</p>
-      )}
-    </section>
   );
 }
 
@@ -421,11 +326,9 @@ function Results({ state, match }: PanelProps) {
         )}
         <Scores state={state} round={!finished} />
         {finished ? (
-          !room.matchmade && (
-            <button className={s.primary} onClick={onBackToRoom}>
-              Return to room <ArrowRight />
-            </button>
-          )
+          <button className={s.primary} onClick={onBackToRoom}>
+            {room.matchmade ? "Back to game" : "Back to room"} <ArrowRight />
+          </button>
         ) : (
           <p>
             {state.round === state.settings.rounds
@@ -439,7 +342,7 @@ function Results({ state, match }: PanelProps) {
   );
 }
 
-export default function Cluemoji({ userId, room }: GameComponentProps) {
+export default function Cluemoji({ userId }: GameComponentProps) {
   const match = useMatch(userId);
   const { state, error } = match;
   const screen = useViewport();
@@ -462,11 +365,7 @@ export default function Cluemoji({ userId, room }: GameComponentProps) {
               </h2>
               <Scores state={state} solves={match.solves} />
             </aside>
-            {state.phase === "setup" ? (
-              <Setup key={room.ownerId} state={state} match={match} />
-            ) : (
-              <Puzzle state={state} match={match} />
-            )}
+            <Puzzle state={state} match={match} />
             <Chat notices={state.notices} />
           </div>
         ) : (

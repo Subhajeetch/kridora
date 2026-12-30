@@ -1,5 +1,5 @@
 import {
-  CLUEMOJI_LIMITS,
+  gameSettings,
   cluemojiActionSchema,
   emptySchema,
   type CluemojiReply,
@@ -982,13 +982,10 @@ export const cluemojiGameModule: ServerGameModule<Game> = {
   slug: "cluemoji",
   eventPrefix: "cluemoji",
   stateEvent: "cluemoji:state",
-  createInitialState(players, matchedRoomCode) {
+  createInitialState(players, matchedRoomCode, settings) {
     const s: Game = {
-      phase: "setup",
-      settings: {
-        rounds: CLUEMOJI_LIMITS.rounds.initial,
-        seconds: CLUEMOJI_LIMITS.seconds.initial,
-      },
+      phase: "playing",
+      settings: gameSettings("cluemoji", settings),
       players: players.map(({ userId }) => ({ userId, score: 0, gained: 0 })),
       round: 0,
       turn: "",
@@ -999,7 +996,7 @@ export const cluemojiGameModule: ServerGameModule<Game> = {
       notices: [],
       deadline: 0,
     };
-    if (s.matched) next(s, Date.now());
+    next(s, Date.now());
     return s;
   },
   getOutcome: outcome,
@@ -1061,16 +1058,6 @@ export const cluemojiGameModule: ServerGameModule<Game> = {
       s.notices.push({ userId: user.id, name, timestamp: now, round: s.round });
       if (s.notices.length > 40) s.notices.shift();
       if (solved(s, ctx.players)) reveal(s, now);
-    } else {
-      if (s.matched || ctx.matchmade || ctx.ownerId !== user.id)
-        throw new ApiError(
-          "FORBIDDEN",
-          "Only the room owner can set up a private match.",
-        );
-      if (s.phase !== "setup")
-        throw new ApiError("CONFLICT", "The match has started.");
-      if (input.type === "settings") s.settings = input.settings;
-      else next(s, now);
     }
     ctx.setState(s);
     ctx.broadcastState();
@@ -1084,7 +1071,6 @@ export const cluemojiGameModule: ServerGameModule<Game> = {
   async onTick(ctx, now) {
     const s = ctx.state;
     if (s.players.length < 2) return ctx.endMatch();
-    if (s.phase === "setup") return;
     if (s.phase === "finished") {
       if (s.deadline && now >= s.deadline) {
         s.deadline = 0;
@@ -1102,16 +1088,14 @@ export const cluemojiGameModule: ServerGameModule<Game> = {
       if (s.phase === "playing") reveal(s, s.deadline);
       else if (s.round < s.settings.rounds) next(s, s.deadline);
       else {
-        // Matched rooms close on completion. Show the totals first.
         s.phase = "finished";
-        s.deadline = s.matched ? now + 6000 : 0;
+        s.deadline = 0;
         break;
       }
     }
     ctx.setState(s);
     ctx.broadcastState();
-    if (s.phase === "finished" && !s.matched)
-      await ctx.completeMatch(outcome(s));
+    if (s.phase === "finished") await ctx.completeMatch(outcome(s));
     else await ctx.persistState();
   },
 };

@@ -26,8 +26,6 @@ export const DRAW_DEFAULTS: DrawSettings = {
 const turn = z.uuid();
 const message = z.string().trim().min(1).max(ROOM_CHAT_MAX_LENGTH);
 export const drawActionSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("settings"), settings: drawSettingsSchema }),
-  z.strictObject({ type: z.literal("start") }),
   z.strictObject({
     type: z.literal("pick"),
     turn,
@@ -185,7 +183,7 @@ export type DrawUpdate =
 
 export interface DrawView {
   settings: DrawSettings;
-  phase: "setup" | "choose" | "play" | "reveal" | "finished";
+  phase: "choose" | "play" | "reveal" | "finished";
   players: DrawPlayer[];
   round: number;
   turn: string;

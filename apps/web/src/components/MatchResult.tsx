@@ -80,7 +80,7 @@ export function MatchResult({ result }: { result: MatchEndedEvent }) {
               dismissResult();
             }}
           >
-            <ArrowLeft /> Back to lobby
+            <ArrowLeft /> Back to game
           </Button>
         </DialogContent>
       </Dialog>

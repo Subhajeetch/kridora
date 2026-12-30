@@ -12,13 +12,11 @@ import {
   type BusinessEventNotice,
   type BusinessPlayer,
   type BusinessState,
-  type BusinessUpdateSettingsPayload,
 } from "@kridora/shared";
 import confetti from "canvas-confetti";
 import {
   ArrowLeft,
   ArrowUp,
-  Crown,
   Dices,
   Gavel,
   Building2,
@@ -57,7 +55,6 @@ import {
 import { JailTrapPopup, type JailTrapEffect } from "./components/JailTrapPopup";
 import { PlayerSeatCard } from "./components/PlayerSeatCard";
 import { TilePriceTag } from "./components/TilePriceTag";
-import { isSafeAvatarUrl } from "./utils";
 
 function getGridCoords(index: number): { gridRow: number; gridColumn: number } {
   if (index === 0) return { gridRow: 8, gridColumn: 1 };
@@ -169,8 +166,7 @@ function isSameBusinessState(a: BusinessState, b: BusinessState): boolean {
 const GAME_OVER_MODAL_DELAY_MS = 1200;
 
 export default function BusinessGame({ userId }: GameComponentProps) {
-  const { onBackToRoom, onLeaveRoom, isLeaving, roomCode, room, isSpectator } =
-    useInGameRoom();
+  const { onBackToRoom, roomCode, room, isSpectator } = useInGameRoom();
   const { isMuted, toggleMute } = useGameAudio();
 
   const [state, setState] = useState<BusinessState | null>(null);
@@ -516,32 +512,6 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         )
       )
         openSheet(null);
-
-      if (next.phase === "setup") {
-        clearTurnAnimationTimers();
-        clearNoticeTimers();
-        clearEffectTimers();
-        clearGameOverTimer();
-        lastRollIdRef.current = null;
-        lastNoticeIdRef.current = null;
-        lastTxTimestampRef.current = null;
-        isAnimatingTurnRef.current = false;
-        celebratedGameOverRef.current = false;
-        setState(next);
-        setShowGameOverModal(false);
-        setVisualPositions({});
-        setHoppingState(null);
-        setDiceTrigger(null);
-        setIsAnimatingTurn(false);
-        setAnimatingRollerId(null);
-        setActiveNotice(null);
-        openSheet(null);
-        setCashPopupsByPlayer({});
-        setTileBuyEffects({});
-        setJailEffects({});
-        setSetCompleteEffects({});
-        return;
-      }
 
       const roll = next.lastRoll;
 
@@ -908,10 +878,6 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         setIsAnimatingTurn(false);
         setAnimatingRollerId(null);
 
-        if (committed.phase === "setup") {
-          return;
-        }
-
         // Snap tokens & atomically commit cash, netWorth, rank, jail, turn indicator, and phase!
         const snapped: Record<string, number> = {};
         for (const p of committed.players) {
@@ -1121,7 +1087,6 @@ export default function BusinessGame({ userId }: GameComponentProps) {
     [
       checkCelebrations,
       openSheet,
-      clearEffectTimers,
       clearGameOverTimer,
       clearNoticeTimers,
       clearTurnAnimationTimers,
@@ -1180,21 +1145,6 @@ export default function BusinessGame({ userId }: GameComponentProps) {
     },
     [applyIncomingState],
   );
-
-  const updateSettings = useCallback(
-    (patch: BusinessUpdateSettingsPayload) => {
-      void request("business:update-settings", patch)
-        .then((next) => applyIncomingState(next, false))
-        .catch(() => undefined);
-    },
-    [applyIncomingState],
-  );
-
-  const startMatch = useCallback(() => {
-    void request("business:start-match", {})
-      .then((next) => applyIncomingState(next, false))
-      .catch(() => undefined);
-  }, [applyIncomingState]);
 
   const activePlayer = state ? (state.players[state.turnIndex] ?? null) : null;
   const isMyTurn = activePlayer?.userId === userId;
@@ -1288,231 +1238,6 @@ export default function BusinessGame({ userId }: GameComponentProps) {
         className={`${styles.arenaBg} flex h-dvh w-screen items-center justify-center font-extrabold text-white`}
       >
         Loading Business Board...
-      </div>
-    );
-  }
-
-  // SETUP SCREEN (Host configures; Guests see clean Host PFP waiting card)
-  if (state.phase === "setup") {
-    const isHost = room.ownerId === userId;
-    const hostPlayer =
-      state.players.find((p) => p.userId === room.ownerId) ??
-      state.players[0] ??
-      null;
-    const hostAvatar = isSafeAvatarUrl(hostPlayer?.avatarUrl)
-      ? hostPlayer.avatarUrl
-      : null;
-
-    return (
-      <div
-        className={`${styles.arenaBg} flex min-h-dvh w-full flex-col justify-between text-white`}
-      >
-        <div className="flex flex-1 items-center justify-center p-4">
-          {isHost ? (
-            <div className="w-full max-w-md space-y-5 rounded-3xl border border-white/15 bg-[#2a2832]/95 p-6 shadow-2xl backdrop-blur-xl">
-              <div
-                className={
-                  isSpectator
-                    ? "hidden"
-                    : "flex items-center justify-between border-b border-white/10 pb-3"
-                }
-              >
-                <button
-                  type="button"
-                  onClick={onBackToRoom}
-                  className="flex cursor-pointer items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold text-slate-200 transition hover:bg-white/15"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Room</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onLeaveRoom}
-                  disabled={isLeaving}
-                  className="cursor-pointer text-xs font-bold text-rose-300 transition hover:text-rose-200"
-                >
-                  {isLeaving ? "Leaving…" : "Leave"}
-                </button>
-              </div>
-
-              <div className="space-y-1 text-center">
-                <h1 className="text-2xl font-black tracking-tight text-white">
-                  Business Setup
-                </h1>
-                <p className="text-xs text-slate-300">
-                  Choose match goal & starting cash (2–4 players)
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-300">
-                  Target Net Worth to Win
-                </label>
-                <div className="grid grid-cols-4 gap-2">
-                  {([3000, 5000, 7000, 10000] as const).map((goal) => (
-                    <button
-                      key={goal}
-                      type="button"
-                      onClick={() => updateSettings({ targetNetWorth: goal })}
-                      className={`cursor-pointer rounded-2xl border py-2.5 text-xs font-black transition active:scale-95 ${
-                        state.settings.targetNetWorth === goal
-                          ? "border-[#8ee04e] bg-[#8ee04e]/20 text-[#8ee04e]"
-                          : "border-white/10 bg-white/5 text-slate-300 hover:border-white/20"
-                      }`}
-                    >
-                      ${(goal / 1000).toFixed(0)}k
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-300">
-                  Starting Cash
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {([1000, 1500, 2000] as const).map((cash) => (
-                    <button
-                      key={cash}
-                      type="button"
-                      onClick={() => updateSettings({ startingCash: cash })}
-                      className={`cursor-pointer rounded-2xl border py-2.5 text-xs font-black transition active:scale-95 ${
-                        state.settings.startingCash === cash
-                          ? "border-[#38bdf8] bg-[#1885f2]/25 text-sky-300"
-                          : "border-white/10 bg-white/5 text-slate-300 hover:border-white/20"
-                      }`}
-                    >
-                      ${cash.toLocaleString()}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-300">
-                  Players ({state.players.length}/4)
-                </div>
-                <div className="space-y-1.5">
-                  {state.players.map((p) => (
-                    <div
-                      key={p.userId}
-                      className="flex items-center justify-between rounded-2xl bg-white/8 px-3.5 py-2"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          style={{ backgroundColor: p.color }}
-                          className="h-3.5 w-3.5 rounded-full border-2 border-white shadow"
-                        />
-                        <span className="text-xs font-bold text-white">
-                          {p.username}
-                        </span>
-                        {p.userId === userId && (
-                          <span className="rounded-full bg-[#1885f2]/30 px-2 py-0.5 text-[9px] font-black text-sky-200">
-                            YOU
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-xs font-extrabold text-[#8ee04e]">
-                        ${state.settings.startingCash.toLocaleString()}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={startMatch}
-                className="w-full cursor-pointer rounded-2xl bg-[#1885f2] py-3.5 text-sm font-black uppercase tracking-wider text-white shadow-[0_4px_0_#1463bd] transition hover:brightness-105 active:translate-y-0.5"
-              >
-                Start Match
-              </button>
-            </div>
-          ) : (
-            <div className="w-full max-w-sm space-y-6 rounded-3xl border border-white/15 bg-[#2a2832]/95 p-6 text-center shadow-2xl backdrop-blur-xl">
-              <div
-                className={
-                  isSpectator
-                    ? "hidden"
-                    : "flex items-center justify-between border-b border-white/10 pb-3"
-                }
-              >
-                <button
-                  type="button"
-                  onClick={onBackToRoom}
-                  className="flex cursor-pointer items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold text-slate-200 transition hover:bg-white/15"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Room</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onLeaveRoom}
-                  disabled={isLeaving}
-                  className="cursor-pointer text-xs font-bold text-rose-300 transition hover:text-rose-200"
-                >
-                  {isLeaving ? "Leaving…" : "Leave"}
-                </button>
-              </div>
-
-              <div className="flex flex-col items-center gap-4 py-4">
-                <div className="relative">
-                  <div
-                    style={{
-                      borderColor: hostPlayer?.color ?? "#38bdf8",
-                    }}
-                    className="h-20 w-20 overflow-hidden rounded-full border-[3px] bg-slate-800 shadow-xl ring-4 ring-white/10 sm:h-24 sm:w-24"
-                  >
-                    {hostAvatar ? (
-                      <img
-                        src={hostAvatar}
-                        alt={hostPlayer?.username ?? "Host"}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div
-                        style={{
-                          backgroundColor: hostPlayer?.color ?? "#1885f2",
-                        }}
-                        className="flex h-full w-full items-center justify-center text-2xl font-black text-white"
-                      >
-                        {hostPlayer?.username.slice(0, 2).toUpperCase() ?? "H"}
-                      </div>
-                    )}
-                  </div>
-                  <span className="absolute -top-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-md">
-                    <Crown className="h-4 w-4" />
-                  </span>
-                </div>
-
-                <div className="space-y-1.5">
-                  <p className="text-base font-extrabold text-white sm:text-lg">
-                    Waiting for{" "}
-                    <span style={{ color: hostPlayer?.color ?? "#8ee04e" }}>
-                      {hostPlayer?.username ?? "host"}
-                    </span>{" "}
-                    to start…
-                  </p>
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-white/8 px-3 py-1 text-[11px] font-bold text-slate-300">
-                    <span className="h-2 w-2 rounded-full bg-[#8ee04e] animate-pulse" />
-                    <span>{state.players.length} players ready</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {!isSpectator && roomChat.canChat && (
-          <BusinessChatBar
-            messages={roomChat.messages}
-            activePopup={roomChat.latestPopup}
-            currentUserId={userId}
-            playerColors={playerColors}
-            error={roomChat.error}
-            onSendMessage={(text) => void roomChat.sendMessage(text)}
-          />
-        )}
       </div>
     );
   }
@@ -1859,7 +1584,12 @@ export default function BusinessGame({ userId }: GameComponentProps) {
       )}
 
       {state.phase === "game_over" && showGameOverModal && (
-        <Standings state={state} userId={userId} onBack={onBackToRoom} />
+        <Standings
+          matchmade={room.matchmade}
+          state={state}
+          userId={userId}
+          onBack={onBackToRoom}
+        />
       )}
     </div>
   );

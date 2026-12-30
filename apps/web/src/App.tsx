@@ -70,7 +70,8 @@ function RouteFallback() {
 function AppRoutes() {
   const { activeRoom, matchResult } = useRealtime();
   const { data: session } = authClient.useSession();
-  if (matchResult) return <MatchResult result={matchResult} />;
+  if (matchResult && !activeRoom?.matchmade)
+    return <MatchResult result={matchResult} />;
   if (activeRoom?.watchingFriend && session)
     return <SpectatorGame room={activeRoom} userId={session.user.id} />;
   if (activeRoom?.matchmade)

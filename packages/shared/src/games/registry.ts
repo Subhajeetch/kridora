@@ -22,13 +22,13 @@ export const GAME_DEFINITIONS = {
     minPlayers: 2,
     maxPlayers: 10,
     isBeta: true,
-    requirements: { allPlayersReady: true, allPlayersConnected: true },
+    requirements: { allPlayersReady: false, allPlayersConnected: true },
     genre: ["Word game", "Puzzle", "Party"],
     difficulty: "Easy",
     banner: "/games/banners/cluemoji.webp",
     overview: [
       "What do a red square and a globe have in common? Think red planet and you’ve got Mars. Sometimes you’ll join the pictures into a word. Other times they’ll describe a place, a person or a thing.",
-      "Everyone gets the same clue at once. Play starts a 25-round match with 45 seconds per word. In a private room the host can choose 15–50 rounds and 25–90 seconds. A round wraps up early when everyone online has solved it.",
+      "Everyone gets the same clue at once. Choose 15–50 rounds and 25–90 seconds per word in Create room or under Play → Advanced. The defaults are 25 rounds and 45 seconds. A round wraps up early when everyone online has solved it.",
     ],
     howToPlay: [
       {
@@ -90,7 +90,7 @@ export const GAME_DEFINITIONS = {
         url: "/games/ss/cluemoji/settings.webp",
         title: "Set the pace",
         caption:
-          "Pick the number of rounds and the time per word in a private room.",
+          "Pick the number of rounds and the time per word before starting.",
       },
     ],
   },
@@ -105,13 +105,13 @@ export const GAME_DEFINITIONS = {
     minPlayers: 2,
     maxPlayers: 10,
     isBeta: false,
-    requirements: { allPlayersReady: true, allPlayersConnected: true },
+    requirements: { allPlayersReady: false, allPlayersConnected: true },
     genre: ["Drawing", "Word game", "Party", "Guessing"],
     difficulty: "Easy",
     banner: "/games/banners/draw-n-guess.webp",
     overview: [
       "A few circles and a wobbly line might be all it takes. Each round, everyone gets a turn to give clues. Pick a word in private, then draw it live or tell the group what it does, where it lives or how it feels.",
-      "Play starts a three-round match with three choices and two minutes per turn. A letter appears at 40 seconds and another at 80 seconds. In a private room, the host can also change the pace, stick to one clue style or allow your own words.",
+      "The default game has three rounds, three choices and two minutes per turn, with hints at 40 and 80 seconds. Use Create room or Play → Advanced to change the pace, clue style and word choices.",
     ],
     howToPlay: [
       {
@@ -186,7 +186,7 @@ export const GAME_DEFINITIONS = {
         url: "/games/ss/draw-n-guess/settings.webp",
         title: "Match settings",
         caption:
-          "Set the pace, choose a clue style and allow custom words in a private room.",
+          "Set the pace, choose a clue style and allow custom words before starting.",
       },
     ],
   },
@@ -202,7 +202,7 @@ export const GAME_DEFINITIONS = {
     minPlayers: 2,
     maxPlayers: 4,
     isBeta: true,
-    requirements: { allPlayersReady: true, allPlayersConnected: true },
+    requirements: { allPlayersReady: false, allPlayersConnected: true },
     genre: ["Sports", "3D", "Turn-Based", "Multiplayer"],
     difficulty: "Easy to learn",
     overview: [
@@ -263,7 +263,7 @@ export const GAME_DEFINITIONS = {
     minPlayers: 2,
     maxPlayers: 8,
     isBeta: true,
-    requirements: { allPlayersReady: true, allPlayersConnected: true },
+    requirements: { allPlayersReady: false, allPlayersConnected: true },
     genre: [
       "AI Narrative",
       "Interactive Story",
@@ -339,7 +339,7 @@ export const GAME_DEFINITIONS = {
     minPlayers: 2,
     maxPlayers: 4,
     isBeta: false,
-    requirements: { allPlayersReady: true, allPlayersConnected: true },
+    requirements: { allPlayersReady: false, allPlayersConnected: true },
     genre: [
       "Classic Board Game",
       "Turn-Based",
@@ -438,7 +438,7 @@ export const GAME_DEFINITIONS = {
     minPlayers: 2,
     maxPlayers: 4,
     isBeta: false,
-    requirements: { allPlayersReady: true, allPlayersConnected: true },
+    requirements: { allPlayersReady: false, allPlayersConnected: true },
     genre: ["Board Game", "Strategy", "Multiplayer"],
     difficulty: "Easy",
     overview: [
@@ -451,7 +451,7 @@ export const GAME_DEFINITIONS = {
         step: 1,
         title: "Set up the game",
         description:
-          "Play uses the default starting cash and net worth goal. In a private room, the host can change both.",
+          "Choose starting cash and a net worth goal under Play → Advanced or Create room.",
       },
       {
         step: 2,
@@ -544,7 +544,7 @@ export const GAME_DEFINITIONS = {
     minPlayers: 2,
     maxPlayers: 8,
     isBeta: true,
-    requirements: { allPlayersReady: true, allPlayersConnected: true },
+    requirements: { allPlayersReady: false, allPlayersConnected: true },
     genre: [
       "2D Shooter",
       "Multiplayer Action",
@@ -555,7 +555,7 @@ export const GAME_DEFINITIONS = {
     overview: [
       "Fight for the last life in Canopy Rift, a jungle arena for two to eight players.",
       "Use your jetpack to cross the falls and reach weapons on the upper ledges. Switch to a sidearm when your magazine runs dry.",
-      "Play uses the standard rules. In a private room, the host can adjust them. A longer respawn shield gives you time to escape, while unlimited fuel keeps the fight in the air.",
+      "Set your rules in Create room or Play → Advanced. A longer respawn shield gives you time to escape, while unlimited fuel keeps the fight in the air.",
     ],
     howToPlay: [
       {
@@ -585,9 +585,9 @@ export const GAME_DEFINITIONS = {
     ],
     rulesSummary: [
       "Each player starts with the same number of lives, from 5 to 30.",
-      "In a private room, the host can change the respawn delay, shield duration and starting grenades.",
+      "Respawn delay, shield duration and starting grenades are set before the match.",
       "Health regeneration and unlimited jetpack fuel are optional.",
-      "Changing the rules in a private room clears everyone’s confirmation.",
+      "You have 15 seconds to choose your character. The match starts automatically with your current pick.",
     ],
     controls: [
       { key: "W / Space / Up", action: "Engage Jetpack Boost" },
@@ -624,7 +624,7 @@ export const GAME_DEFINITIONS = {
         url: "/games/ss/pocket-war/loadout.webp",
         title: "Choose your fighter",
         caption:
-          "Compare weapons, health and jetpack time before you confirm your pick.",
+          "Compare weapons, health and jetpack time during character selection.",
       },
     ],
   },

@@ -24,7 +24,7 @@ export const POCKET_WAR_LIMITS = {
   STARTING_LIVES: 5,
   RESPAWN_DELAY_MS: 3000,
   SPAWN_PROTECTION_MS: 2200,
-  SETUP_COUNTDOWN_MS: 3000,
+  SETUP_COUNTDOWN_MS: 15000,
   SOLO_WAIT_GRACE_MS: 180_000,
   KILL_FEED_TTL_MS: 2000,
   HEALTH_REGEN_DELAY_MS: 6000,
@@ -769,7 +769,6 @@ export interface PocketWarPlayer {
   userId: string;
   username: string;
   characterId: PocketWarCharacterId;
-  isReady: boolean;
   /** True once the player explicitly leaves the active or finished match while remaining in the room. */
   leftMatch?: boolean;
   isAlive: boolean;
@@ -926,23 +925,8 @@ export const pocketWarActionPayloadSchema = z.discriminatedUnion("type", [
     characterId: z.enum(["rex", "nova"]),
   }),
   z.object({
-    type: z.literal("toggle_ready"),
-    isReady: z.boolean(),
-  }),
-  z.object({
-    type: z.literal("select_map"),
-    mapId: z.enum(["emerald_falls"]),
-  }),
-  z.object({ type: z.literal("set_rules"), rules: pocketWarRulesSchema }),
-  z.object({
-    type: z.literal("force_start"),
-  }),
-  z.object({
     type: z.literal("send_chat"),
     text: z.string().min(1).max(POCKET_WAR_LIMITS.MAX_CHAT_LENGTH),
-  }),
-  z.object({
-    type: z.literal("play_again"),
   }),
   z.object({
     type: z.literal("leave_match"),

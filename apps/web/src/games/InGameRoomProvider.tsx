@@ -36,7 +36,7 @@ export function InGameRoomProvider({
       userId,
       game,
       isSpectator: !room.players.some((p) => p.userId === userId),
-      roomCode: room.code,
+      roomCode: room.matchmade && room.gameStatus === "ended" ? "" : room.code,
       playerCount: room.players.length,
       maxPlayers: room.maxPlayers,
       onBackToRoom,

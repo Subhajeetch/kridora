@@ -45,14 +45,19 @@ export function RestoreMatch() {
 
 export function MatchedGamePage({ room }: { room: RoomSnapshot }) {
   const { data: session } = authClient.useSession();
-  const { connection } = useRealtime();
+  const { connection, dismissResult } = useRealtime();
   const fullscreenElement = useFullscreenElement();
   const game = getGameDefinition(room.gameSlug);
   const Game = gameComponents[room.gameSlug];
   const [confirm, setConfirm] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const askToLeave = useCallback(() => setConfirm(true), []);
   const navigate = useNavigate();
+  const finished = room.gameStatus === "ended";
+  const askToLeave = useCallback(() => {
+    if (!finished) return setConfirm(true);
+    void navigate("/" + room.gameSlug, { replace: true });
+    dismissResult();
+  }, [finished, dismissResult, navigate, room.gameSlug]);
   const { pathname } = useLocation();
   const path = `/${room.gameSlug}/play`;
   useEffect(() => {
@@ -89,7 +94,7 @@ export function MatchedGamePage({ room }: { room: RoomSnapshot }) {
             <Game room={room} userId={session.user.id} />
           </Suspense>
         </GameErrorBoundary>
-        {connection !== "connected" && (
+        {!finished && connection !== "connected" && (
           <div
             role="status"
             className="absolute top-4 left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-sm text-amber-200 shadow-lg"
@@ -98,7 +103,7 @@ export function MatchedGamePage({ room }: { room: RoomSnapshot }) {
           </div>
         )}
       </main>
-      <Dialog open={confirm} onOpenChange={setConfirm}>
+      <Dialog open={confirm && !finished} onOpenChange={setConfirm}>
         <DialogContent container={fullscreenElement ?? document.body}>
           <DialogTitle className="font-display text-xl font-bold">
             Leave this match?

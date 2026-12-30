@@ -37,7 +37,16 @@ test("solver chat stays private through results and a departing drawer forfeits 
   const visitor = await connect(t, guest);
   const member = await connect(t, account);
   const observer = await connect(t, await login());
-  const { code } = (await host.send("room:create", { gameSlug })).data;
+  const settings = {
+    rounds: 1,
+    custom: true,
+    hints: 2,
+    choices: 3,
+    seconds: 120,
+    mode: "either",
+  };
+  const { code } = (await host.send("room:create", { gameSlug, settings }))
+    .data;
   for (const player of [member, observer, visitor]) {
     assert.ok((await player.send("room:join", { code })).ok);
     await player.send("room:set-ready", { ready: true });
@@ -46,16 +55,7 @@ test("solver chat stays private through results and a departing drawer forfeits 
   const blocked = await host.send("room:chat-send", { text: "example.com" });
   assert.equal(blocked.error.code, "VALIDATION_ERROR");
   assert.match(blocked.error.message, /Links/);
-  const settings = (await read(host)).settings;
-  assert.ok(
-    (
-      await send(host, {
-        type: "settings",
-        settings: { ...settings, custom: true, rounds: 1 },
-      })
-    ).ok,
-  );
-  assert.ok((await send(host, { type: "start" })).ok);
+  assert.deepEqual((await read(host)).settings, settings);
   const { turn, choices } = await read(host);
   assert.equal(choices.length, 3);
   assert.deepEqual((await read(member)).choices, []);
@@ -236,7 +236,7 @@ test("matched games keep guest room messages separate from guesses and solver ch
   assert.equal(s.settings.seconds, 120);
   assert.equal(
     (await send(artist, { type: "start" })).error.code,
-    "MATCH_RESTRICTED",
+    "VALIDATION_ERROR",
   );
   assert.ok(
     (await send(solver, { type: "room", turn: s.turn, text: "Good luck!" })).ok,
@@ -313,7 +313,6 @@ test("private rooms seat 10 players and reject an 11th player seat", async (t) =
     "ROOM_FULL",
   );
   assert.ok((await clients[0].send("room:start")).ok);
-  assert.ok((await send(clients[0], { type: "start" })).ok);
   const started = await read(clients[0]);
   assert.equal(started.phase, "choose");
   assert.equal(started.players.length, 10);

@@ -1,3 +1,5 @@
+import { validateSettings } from "./settings";
+import { POCKET_WAR_LIMITS } from "@kridora/shared/games/pocket-war";
 import { assignRoom, POOL } from "../realtime/routing";
 import { createMatch, findUserByNumericId, getBlockState } from "@kridora/db";
 import {
@@ -5,6 +7,7 @@ import {
   EMPTY_ROOM_CLOSE_DELAY_MS,
   evaluateStartRequirements,
   getGameDefinition,
+  gameSettingsSchemas,
   isGameEnabled,
   OWNER_TRANSFER_DELAY_MS,
   PLAYER_DISCONNECT_GRACE_MS,
@@ -146,6 +149,36 @@ export class RoomManager {
           });
         }
       }
+      if (!room.settings) {
+        // Upgrade rooms saved before rules were moved out of the game.
+        const previous = room.gameState as {
+          settings?: Record<string, unknown>;
+          phase?: string;
+          setupCountdownEndsAt?: number | null;
+        } | null;
+        const defaults = validateSettings(room.gameSlug);
+        const selected = previous?.settings;
+        const restored = selected
+          ? Object.fromEntries(
+              Object.keys(defaults).map((k) => [k, selected[k]]),
+            )
+          : defaults;
+        room.settings =
+          gameSettingsSchemas[room.gameSlug].safeParse(restored).data ??
+          defaults;
+        if (room.status === "in_progress" && previous?.phase === "setup") {
+          if (room.gameSlug === "pocket-war") {
+            previous.setupCountdownEndsAt ??=
+              Date.now() + POCKET_WAR_LIMITS.SETUP_COUNTDOWN_MS;
+          } else {
+            room.gameState = getServerGameModule(
+              room.gameSlug,
+            ).createInitialState(room.players, undefined, room.settings);
+          }
+          this.dirty.add(room);
+        }
+      }
+      room.settingsVersion ??= 0;
       room.gameStatus ??= room.matchCompleted
         ? "ended"
         : room.status === "in_progress"
@@ -442,6 +475,7 @@ export class RoomManager {
         gameModule.isMatchEnded?.(room.gameState) &&
         gameModule.getOutcome
       ) {
+        this.broadcaster.broadcastGameState(room);
         this.broadcaster.completeMatch(
           room,
           gameModule.getOutcome(room.gameState),
@@ -697,7 +731,7 @@ export class RoomManager {
     );
   }
 
-  createRoom(user: SocketUser, slug: string): RoomSnapshot {
+  createRoom(user: SocketUser, slug: string, settings?: unknown): RoomSnapshot {
     if (!isGameEnabled(this.appEnv, slug)) {
       throw new ApiError("GAME_NOT_FOUND", "This game is not available.");
     }
@@ -718,7 +752,7 @@ export class RoomManager {
       );
     }
 
-    const room = this.newRoom(slug, code, [user], false);
+    const room = this.newRoom(slug, code, [user], false, settings);
     this.inviteToRoom.set(room.inviteToken, code);
     this.registerRoom(room);
     return this.toSnapshot(room);
@@ -729,6 +763,7 @@ export class RoomManager {
     code: string,
     users: SocketUser[],
     matchmade: boolean,
+    settings?: unknown,
   ): InternalRoom {
     const now = Date.now();
     const players: RoomPlayer[] = users.map((user) => ({
@@ -747,6 +782,8 @@ export class RoomManager {
       code,
       inviteToken: matchmade ? "" : generateSecureToken(18),
       gameSlug: slug,
+      settings: validateSettings(slug, settings),
+      settingsVersion: 0,
       ownerId: users[0]!.id,
       matchmade,
       status: "lobby",
@@ -774,7 +811,11 @@ export class RoomManager {
     this.broadcastRoomState(room);
   }
 
-  async startMatchedGame(slug: GameSlug, users: SocketUser[]): Promise<void> {
+  async startMatchedGame(
+    slug: GameSlug,
+    users: SocketUser[],
+    settings?: unknown,
+  ): Promise<void> {
     const def = getGameDefinition(slug);
     if (
       !isGameEnabled(this.appEnv, slug) ||
@@ -791,6 +832,7 @@ export class RoomManager {
       crypto.randomUUID().toUpperCase(),
       users,
       true,
+      settings,
     );
     const check = evaluateStartRequirements(def, room);
     if (!check.canStart) {
@@ -804,7 +846,7 @@ export class RoomManager {
         gameSlug: slug,
         roomCode: room.code,
         playerIds: users.map((user) => user.id),
-        settings: { matchmade: true },
+        settings: { ...room.settings, matchmade: true },
       }),
     );
     const gameModule = getServerGameModule(slug);
@@ -821,7 +863,11 @@ export class RoomManager {
           "A player disconnected before the match started.",
         );
       }
-      room.gameState = gameModule.createInitialState(room.players, room.code);
+      room.gameState = gameModule.createInitialState(
+        room.players,
+        room.code,
+        room.settings,
+      );
     } catch (error) {
       gameModule.onRoomDestroyed?.(room.code);
       this.broadcaster.abandonMatch(room.matchId);
@@ -1270,6 +1316,46 @@ export class RoomManager {
     return this.toSnapshot(room);
   }
 
+  updateSettings(
+    userId: string,
+    input: { gameSlug: string; settingsVersion: number; settings: unknown },
+  ): RoomSnapshot {
+    const room = this.getRequiredRoomForUser(userId);
+    if (room.matchmade)
+      throw new ApiError(
+        "MATCH_RESTRICTED",
+        "Rules are locked for matched games.",
+      );
+    if (room.ownerId !== userId)
+      throw new ApiError(
+        "NOT_ROOM_OWNER",
+        "Only the room owner can edit settings.",
+      );
+    if (room.status !== "lobby")
+      throw new ApiError(
+        "ROOM_IN_PROGRESS",
+        "Wait until the match ends to edit settings.",
+      );
+    if (this.starting.has(room))
+      throw new ApiError("ROOM_BUSY", "This room is already starting.");
+    if (
+      room.gameSlug !== input.gameSlug ||
+      room.settingsVersion !== input.settingsVersion
+    )
+      throw new ApiError(
+        "STALE_GAME_SETTINGS",
+        "The game or settings changed. Reopen settings to see the latest rules.",
+      );
+    const settings = validateSettings(room.gameSlug, input.settings);
+    if (JSON.stringify(settings) !== JSON.stringify(room.settings)) {
+      room.settings = settings;
+      room.settingsVersion++;
+      for (const p of room.players) p.isReady = p.userId === room.ownerId;
+      this.broadcastRoomState(room);
+    }
+    return this.toSnapshot(room);
+  }
+
   changeGame(userId: string, newSlug: string): RoomSnapshot {
     const room = this.getRequiredRoomForUser(userId);
     if (room.ownerId !== userId) {
@@ -1302,6 +1388,8 @@ export class RoomManager {
     }
 
     room.gameSlug = newSlug;
+    room.settings = validateSettings(newSlug);
+    room.settingsVersion++;
     room.gameStatus = "idle";
     room.gameState = null;
     room.matchId = null;
@@ -1409,7 +1497,14 @@ export class RoomManager {
   private async reserveRoster(room: InternalRoom) {
     // D1 yields to other socket actions. Never start or pay a different roster
     // from the one recorded for the match.
-    const { gameSlug, ownerId, matchId: previousMatchId, status } = room;
+    const {
+      gameSlug,
+      settingsVersion,
+      ownerId,
+      matchId: previousMatchId,
+      status,
+    } = room;
+    const { allPlayersReady } = getGameDefinition(gameSlug).requirements;
     const roster = room.players.map(({ userId, connected, isReady }) => ({
       userId,
       connected,
@@ -1419,12 +1514,14 @@ export class RoomManager {
       createMatch(db, {
         gameSlug,
         roomCode: room.code,
+        settings: { ...room.settings },
         playerIds: roster.map((p) => p.userId),
       }),
     );
     if (
       this.rooms.get(room.code) !== room ||
       room.gameSlug !== gameSlug ||
+      room.settingsVersion !== settingsVersion ||
       room.ownerId !== ownerId ||
       room.status !== status ||
       room.matchId !== previousMatchId ||
@@ -1435,7 +1532,7 @@ export class RoomManager {
           !before ||
           before.userId !== p.userId ||
           before.connected !== p.connected ||
-          before.isReady !== p.isReady
+          (allPlayersReady && before.isReady !== p.isReady)
         );
       })
     ) {
@@ -1475,13 +1572,26 @@ export class RoomManager {
 
     const matchId = await this.createPrivateMatch(room);
     const gameModule = getServerGameModule(room.gameSlug);
+    try {
+      room.gameState = gameModule.createInitialState(
+        room.players,
+        undefined,
+        room.settings,
+      );
+    } catch (error) {
+      this.broadcaster.abandonMatch(matchId);
+      gameModule.onRoomDestroyed?.(room.code);
+      console.error("[rooms] Game initialization failed", error);
+      throw new ApiError(
+        "MATCH_START_FAILED",
+        "We couldn’t start the game. Try starting again.",
+      );
+    }
     room.status = "in_progress";
     room.gameStatus = "playing";
     room.matchId = matchId;
     room.matchCompleted = false;
     room.soloReturnAt = null;
-    room.gameState = gameModule.createInitialState(room.players);
-
     this.broadcastRoomState(room);
     this.broadcaster.broadcastGameState(room);
     return this.toSnapshot(room);
@@ -1586,6 +1696,8 @@ export class RoomManager {
       ownerId: room.ownerId,
       status: room.status,
       gameStatus: room.gameStatus,
+      settings: room.settings,
+      settingsVersion: room.settingsVersion,
       matchmade: room.matchmade ?? false,
       players: room.players,
       spectators: external ? [] : room.spectators,

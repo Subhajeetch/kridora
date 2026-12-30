@@ -6,14 +6,12 @@ export const CLUEMOJI_LIMITS = {
 } as const;
 
 const { rounds, seconds } = CLUEMOJI_LIMITS;
-const settings = z.strictObject({
+export const cluemojiSettingsSchema = z.strictObject({
   rounds: z.int().min(rounds.min).max(rounds.max),
   seconds: z.int().min(seconds.min).max(seconds.max),
 });
 
 export const cluemojiActionSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("settings"), settings }),
-  z.strictObject({ type: z.literal("start") }),
   z.strictObject({
     type: z.literal("guess"),
     turn: z.uuid(),
@@ -28,8 +26,8 @@ export const cluemojiActionSchema = z.discriminatedUnion("type", [
 export type CluemojiAction = z.infer<typeof cluemojiActionSchema>;
 export type CluemojiReply = "ok" | "correct" | "miss";
 export interface CluemojiView {
-  phase: "setup" | "playing" | "reveal" | "finished";
-  settings: z.infer<typeof settings>;
+  phase: "playing" | "reveal" | "finished";
+  settings: z.infer<typeof cluemojiSettingsSchema>;
   round: number;
   turn: string;
   category: string;

@@ -57,17 +57,17 @@ function fixture(t, count = 2) {
   t.after(() => game.onRoomDestroyed(ctx.roomCode));
   const act = (data, id = "host") =>
     game.handleAction({ ...ctx, user: { id } }, "action", data);
-  const rules = (patch, id) =>
-    act(
-      {
-        type: "set_rules",
-        rules: { ...pw.DEFAULT_POCKET_WAR_RULES, ...patch },
-      },
-      id,
+  const rules = (patch) =>
+    Object.assign(
+      state,
+      game.createInitialState(players, undefined, {
+        ...pw.DEFAULT_POCKET_WAR_RULES,
+        ...patch,
+      }),
     );
   const start = async () => {
-    await act({ type: "toggle_ready", isReady: true });
-    await act({ type: "force_start" });
+    now = state.setupCountdownEndsAt;
+    await game.onTick(ctx, now, 0);
     assert.equal(state.phase, "playing");
     game.onRoomDestroyed(ctx.roomCode);
     Object.assign(state.players.host, { x: 500, y: 200, aimAngle: 0 });
@@ -96,18 +96,32 @@ function fixture(t, count = 2) {
   };
   return { ctx, state, rules, act, start, send, tick };
 }
-test("owner rules enforce whole hearts, invalidate ready checks and persist across a rematch", async (t) => {
-  const { state, rules, act, start } = fixture(t);
-  assert.equal(state.settings.lives, 5);
-  await rules({ lives: 21 }, "guest");
-  for (const lives of [4, 31, 7.5, "8", null]) await rules({ lives });
-  await rules({ lives: 24, shieldMs: -1 });
-  assert.equal(state.settings.lives, 5);
-  await act({ type: "toggle_ready", isReady: true }, "guest");
-  await rules({ lives: 30, startingGrenades: 1, shieldMs: 0, respawnMs: 1000 });
-  assert.equal(state.players.guest.isReady, false);
+test("the server locks rules and starts with current or default characters after 15 seconds", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 100000 });
+  const { state, ctx, rules, act, start } = fixture(t);
+  for (const lives of [4, 31, 7.5, "8", null])
+    assert.throws(() => rules({ lives }));
+  assert.throws(() => rules({ lives: 24, shieldMs: -1 }));
+  rules({ lives: 30, startingGrenades: 1, shieldMs: 0, respawnMs: 1000 });
+  const initial = state.players.host.characterId;
+  const other = state.players.guest.characterId === "rex" ? "nova" : "rex";
+  const end = Date.now() + 15000;
+  assert.equal(state.setupCountdownEndsAt, end);
+  await act({ type: "select_character", characterId: other }, "guest");
+  for (const type of ["force_start", "toggle_ready", "set_rules"])
+    await assert.rejects(
+      act({ type, isReady: true, rules: pw.DEFAULT_POCKET_WAR_RULES }),
+      { code: "VALIDATION_ERROR" },
+    );
+  await game.onTick(ctx, end - 1, 0);
+  assert.equal(state.phase, "setup");
+  t.mock.timers.tick(15000);
+  await assert.rejects(act({ type: "select_character", characterId: "rex" }), {
+    code: "CONFLICT",
+  });
   await start();
-  await rules({ lives: 8 });
+  assert.equal(state.players.host.characterId, initial);
+  assert.equal(state.players.guest.characterId, other);
   assert.equal(state.settings.lives, 30);
   for (const p of Object.values(state.players)) {
     assert.equal(p.maxLives, 30);
@@ -115,11 +129,14 @@ test("owner rules enforce whole hearts, invalidate ready checks and persist acro
     assert.equal(p.bombsLeft, 1);
     assert.equal(p.invulnerableUntil, state.matchStartedAt);
   }
-  state.phase = "game_over";
-  await act({ type: "play_again" });
-  assert.equal(state.phase, "setup");
-  assert.equal(state.players.guest.livesLeft, 30);
-  assert.equal(state.players.host.bombsLeft, 1);
+  const rematch = game.createInitialState(ctx.players, undefined, {
+    ...pw.DEFAULT_POCKET_WAR_RULES,
+    lives: 30,
+    startingGrenades: 1,
+  });
+  assert.equal(rematch.phase, "setup");
+  assert.equal(rematch.players.guest.livesLeft, 30);
+  assert.equal(rematch.setupCountdownEndsAt, Date.now() + 15000);
 });
 test("throw waits for the correct movement, keeps its original aim and is not repeated", async (t) => {
   const { state, start, send, tick } = fixture(t);
@@ -485,4 +502,20 @@ test("pickup prompt carries the ground weapon and hides unavailable pickups", as
       pw.WEAPON_CATALOG[pad.kind.slice("weapon_".length)].iconPath,
     );
   }
+});
+
+test("departures during selection preserve the countdown or end an undersized game", async (t) => {
+  const trio = fixture(t, 3);
+  const deadline = trio.state.setupCountdownEndsAt;
+  game.onPlayerLeft(trio.state, "rival0");
+  assert.equal(trio.state.setupCountdownEndsAt, deadline);
+  await trio.start();
+  assert.equal(trio.state.players.rival0, undefined);
+  const pair = fixture(t);
+  let ended = false;
+  pair.ctx.endMatch = () => {
+    ended = true;
+  };
+  await pair.act({ type: "leave_match" }, "guest");
+  assert.ok(ended);
 });

@@ -256,6 +256,7 @@ export interface InputControlFrame {
 }
 
 export interface PhaserArenaBridge {
+  finish: () => void;
   setPaused: (paused: boolean) => void;
   setChatFocused: (focused: boolean) => void;
   setDebugOptions: (options: DebugOverlayOptions) => void;

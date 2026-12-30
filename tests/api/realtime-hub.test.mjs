@@ -93,6 +93,8 @@ test("simulations have independent failures and in-flight guards and stop on las
   const f = setup(t);
   for (const code of ["AAAA", "BBBB", "CCCC"]) f.seed(code, "pocket-war");
   const hub = await f.start();
+  t.mock.timers.tick(15000);
+  await f.fire(hub);
   const calls = [];
   const pending = Promise.withResolvers();
   t.mock.method(console, "error", () => {});
@@ -249,28 +251,23 @@ test("one durable result survives a failed D1 write, room destruction, duplicate
   assert.equal(f.alarm(), Date.now() + 8000);
 });
 
-test("setup and cancelled countdowns sleep, only live simulation saves a periodic checkpoint", async (t) => {
+test("character selection sleeps until the fixed deadline, only live simulation saves a periodic checkpoint", async (t) => {
   const f = setup(t);
   const seed = f.seed("PLAY", "pocket-war");
   seed.gameState = games["pocket-war"].createInitialState(seed.players);
   const hub = await f.start();
-  const ready = (id, isReady) =>
-    hub.webSocketMessage(
-      f.sockets.get("PLAY" + id),
-      JSON.stringify({
-        event: "pocket-war:action",
-        payload: { type: "toggle_ready", isReady },
-      }),
-    );
   assert.equal(hub.realtimeLoopTimer, null);
-  assert.equal(f.alarm(), null);
-  for (const id of "abc") await ready(id, true);
-  assert.ok(f.alarm() > Date.now());
-  await ready("b", false);
-  assert.equal(f.alarm(), null);
+  assert.equal(f.alarm(), Date.now() + 15000);
+  await hub.webSocketMessage(
+    f.sockets.get("PLAYb"),
+    JSON.stringify({
+      event: "pocket-war:action",
+      payload: { type: "select_character", characterId: "nova" },
+    }),
+  );
+  assert.equal(f.alarm(), Date.now() + 15000);
   await f.fire(hub);
   assert.equal(hub.realtimeLoopTimer, null);
-  await ready("b", true);
   t.mock.timers.tick(f.alarm() - Date.now());
   await f.fire(hub);
   assert.equal(hub.schedule.active.size, 1);

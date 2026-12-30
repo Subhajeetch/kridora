@@ -702,6 +702,7 @@ export async function mountPhaserArena(
     "(prefers-reduced-motion: reduce)",
   ).matches;
 
+  let finished = false;
   let debugOptions: DebugOverlayOptions = { ...initialDebug };
   let spectateTargetId: string | null = null;
   let cameraTrauma = 0;
@@ -1232,7 +1233,8 @@ export async function mountPhaserArena(
 
       input.stepAim(rawDt);
       const controlFrame = sampleControls();
-      netClient.flushMovementChange(controlFrame, nowPerf, nowEpoch);
+      if (!finished)
+        netClient.flushMovementChange(controlFrame, nowPerf, nowEpoch);
       this.accumulator += rawDt;
       let stepsRun = 0;
       while (this.accumulator >= POCKET_WAR_LIMITS.FIXED_DT && stepsRun < 5) {
@@ -1243,13 +1245,14 @@ export async function mountPhaserArena(
 
       netClient.setRenderRemainder(this.accumulator);
       const packetFlags = input.buildPacketFlags(controlFrame);
-      netClient.maybeSendInput(
-        controlFrame,
-        packetFlags,
-        nowPerf,
-        nowEpoch,
-        input.consumeShootEdgePressed(),
-      );
+      if (!finished)
+        netClient.maybeSendInput(
+          controlFrame,
+          packetFlags,
+          nowPerf,
+          nowEpoch,
+          input.consumeShootEdgePressed(),
+        );
 
       netClient.updateVisualSmoothing(rawDt);
       pool.step(rawDt);
@@ -1644,6 +1647,11 @@ export async function mountPhaserArena(
   }
 
   return {
+    finish: () => {
+      finished = true;
+      netClient.stop();
+      input.setPaused(true);
+    },
     setPaused: (paused) => {
       input.setPaused(paused);
       if (paused) soundFx.setJetpackActive(false);

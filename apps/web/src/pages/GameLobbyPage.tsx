@@ -17,6 +17,10 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import {
+  GameSettingsDialog,
+  type SearchOptions,
+} from "@/components/games/GameSettings";
 import { AuthDialog } from "@/components/AuthDialog";
 import { BetaBadge } from "@/components/games/BetaBadge";
 import { GameCard, GameViewToggle } from "@/components/games/GameCard";
@@ -77,9 +81,11 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
   const [busy, setBusy] = useState<"create" | "play" | "leave" | null>(null);
   const [error, setError] = useState<RequestError | Error | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
-  const [pendingAction, setPendingAction] = useState<"create" | "play" | null>(
-    null,
-  );
+  const [dialog, setDialog] = useState<"create" | "play" | null>(null);
+  const [pendingAction, setPendingAction] = useState<{
+    kind: "create" | "play";
+    options: SearchOptions;
+  } | null>(null);
 
   const [shareState, setShareState] = useState<"idle" | "copied" | "failed">(
     "idle",
@@ -118,7 +124,7 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
     (candidate) => candidate.slug !== slug,
   );
 
-  async function enter(kind: "create" | "play") {
+  async function enter(kind: "create" | "play", options: SearchOptions) {
     if (busy || matchmaking) return;
     setBusy(kind);
     setError(null);
@@ -126,13 +132,17 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
       await waitForSocketConnected();
       if (kind === "play") {
         void preloadGame(slug).catch(() => undefined);
-        await request("matchmaking:join", { gameSlug: slug });
+        await request("matchmaking:join", { gameSlug: slug, ...options });
       } else {
-        const room = await request("room:create", { gameSlug: slug });
+        const room = await request("room:create", {
+          gameSlug: slug,
+          settings: options.settings,
+        });
         setActiveRoom(room);
         void navigate(`/${room.gameSlug}/room`);
       }
     } catch (err) {
+      if (dialog) throw err;
       setError(err instanceof Error ? err : new Error(describeError(err)));
     } finally {
       setBusy(null);
@@ -140,16 +150,12 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
   }
 
   function handleAction(kind: "create" | "play") {
-    if (!session) {
-      setPendingAction(kind);
-      setAuthOpen(true);
-      return;
-    }
-    void enter(kind);
+    setError(null);
+    setDialog(kind);
   }
 
   function handleAuthSuccess() {
-    if (pendingAction) void enter(pendingAction);
+    if (pendingAction) void enter(pendingAction.kind, pendingAction.options);
     setPendingAction(null);
   }
 
@@ -399,6 +405,21 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
         )}
       </div>
 
+      {dialog && (
+        <GameSettingsDialog
+          mode={dialog}
+          slug={slug}
+          onClose={() => setDialog(null)}
+          onSubmit={async (options) => {
+            if (!session) {
+              setPendingAction({ kind: dialog, options });
+              setAuthOpen(true);
+              return;
+            }
+            await enter(dialog, options);
+          }}
+        />
+      )}
       <AuthDialog
         open={authOpen}
         onOpenChange={(open) => {
@@ -543,11 +564,11 @@ function GameGuide({ game }: { game: GameDefinition }) {
           <AccordionItem>
             <AccordionTrigger>How does Play work?</AccordionTrigger>
             <AccordionContent>
-              We’ll find a group of {game.maxPlayers} for {game.name}, including
-              you. You can browse while you wait. The game starts when the group
-              fills up.
+              Choose any rules or set your own under Advanced. We’ll find a
+              group of {game.maxPlayers} for {game.name}, including you. You can
+              browse while you wait. The game starts when the group fills up.
               {game.minPlayers < game.maxPlayers &&
-                ` To play sooner, select “Start with ${game.minPlayers} players”. You’ll be matched with others who selected it too.`}{" "}
+                ` To play sooner, select “Join with minimum players”. You’ll be matched with others who selected it too.`}{" "}
               The search stops after four minutes.
             </AccordionContent>
           </AccordionItem>

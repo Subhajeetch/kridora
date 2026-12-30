@@ -1,4 +1,5 @@
 import {
+  getGameDefinition,
   MAX_SPECTATORS,
   type ClientToServerEvents,
   type RoomPlayer,
@@ -316,7 +317,9 @@ function MemberCard({
             </span>
           ) : (
             <span className="inline-flex items-center rounded-full bg-[#f4eae1] px-2 py-0.5 text-[10px] font-medium text-[#7d7068] sm:px-2.5 sm:text-[11px]">
-              Waiting
+              {getGameDefinition(room.gameSlug).requirements.allPlayersReady
+                ? "Waiting"
+                : "In room"}
             </span>
           )
         ) : (

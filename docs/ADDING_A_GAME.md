@@ -17,41 +17,51 @@ Follow these core architecture rules when adding or modifying any game:
 > - All visuals, game audio, board renders, HUDs, and pause menus **must live strictly inside your game's directory**: `apps/web/src/games/<slug>/`.
 
 > [!IMPORTANT]
-> **2. Pre-game settings belong inside the game after launch**
+> **2. Configure shared rules before launch**
 >
-> - If your game requires pre-match configuration (e.g., selecting a map, game mode, round length, difficulty, age pack, or spinner):
->   - **Do NOT** inject settings into the lobby or room page.
->   - The room owner will configure them **inside the game screen AFTER entering the game** (i.e. once `room.status === "in_progress"`).
->   - **Private room flow**
->     1. Players ready up and the owner clicks **"Start Game"** on `RoomPage.tsx`.
->     2. The server transitions the room to `in_progress` and mounts your game component wrapped in `<InGameRoomProvider>`.
->     3. The game state begins in a `setup` phase.
->     4. **Room Owner (Host)**: Sees the configuration screen inside the game to select maps, rules, or settings, with a prominent **"Start Game"** / **"Begin Match"** button.
->     5. **Other Players**: See a waiting screen (e.g. _"Waiting for [Host] to start the game…"_) with a live preview of choices. Other players may pick personal options (such as character avatar, cosmetics, or color) while waiting.
->     6. Once the host clicks start, the state machine transitions to active gameplay for all connected players.
+> Play and Create room share one game editor. The room header shows the saved rules to everyone. Only the private room owner can edit between matches. Start opens gameplay immediately, except when players need a timed personal choice.
 
-**Automatic matchmaking** uses the same game module. The server passes an internal room identifier as the second argument to `createInitialState(players, matchedRoomCode)`. When supplied, start immediately with playable defaults. For private rooms the argument is omitted, so any setup remains inside the game. Use `room.matchmade` to hide room codes, host controls and rematch actions. Use the shared leave handler and the existing room chat hook. Check restricted actions on the server as well.
+### Registering settings
+
+1. Add a strict Zod object with defaults to `gameSettingsSchemas` in `packages/shared/src/games/settings.ts`. Use bounded integers, explicit choices and booleans. Only include public, shared rules. A game with fixed rules uses the empty strict schema. Keep secrets, shuffled decks, scores and character picks out of settings.
+2. Put the editor and short summary in `apps/web/src/games/<slug>/settings.tsx`. Use `defineSettings` and register it in `components/games/GameSettings.tsx`. Register `null` for fixed rules. Reuse the native checkboxes, steppers and choice buttons in `games/settings-controls.tsx`. Open the same editor in a dialog on desktop and a drawer on phones. Edits stay local until submission. The editor should never import the board, physics engine or audio assets.
+3. Use `gameSettings("your-slug", settings)` in `createInitialState(players, matchedRoomCode, settings)` for both private and matched games. Start the first playable turn there. The second argument is an internal identifier for matched games. Never expose it as an invite or room code. Do not add game actions that change rules after launch.
+4. Check permission, input validation, stale saves, reconnects, game switching, host migration, custom matchmaking and rematches in tests. Verify the server state actually uses the chosen rules. Check the compact layout, keyboard access and result navigation in each mode.
+
+**Private rooms.** `room:create` accepts `gameSlug` and optional `settings`. `room:settings` requires the current `gameSlug`, `settingsVersion` and a complete settings object. The server validates ownership and lobby status, rejects stale saves and broadcasts the new snapshot. A change clears optional ready signals. Switching games loads defaults for the new game. Launch requires the minimum roster and connected seats. Set `allPlayersReady: false` for the standard experience. Start a private rematch with `room:start` to use the latest settings and recheck the roster.
+
+**Matchmaking.** `matchmaking:join` accepts `gameSlug`, `settings`, `joinAny` (default true) and `allowMinimum` (default false). Changing an advanced rule clears Join any match. Exact searches agree on all settings. Flexible searches accept one compatible exact group or use defaults together. Full groups take priority. Only willing players can start early. See [realtime rules](REALTIME.md#game-settings-and-matchmaking).
+
+### Timed personal choices
+
+A game that needs a character, loadout or color can open a short selection screen in both modes. Give each player a valid default immediately. Choose a duration suited to the decision. Pocket War gives everyone 15 seconds. Persist an absolute server deadline in match state. Show the remaining time with `useCountdown` and the realtime clock offset. Allow players to change only their own choice before the deadline. Use `nextWake` and `onTick` to launch once with each current or default choice, even if nobody interacts. Never wait for confirmations, launch early, or reset the clock on reconnect. Handle departures below the minimum without awarding a win.
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor Host as Room Owner (Host)
-    actor Player as Other Players
-    participant Room as RoomPage (/room)
-    participant Server as RealtimeHub / GameModule
-    participant Game as In-Game Screen
-
-    Host->>Room: Clicks "Start Game" (all ready)
-    Room->>Server: room:start
-    Server-->>Room: room.status = "in_progress"
-    Room->>Game: Mounts game component (setup phase)
-    Note over Host,Game: Pre-match settings happen HERE inside the game
-    Host->>Game: Selects map, game mode, rules
-    Player->>Game: Views "Waiting for Host to start..." & picks avatar
-    Host->>Game: Clicks "Start Match"
-    Game->>Server: <gameSlug>:start-game
-    Server-->>Game: Broadcasts active game state
-    Note over Host,Player: All players transition to active gameplay
+    actor Player
+    participant Editor as Game settings
+    participant Hub as RealtimeHub
+    participant Game
+    Player->>Editor: Play or Create room
+    alt Private room
+        Editor->>Hub: room:create with settings
+        Hub-->>Player: Room header with rules
+        opt Owner saves changes
+            Editor->>Hub: room:settings with version
+            Hub-->>Player: Updated rules for everyone
+        end
+        Player->>Hub: room:start
+    else Matchmaking
+        Editor->>Hub: matchmaking:join with preferences
+        Hub->>Hub: Reserve compatible seats
+    end
+    Hub->>Game: Initialize with saved rules
+    opt Personal choices
+        Game-->>Player: Defaults and countdown
+        Player->>Hub: Optional selection
+        Hub->>Game: Launch at deadline
+    end
+    Game-->>Player: Active play
 ```
 
 > [!WARNING]
@@ -97,7 +107,7 @@ export const GAME_DEFINITIONS = {
     maxPlayers: 6,
     isBeta: true, // Always true for new games; shows a BETA tag across the UI
     requirements: {
-      allPlayersReady: true, // every non-owner must press "Ready"
+      allPlayersReady: false, // Ready is an optional signal
       allPlayersConnected: true, // nobody may be offline when owner presses Start
     },
     genre: ["Economic Strategy", "Board Game", "Turn-Based"],
@@ -250,6 +260,7 @@ export interface ServerToClientEvents {
 Implement `ServerGameModule<TState>` and register it in `apps/api/src/games/registry.ts`:
 
 ```ts
+import { gameSettings } from "@kridora/shared";
 import type { ServerGameModule } from "./types";
 import { ApiError } from "../lib/errors";
 
@@ -258,14 +269,15 @@ export const monopolyGameModule: ServerGameModule<MonopolyState> = {
   eventPrefix: "monopoly",
   stateEvent: "monopoly:state",
 
-  createInitialState(players, matchedRoomCode) {
+  createInitialState(players, _matchedRoomCode, settings) {
     return {
       players: players.map((p) => ({
         userId: p.userId,
         name: p.name,
         balance: 1500,
       })),
-      phase: matchedRoomCode ? "playing" : "setup",
+      phase: "playing",
+      settings: gameSettings("monopoly", settings),
       turnIndex: 0,
       winnerId: null as string | null,
       updatedAt: Date.now(),
@@ -328,36 +340,19 @@ import { useInGameRoom, useGameAudio } from "@/games/hooks";
 import { request, socket } from "@/lib/socket";
 
 export default function MonopolyGame({ room, userId }: GameComponentProps) {
-  const {
-    onBackToRoom,
-    onLeaveRoom,
-    isLeaving,
-    roomCode,
-    playerCount,
-    maxPlayers,
-    owner,
-  } = useInGameRoom();
+  const { onBackToRoom, onLeaveRoom, roomCode, playerCount, maxPlayers } =
+    useInGameRoom();
   const { isMuted, toggleMute } = useGameAudio();
-  const isHost = room.ownerId === userId || owner?.userId === userId;
 
-  // 1. If in pre-game setup phase
-  if (state?.phase === "setup") {
-    return isHost ? (
-      <HostSetupView onStartMatch={handleStartMatch} />
-    ) : (
-      <PlayerWaitingView hostName={owner?.name ?? "Host"} />
-    );
-  }
-
-  // 2. Active Gameplay Screen
   return (
     <div className="flex h-full w-full flex-col items-center justify-between overflow-hidden">
       {/* Custom Game HUD */}
       <header className="flex w-full items-center justify-between p-3 border-b border-border/40">
         <button onClick={onBackToRoom} className="text-xs font-bold">
-          ← Room ({playerCount}/{maxPlayers})
+          {room.matchmade ? "Leave match" : "Back to room"} ({playerCount}/
+          {maxPlayers})
         </button>
-        <span className="font-mono text-xs font-bold">ROOM {roomCode}</span>
+        {!room.matchmade && <span>Room {roomCode}</span>}
         <button onClick={toggleMute} className="text-xs">
           {isMuted ? "Unmute" : "Mute"}
         </button>
@@ -391,17 +386,17 @@ export const gameComponents: Record<
 
 ## Match & Game Status Lifecycle (`room.status` & `room.gameStatus`)
 
-In **matched games**, `ctx.completeMatch` records rewards as usual. The server closes the temporary room and sends the outcome for the shared results dialog. Players return to the game page with **Back to lobby**. A departure that leaves too few players ends the match without rewards. Games should clean up a departing player in `onPlayerLeft` and supply `getOutcome` if the departure can decide a winner with enough players remaining.
+In **matched games**, publish the final player-specific state before calling `ctx.completeMatch`. The server closes the temporary room and schedules rewards immediately. The mounted game keeps its own results screen until dismissal. Disable chat, rematch and host controls once the room closes. The shared result dialog handles abandonment and fallback results. A departure below the minimum ends the match without rewards. Clean up departing players in `onPlayerLeft` and supply `getOutcome` when the remaining roster can decide a winner.
 
 Spectators receive the game’s public view and cannot send game actions. Use `isSpectator` from `useInGameRoom()` to hide player controls. Game modules must handle a viewer who is absent from the player list and keep hidden information out of that view.
 
 In **private rooms**, Kridora separates **room availability** (`room.status: "lobby" | "in_progress"`) from **match lifecycle** (`room.gameStatus: "idle" | "playing" | "ended"`) so finished matches never leave a stale _"Match in progress / Return to game"_ banner in the room:
 
-| `room.gameStatus` | `room.status`   | Behavior                                                                                                                                                                                                                                                                                                                                                                                      |
-| ----------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `"idle"`          | `"lobby"`       | No active or recently ended match. Players can join, ready up, switch games, and start.                                                                                                                                                                                                                                                                                                       |
-| `"playing"`       | `"in_progress"` | A match is actively running. Clicking **← Room** or closing and reopening the tab preserves access to the live game and shows the _"match is live / Return to game"_ banner.                                                                                                                                                                                                                  |
-| `"ended"`         | `"lobby"`       | A winner was decided and results are ready. Players **currently watching** the match stay on the Victory / Final Scores screen until they click **Return to Room**. Meanwhile, the room itself is back in lobby mode: players who return or reopen the room see the clean lobby with **no** _"Return to game"_ banner and can immediately ready up, join, switch games, or start a new match. |
+| `room.gameStatus` | `room.status`   | Behavior                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"idle"`          | `"lobby"`       | No active or recently ended match. Players can join, ready up, switch games, and start.                                                                                                                                                                                                                                                                                                     |
+| `"playing"`       | `"in_progress"` | A match is actively running. Clicking **← Room** or closing and reopening the tab preserves access to the live game and shows the _"match is live / Return to game"_ banner.                                                                                                                                                                                                                |
+| `"ended"`         | `"lobby"`       | A winner was decided and results are ready. Players **currently watching** the match stay on the Victory / Final Scores screen until they click **Back to room**. Meanwhile, the room itself is back in lobby mode: players who return or reopen the room see the clean lobby with **no** _"Return to game"_ banner and can immediately ready up, join, switch games, or start a new match. |
 
 ```mermaid
 stateDiagram-v2
@@ -427,7 +422,8 @@ Pure action games need no clock. For timed modules implement `nextWake(state, pl
 
 ### Victory / Results Screen Guidelines (Client)
 
-- **Always call `onBackToRoom()` for every player** on your Victory / Final Scores / Podium screen — both host and non-hosts should see a **Return to Room** button.
+- Use one results screen for both modes. Call `onBackToRoom()` and label the button `room.matchmade ? "Back to game" : "Back to room"`. The provider chooses the destination. During live matchmaking this same handler requests confirmation before forfeiting.
+- For realtime arenas, keep the final frame mounted while fading the scene and master audio together. Stop sending inputs immediately. Clean up timers on unmount. Pocket War fades for 1.2 seconds before showing standings.
 - Do **not** call `room:end-game` from a post-match Victory Screen: `room.gameStatus` is already `"ended"` and `room.status` is already `"lobby"`, so `onBackToRoom()` returns that player cleanly to the lobby without kicking other players off the standings screen.
 - Reserve `room:end-game` strictly for aborting a **live** match (for example, from an offline-player wait dialog).
 - On a fresh page load or reconnect after a match has already reached `gameStatus === "ended"`, `RoomPage.tsx` automatically lands players in the clean room lobby instead of reopening the finished game.

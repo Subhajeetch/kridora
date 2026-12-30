@@ -4,7 +4,7 @@ import {
   type MatchmakingState,
 } from "@kridora/shared";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Check, Loader2, Timer, Users, X } from "lucide-react";
+import { Loader2, Timer, Users, X } from "lucide-react";
 import { useState } from "react";
 import { GameThumbnail } from "@/components/games/GameThumbnail";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
@@ -40,7 +40,7 @@ export function MatchmakingToast({
               ease: [0.55, 0, 0.85, 0.45],
             },
           }}
-          className="fixed inset-x-0 bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))] z-40 mx-auto w-96"
+          className="fixed inset-x-0 bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))] z-40 mx-auto w-[calc(100%-2rem)] max-w-96"
         >
           <LiquidGlass
             radius={24}
@@ -155,6 +155,9 @@ export function MatchmakingPanel({ search }: { search: MatchmakingState }) {
           )}
         </button>
       </div>
+      <div className="mt-1.5 text-xs text-muted-foreground">
+        {search.joinAny ? "Any rules" : "Your settings"}
+      </div>
       <div
         aria-hidden="true"
         className={cn(
@@ -173,35 +176,19 @@ export function MatchmakingPanel({ search }: { search: MatchmakingState }) {
         ))}
       </div>
       {game.minPlayers < game.maxPlayers && (
-        <button
-          type="button"
-          role="checkbox"
-          aria-checked={search.allowMinimum}
-          disabled={disabled}
-          onClick={() => void changeSearch("update")}
-          className="mt-0.5 flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-lg text-left text-xs font-semibold focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
-        >
-          <span
-            className={cn(
-              "grid size-4.5 shrink-0 place-items-center rounded-[6px] border transition-colors",
-              search.allowMinimum
-                ? "border-primary bg-primary text-white"
-                : "border-foreground/35 bg-white/40",
-            )}
-          >
-            {busy === "update" ? (
-              <Loader2 className="size-3 animate-spin" />
-            ) : (
-              search.allowMinimum && (
-                <Check className="size-3.5" strokeWidth={3.5} />
-              )
-            )}
-          </span>
-          Start with {game.minPlayers} players
+        <label className="mt-0.5 flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg text-left text-xs font-semibold">
+          <input
+            type="checkbox"
+            checked={search.allowMinimum}
+            disabled={disabled}
+            onChange={() => void changeSearch("update")}
+            className="size-4.5 cursor-pointer accent-primary"
+          />
+          Join with minimum players
           <span className="ml-auto text-[11px] font-medium text-foreground/70">
             {search.minimumCount} opted in
           </span>
-        </button>
+        </label>
       )}
     </section>
   );

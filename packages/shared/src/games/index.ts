@@ -53,5 +53,6 @@ export type * from "./pocket-war";
 export * from "./bowling";
 export * from "./draw-n-guess";
 export * from "./cluemoji";
+export * from "./settings";
 export { developmentGames } from "./config.development";
 export { productionGames } from "./config.production";

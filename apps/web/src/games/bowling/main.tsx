@@ -29,7 +29,6 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
     onLeaveRoom,
     isLeaving,
     roomCode,
-    owner,
     playerCount,
     maxPlayers,
   } = useInGameRoom();
@@ -101,20 +100,17 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
 
   const serverThrowAt = state?.serverThrowAt ?? 0;
   const act = useCallback(
-    async (event: "start" | "roll", power = 0.85) => {
+    async (power = 0.85) => {
       if (busy) return;
       setBusy(true);
       setError("");
       try {
-        const next =
-          event === "start"
-            ? await request("bowling:start-match", {})
-            : await request("bowling:roll", {
-                aim,
-                power,
-                curve,
-                previousThrowAt: serverThrowAt,
-              });
+        const next = await request("bowling:roll", {
+          aim,
+          power,
+          curve,
+          previousThrowAt: serverThrowAt,
+        });
         receive(next);
       } catch (cause) {
         setError(describeError(cause));
@@ -126,7 +122,6 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
     [aim, curve, busy, refresh, receive, serverThrowAt],
   );
 
-  const isHost = room.ownerId === userId || owner?.userId === userId;
   const active = state?.players[state.turnIndex];
   const myTurn = state?.phase === "playing" && active?.userId === userId;
   const animating =
@@ -283,9 +278,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
             <span>
               {state.phase === "playing"
                 ? `${active?.name ?? "Player"} AT THE LINE`
-                : state.phase === "setup"
-                  ? "READY TO BOWL"
-                  : "MATCH COMPLETE"}
+                : "MATCH COMPLETE"}
             </span>
           </div>
         </section>
@@ -294,44 +287,25 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
           <div className={styles.panel}>
             <div className={styles.eyebrow}>SHOT CONSOLE</div>
             <h1>
-              {state.phase === "setup"
-                ? "Comet Lanes"
-                : state.phase === "finished"
-                  ? "Final scores"
-                  : myTurn
-                    ? "Your turn to roll"
-                    : `${active?.name ?? "Player"} is up`}
+              {state.phase === "finished"
+                ? "Final scores"
+                : myTurn
+                  ? "Your turn to roll"
+                  : `${active?.name ?? "Player"} is up`}
             </h1>
             <p className={styles.subheading}>
-              {state.phase === "setup"
-                ? "Ten frames of ten-pin bowling. Highest score wins."
-                : state.phase === "finished"
-                  ? state.winnerId
-                    ? `${state.players.find((player) => player.userId === state.winnerId)?.name ?? "Player"} takes the win!`
-                    : "It's a tie!"
-                  : state.lastThrow && showResult
-                    ? `${state.players.find((player) => player.userId === state.lastThrow?.userId)?.name ?? "Player"} knocked down ${state.lastThrow.knocked.length} pin${state.lastThrow.knocked.length === 1 ? "" : "s"}!`
-                    : myTurn
-                      ? "Pick a board and hook, then time your release."
-                      : isSpectator
-                        ? "Watching the lane"
-                        : "Watch the shot, then get ready for yours."}
+              {state.phase === "finished"
+                ? state.winnerId
+                  ? `${state.players.find((player) => player.userId === state.winnerId)?.name ?? "Player"} takes the win!`
+                  : "It's a tie!"
+                : state.lastThrow && showResult
+                  ? `${state.players.find((player) => player.userId === state.lastThrow?.userId)?.name ?? "Player"} knocked down ${state.lastThrow.knocked.length} pin${state.lastThrow.knocked.length === 1 ? "" : "s"}!`
+                  : myTurn
+                    ? "Pick a board and hook, then time your release."
+                    : isSpectator
+                      ? "Watching the lane"
+                      : "Watch the shot, then get ready for yours."}
             </p>
-            {state.phase === "setup" &&
-              (isHost ? (
-                <button
-                  type="button"
-                  className={styles.primary}
-                  onClick={() => void act("start")}
-                  disabled={busy}
-                >
-                  Start match <span>→</span>
-                </button>
-              ) : (
-                <div className={styles.notice}>
-                  Waiting for {owner?.name ?? "the host"} to start the match.
-                </div>
-              ))}
             {!isSpectator && state.phase === "playing" && (
               <ShotConsole
                 key={state.serverThrowAt + ":" + String(canAim)}
@@ -341,7 +315,7 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
                 waiting={animating ? "Pins settling…" : "Lane in use"}
                 onAim={setAim}
                 onCurve={setCurve}
-                onRoll={(power) => void act("roll", power)}
+                onRoll={(power) => void act(power)}
               />
             )}
             {state.phase === "finished" && (
@@ -351,7 +325,8 @@ export default function BowlingGame({ room, userId }: GameComponentProps) {
                 disabled={busy || state.completionPending}
                 onClick={onBackToRoom}
               >
-                Back to room <span>→</span>
+                {room.matchmade ? "Back to game" : "Back to room"}{" "}
+                <span>→</span>
               </button>
             )}
             {error && (

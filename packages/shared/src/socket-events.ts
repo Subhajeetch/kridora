@@ -32,7 +32,6 @@ import {
   type BusinessActionPayload,
   type BusinessChatMessage,
   type BusinessState,
-  type BusinessUpdateSettingsPayload,
 } from "./games/business";
 import type {
   PocketWarActionPayload,
@@ -47,13 +46,18 @@ import type {
   InkPacket,
 } from "./games/draw-n-guess";
 
-export const createRoomSchema = z.object({
+export const createRoomSchema = z.strictObject({
+  settings: z.record(z.string(), z.unknown()).optional(),
   gameSlug: z.string().min(1).max(40),
 });
 
+export const updateRoomSettingsSchema = createRoomSchema.required().extend({
+  settingsVersion: z.int().nonnegative(),
+});
+
 export const joinRoomSchema = z.object({ code: roomCodeSchema });
-export const matchmakingJoinSchema = z.strictObject({
-  gameSlug: z.string().min(1).max(40),
+export const matchmakingJoinSchema = createRoomSchema.extend({
+  joinAny: z.boolean().default(true),
   allowMinimum: z.boolean().default(false),
 });
 export const matchmakingCancelSchema = z.strictObject({ searchId: z.uuid() });
@@ -134,24 +138,6 @@ export const pocketWarActionSchema = z.object({
   action: z.string(),
   payload: z.unknown().optional(),
 });
-export const pocketWarUpdateSettingsSchema = z.object({
-  mapId: z.enum(["emerald_falls"]).optional(),
-});
-
-export const businessUpdateSettingsSchema = z.object({
-  targetNetWorth: z
-    .union([
-      z.literal(3000),
-      z.literal(5000),
-      z.literal(7000),
-      z.literal(10000),
-    ])
-    .optional(),
-  startingCash: z
-    .union([z.literal(1000), z.literal(1500), z.literal(2000)])
-    .optional(),
-});
-
 const businessListingId = z.string().min(1).max(64);
 
 export const businessActionSchema = z.discriminatedUnion("type", [
@@ -215,9 +201,6 @@ export type LudoDebugSetupCutPayload = z.input<typeof ludoDebugSetupCutSchema>;
 export type LudoDebugScenarioPayload = z.input<typeof ludoDebugScenarioSchema>;
 export type InviteUserPayload = z.input<typeof inviteUserSchema>;
 export type ChangeGamePayload = z.input<typeof changeGameSchema>;
-export type PocketWarUpdateSettingsPayload = z.input<
-  typeof pocketWarUpdateSettingsSchema
->;
 export type EmptyPayload = z.input<typeof emptySchema>;
 
 export interface ClientToServerEvents {
@@ -235,10 +218,6 @@ export interface ClientToServerEvents {
   ) => void;
   "draw-n-guess:action": (payload: DrawAction, ack: AckFn<DrawReply>) => void;
   "bowling:get-state": (
-    payload: EmptyPayload,
-    ack: AckFn<BowlingState>,
-  ) => void;
-  "bowling:start-match": (
     payload: EmptyPayload,
     ack: AckFn<BowlingState>,
   ) => void;
@@ -264,6 +243,10 @@ export interface ClientToServerEvents {
   ) => void;
   "room:change-seat": (
     payload: z.input<typeof changeSeatSchema>,
+    ack: AckFn<RoomSnapshot>,
+  ) => void;
+  "room:settings": (
+    payload: z.input<typeof updateRoomSettingsSchema>,
     ack: AckFn<RoomSnapshot>,
   ) => void;
   "room:create": (payload: CreateRoomPayload, ack: AckFn<RoomSnapshot>) => void;
@@ -356,27 +339,11 @@ export interface ClientToServerEvents {
     payload: EmptyPayload,
     ack: AckFn<BusinessState>,
   ) => void;
-  "business:update-settings": (
-    payload: BusinessUpdateSettingsPayload,
-    ack: AckFn<BusinessState>,
-  ) => void;
-  "business:start-match": (
-    payload: EmptyPayload,
-    ack: AckFn<BusinessState>,
-  ) => void;
   "business:action": (
     payload: BusinessActionPayload,
     ack: AckFn<BusinessState>,
   ) => void;
   "pocket-war:get-state": (
-    payload: EmptyPayload,
-    ack: AckFn<PocketWarState>,
-  ) => void;
-  "pocket-war:update-settings": (
-    payload: PocketWarUpdateSettingsPayload,
-    ack: AckFn<PocketWarState>,
-  ) => void;
-  "pocket-war:start-match": (
     payload: EmptyPayload,
     ack: AckFn<PocketWarState>,
   ) => void;
