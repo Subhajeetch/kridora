@@ -21,6 +21,7 @@ import {
   DrawerTitle,
   DrawerDescription,
 } from "@/components/ui/drawer";
+import tank from "@/games/tank/settings";
 import business from "@/games/business/settings";
 import cluemoji from "@/games/cluemoji/settings";
 import draw from "@/games/draw-n-guess/settings";
@@ -30,6 +31,7 @@ import { request, describeError } from "@/lib/socket";
 import { GameThumbnail } from "./GameThumbnail";
 
 const editors = {
+  tank,
   business,
   cluemoji,
   "draw-n-guess": draw,

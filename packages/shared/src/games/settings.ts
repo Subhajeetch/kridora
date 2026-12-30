@@ -9,6 +9,12 @@ import {
 
 const fixed = z.strictObject({}).default({});
 export const gameSettingsSchemas = {
+  tank: z
+    .strictObject({
+      rounds: z.number().int().min(1).max(10),
+      map: z.enum(["ridge", "drift"]),
+    })
+    .default({ rounds: 3, map: "ridge" }),
   business: z
     .strictObject({
       targetNetWorth: z.literal([3000, 5000, 7000, 10000]),

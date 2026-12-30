@@ -6,6 +6,7 @@ import type { GameComponentProps } from "./types";
 type GameLoader = () => Promise<{ default: ComponentType<GameComponentProps> }>;
 
 const gameLoaders: Record<GameSlug, GameLoader> = {
+  tank: () => import("./tank/main"),
   bowling: () => import("./bowling/main"),
   cluemoji: () => import("./cluemoji/main"),
   "draw-n-guess": () => import("./draw-n-guess/main"),
@@ -31,6 +32,7 @@ export const gameComponents: Record<
   GameSlug,
   LazyExoticComponent<ComponentType<GameComponentProps>>
 > = {
+  tank: lazyWithRetry(gameLoaders.tank),
   bowling: lazyWithRetry(gameLoaders.bowling),
   cluemoji: lazyWithRetry(gameLoaders.cluemoji),
   "draw-n-guess": lazyWithRetry(gameLoaders["draw-n-guess"]),

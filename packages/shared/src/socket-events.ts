@@ -1,3 +1,4 @@
+import type { TankAction, TankView } from "./games/tank/model";
 import type {
   CluemojiAction,
   CluemojiReply,
@@ -204,6 +205,8 @@ export type ChangeGamePayload = z.input<typeof changeGameSchema>;
 export type EmptyPayload = z.input<typeof emptySchema>;
 
 export interface ClientToServerEvents {
+  "tank:get-state": (payload: EmptyPayload, ack: AckFn<TankView>) => void;
+  "tank:action": (payload: TankAction, ack: AckFn<null>) => void;
   "cluemoji:get-state": (
     payload: EmptyPayload,
     ack: AckFn<CluemojiView>,
@@ -356,6 +359,7 @@ export interface ClientToServerEvents {
 export type ClientToServerEventName = keyof ClientToServerEvents;
 
 export interface ServerToClientEvents {
+  "tank:state": (state: TankView) => void;
   "cluemoji:state": (state: CluemojiView) => void;
   "draw-n-guess:update": (data: DrawUpdate) => void;
   "draw-n-guess:state": (state: DrawView) => void;

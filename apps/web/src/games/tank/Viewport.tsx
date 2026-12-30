@@ -1,0 +1,191 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  ArrowLeft,
+  Check,
+  CircleHelp,
+  Ellipsis,
+  Maximize,
+  Minimize,
+  RotateCw,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import { useFullscreenElement } from "@/hooks/useFullscreenElement";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useGameAudio, useInGameRoom } from "../hooks";
+import css from "./tank.module.css";
+
+type MobileElement = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+};
+type MobileDocument = Document & {
+  webkitExitFullscreen?: () => Promise<void> | void;
+};
+type Orientation = ScreenOrientation & {
+  lock?: (orientation: "landscape") => Promise<void>;
+};
+
+async function exit() {
+  try {
+    screen.orientation?.unlock?.();
+  } catch {
+    /* Some browsers expose an unsupported orientation API. */
+  }
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await (document as MobileDocument).webkitExitFullscreen?.();
+  } catch {
+    /* Already exited via the device back gesture. */
+  }
+}
+
+export function Viewport({
+  children,
+  finished,
+}: {
+  children: ReactNode;
+  finished: boolean;
+}) {
+  const { room, game, onBackToRoom } = useInGameRoom();
+  const { toggleMute, isMuted } = useGameAudio();
+  const root = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDialogElement>(null);
+  const info = useRef<HTMLDialogElement>(null);
+  const fullscreen = !!useFullscreenElement();
+  const portrait = useMediaQuery("(orientation: portrait)");
+  const [touch] = useState(
+    () =>
+      !matchMedia("(pointer:fine) and (hover:hover)").matches &&
+      (navigator.maxTouchPoints > 0 ||
+        "ontouchstart" in window ||
+        matchMedia("(pointer:coarse)").matches),
+  );
+  const [entered, setEntered] = useState(false);
+  const [unsupported, setUnsupported] = useState(false);
+  const guard = touch && !finished && (portrait || (!entered && !fullscreen));
+  const backLabel = room.matchmade ? "Leave match" : "Back to room";
+  function back() {
+    if (fullscreen) void exit().finally(onBackToRoom);
+    else onBackToRoom();
+  }
+  useEffect(() => {
+    if (!fullscreen) return;
+    return () => {
+      void exit();
+    };
+  }, [fullscreen]);
+  async function enter() {
+    const target: MobileElement | null = root.current;
+    if (!target) return;
+    try {
+      if (!fullscreen) {
+        const request =
+          target.requestFullscreen ?? target.webkitRequestFullscreen;
+        if (!request) setUnsupported(true);
+        else await request.call(target);
+      }
+    } catch {
+      setUnsupported(true);
+    }
+    if (touch) {
+      try {
+        await (screen.orientation as Orientation | undefined)?.lock?.(
+          "landscape",
+        );
+      } catch {
+        /* Keep the rotate hint visible until the device turns. */
+      }
+    }
+    setEntered(true);
+  }
+  return (
+    <div className={css.game} ref={root}>
+      {children}
+      {!finished && (
+        <>
+          <button className={css.back} aria-label={backLabel} onClick={back}>
+            <ArrowLeft />
+          </button>
+          <button
+            className={css.more}
+            aria-label="Game menu"
+            onClick={() => menu.current?.showModal()}
+          >
+            <Ellipsis />
+          </button>
+          <dialog className={css.menu} ref={menu} aria-label="Game menu">
+            <button onClick={toggleMute}>
+              {isMuted ? <VolumeX /> : <Volume2 />}Sound {!isMuted && <Check />}
+            </button>
+            {!unsupported && (
+              <button
+                onClick={() => {
+                  menu.current?.close();
+                  if (fullscreen) void exit();
+                  else void enter();
+                }}
+              >
+                {fullscreen ? <Minimize /> : <Maximize />}
+                {fullscreen ? "Exit fullscreen" : "Fullscreen"}
+              </button>
+            )}
+            <button
+              onClick={() => {
+                menu.current?.close();
+                info.current?.showModal();
+              }}
+            >
+              <CircleHelp />
+              How to play
+            </button>
+            <button onClick={() => menu.current?.close()}>
+              <X />
+              Close
+            </button>
+          </dialog>
+          <dialog ref={info} className={css.help} aria-label="How to play">
+            <button aria-label="Close" onClick={() => info.current?.close()}>
+              <X />
+            </button>
+            <h2>How to play</h2>
+            {game.howToPlay?.map((step) => (
+              <p key={step.step}>
+                <b>{step.title}</b> {step.description}
+              </p>
+            ))}
+            <p>
+              Press 1–4 to switch abilities, use arrows to aim and Enter to
+              lock. From turn 16, every tank takes increasing damage.
+            </p>
+          </dialog>
+        </>
+      )}
+      {guard && (
+        <div className={css.guard}>
+          {portrait && (
+            <>
+              <RotateCw />
+              <h2>Rotate to landscape</h2>
+            </>
+          )}
+          {!fullscreen && !unsupported && (
+            <button className={css.cta} onClick={() => void enter()}>
+              <Maximize />
+              Play fullscreen
+            </button>
+          )}
+          {!portrait && (
+            <button onClick={() => setEntered(true)}>
+              Continue in browser
+            </button>
+          )}
+          <button onClick={back}>
+            <ArrowLeft />
+            {backLabel}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

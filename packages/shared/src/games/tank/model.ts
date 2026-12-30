@@ -1,0 +1,242 @@
+import { z } from "zod";
+import type { GameSettings } from "../settings";
+
+export const chassis = ["ranger", "skip", "aegis", "forge"] as const;
+export type Chassis = (typeof chassis)[number];
+export const fleet = {
+  ranger: {
+    name: "Ranger",
+    role: "All-rounder",
+    hp: 145,
+    mass: 1.22,
+    jump: 775,
+    skills: ["jump", "missile", "salvo", "drill"],
+  },
+  skip: {
+    name: "Skip",
+    role: "Light assault",
+    hp: 125,
+    mass: 1,
+    jump: 870,
+    skills: ["jump", "missile", "ball", "pulse"],
+  },
+  aegis: {
+    name: "Aegis",
+    role: "Defender",
+    hp: 165,
+    mass: 1.55,
+    jump: 685,
+    skills: ["jump", "missile", "mirror", "mine"],
+  },
+  forge: {
+    name: "Forge",
+    role: "Heavy artillery",
+    hp: 180,
+    mass: 1.82,
+    jump: 635,
+    skills: ["jump", "missile", "bomb", "quake"],
+  },
+} as const;
+export type Skill = (typeof fleet)[Chassis]["skills"][number];
+export const skills: Record<
+  Skill,
+  { name: string; tip: string; cool: number }
+> = {
+  jump: { name: "Jump", tip: "Leap to cover or collect a supply.", cool: 0 },
+  missile: {
+    name: "Missile",
+    tip: "Explode on impact for up to 42 damage.",
+    cool: 0,
+  },
+  salvo: { name: "Salvo", tip: "Fan out three smaller rockets.", cool: 2 },
+  drill: {
+    name: "Drill",
+    tip: "Bore through striped decks to hit a tank.",
+    cool: 3,
+  },
+  ball: {
+    name: "Basketball",
+    tip: "Bounce into rivals for 24 damage per hit.",
+    cool: 2,
+  },
+  pulse: {
+    name: "Pulse",
+    tip: "Blast nearby rivals away in a wide circle.",
+    cool: 3,
+  },
+  mirror: {
+    name: "Mirror",
+    tip: "Send incoming missiles back to their source.",
+    cool: 2,
+  },
+  mine: {
+    name: "Mine",
+    tip: "Plant a pressure mine that lasts until contact.",
+    cool: 3,
+  },
+  bomb: {
+    name: "Fuse bomb",
+    tip: "Bank a bouncing bomb off cover. 2s fuse.",
+    cool: 2,
+  },
+  quake: {
+    name: "Quake",
+    tip: "Crush nearby cover and launch rivals skyward.",
+    cool: 3,
+  },
+};
+export const tankActionSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("pick"),
+    turn: z.uuid(),
+    kind: z.enum(chassis),
+    confirmed: z.boolean().optional(),
+  }),
+  z.strictObject({
+    type: z.literal("lock"),
+    turn: z.uuid(),
+    slot: z.int().min(0).max(3),
+    angle: z.number().min(-180).max(180),
+  }),
+]);
+export type TankAction = z.infer<typeof tankActionSchema>;
+export type Move = Pick<
+  Extract<TankAction, { type: "lock" }>,
+  "angle" | "slot"
+>;
+export type Order = Move & { id: string };
+export type Point = { x: number; y: number };
+export type Pilot = Point & {
+  id: string;
+  name: string;
+  color: number;
+  kind: Chassis;
+  rotation: number;
+  turret: number;
+  facesLeft: boolean;
+  hp: number;
+  score: number;
+  gain: number;
+  out: number;
+  poison: number;
+  frozen: number[];
+  cool: number[];
+};
+export type Terrain = Point & { w: number; h: number; solid: boolean };
+export type Supply = Point & { type: "repair" | "venom" | "frost" };
+export type Arena = {
+  map: GameSettings<"tank">["map"];
+  players: Pilot[];
+  ground: Terrain[];
+  supplies: Supply[];
+  mines: Point[];
+};
+export type Strike = "rocket" | "mine" | "bomb";
+export type Replay = {
+  initial: Arena;
+  orders: Order[];
+  seed: number;
+  strike: Strike | null;
+  start: number;
+  turn: number;
+};
+export type TankView = {
+  settings: GameSettings<"tank">;
+  phase: "select" | "plan" | "play" | "recap" | "finished";
+  round: number;
+  session: number;
+  turn: string;
+  deadline: number;
+  serverTime: number;
+  arena: Arena;
+  ready: string[];
+  own: Move | null;
+  replay: Replay | null;
+  warning: boolean;
+  eliminated: string[];
+};
+export const WIDTH = 1440,
+  HEIGHT = 660,
+  FLOOR = 590,
+  RADIUS = 26;
+export const names = { ridge: "Ember Ridge", drift: "Polar Drift" };
+export function terrain(map: Arena["map"]) {
+  const tiles: Terrain[] = [];
+  function deck(x: number, y: number, w: number, h: number, solid = true) {
+    const step = solid ? w : 40;
+    for (let i = 0; i < w; i += step)
+      tiles.push({ x: x + i, y, w: step, h, solid });
+  }
+  deck(0, FLOOR, WIDTH, HEIGHT - FLOOR);
+  for (const side of [0, 1]) {
+    function pair(x: number, y: number, w: number, h: number, solid = true) {
+      deck(side ? WIDTH - x - w : x, y, w, h, solid);
+    }
+    if (map === "ridge") {
+      pair(0, 394, 232, 196);
+      pair(232, 394, 120, 36, false);
+      pair(468, 456, 80, 134, false);
+      pair(370, 250, 160, 32, false);
+    } else {
+      pair(246, 400, 156, 48);
+      pair(86, 400, 160, 32, false);
+      pair(402, 400, 120, 32, false);
+      pair(502, 222, 200, 36, false);
+      pair(175, 542, 120, 48, false);
+    }
+  }
+  if (map === "ridge") deck(560, 326, 320, 36, false);
+  else {
+    deck(622, 456, 196, 134);
+    deck(640, 326, 160, 32, false);
+  }
+  return tiles;
+}
+export function deploy(arena: Arena, offset: number) {
+  const ridge = arena.map === "ridge";
+  const spots = [
+    [144, ridge ? 394 : 400],
+    [1296, ridge ? 394 : 400],
+    [630, FLOOR],
+    [810, FLOOR],
+    [423, FLOOR],
+    [1017, FLOOR],
+  ];
+  const n = arena.players.length;
+  if (!ridge) {
+    spots[2] = [517, FLOOR];
+    spots[3] = [923, FLOOR];
+    spots[4] = [90, FLOOR];
+    spots[5] = [1350, FLOOR];
+  }
+  if (n % 2) spots[n - 1] = [720, 326];
+  arena.ground = terrain(arena.map);
+  arena.mines = [];
+  arena.supplies = [
+    { x: 720, y: 190, type: "repair" },
+    { x: 348, y: 315, type: "frost" },
+    { x: 1092, y: 315, type: "venom" },
+  ];
+  arena.players.forEach((p, i) => {
+    const [x, y] = spots[(offset + i) % n]!;
+    Object.assign(p, {
+      x,
+      y: y! - RADIUS,
+      rotation: 0,
+      facesLeft: x! >= WIDTH / 2,
+      turret: x! < WIDTH / 2 ? 14 : 166,
+      hp: fleet[p.kind].hp,
+      out: 0,
+      gain: 0,
+      cool: [0, 0, 0, 0],
+      poison: 0,
+      frozen: [],
+    });
+  });
+}
+export function skillAt(p: Pilot, m: Move) {
+  return fleet[p.kind].skills[m.slot]!;
+}
+export function stationary(skill: Skill) {
+  return skill === "mirror" || skill === "pulse" || skill === "quake";
+}
