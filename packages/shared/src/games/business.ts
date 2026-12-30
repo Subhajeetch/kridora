@@ -1,4 +1,4 @@
-export type BusinessPhase = "setup" | "playing" | "game_over";
+export type BusinessPhase = "playing" | "game_over";
 
 export type BusinessTurnSubPhase =
   | "awaiting_roll"
@@ -513,11 +513,6 @@ export type BusinessActionPayload =
   | { type: "pay-debt" }
   | { type: "declare-bankruptcy" }
   | { type: "send-chat"; text: string };
-
-export interface BusinessUpdateSettingsPayload {
-  targetNetWorth?: 3000 | 5000 | 7000 | 10000;
-  startingCash?: 1000 | 1500 | 2000;
-}
 
 export function isPlayerActive(
   player: Pick<BusinessPlayer, "isBankrupt" | "finishRank" | "isConnected">,

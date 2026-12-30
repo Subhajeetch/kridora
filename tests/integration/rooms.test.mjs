@@ -74,9 +74,7 @@ test("private rooms enforce valid codes, readiness and owner-only game changes",
     code: code.toLowerCase(),
   });
   assert.equal(joined.players.length, 2);
-  const blocked = await owner.send("room:start");
-  assert.equal(blocked.error.code, "START_REQUIREMENTS_NOT_MET");
-  assert.equal(blocked.error.details.unmet[0].code, "NOT_ALL_READY");
+  assert.equal(joined.start.canStart, true);
   assert.equal((await visitor.send("room:start")).error.code, "NOT_ROOM_OWNER");
   const ready = await roomAction(visitor, "set-ready", { ready: true });
   assert.equal(ready.start.canStart, true);

@@ -6,6 +6,7 @@ import {
   type RoomPlayer,
   type RoomSnapshot,
 } from "@kridora/shared";
+import { RoomSettings } from "@/components/games/GameSettings";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -679,7 +680,11 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                     <h1 className="truncate font-display text-lg font-bold tracking-tight text-foreground sm:text-xl">
                       {game.name}
                     </h1>
-                    {game.isBeta && <BetaBadge />}
+                    {game.isBeta && (
+                      <span className="hidden sm:inline-flex">
+                        <BetaBadge />
+                      </span>
+                    )}
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-muted-foreground">
                     <span className="inline-flex items-center gap-1 tabular-nums">
@@ -714,6 +719,15 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                   <Copy className="size-3.5 text-primary" />
                 )}
               </button>
+              <RoomSettings
+                key={room.gameSlug}
+                room={room}
+                editable={
+                  isOwner &&
+                  room.status === "lobby" &&
+                  connection === "connected"
+                }
+              />
             </header>
 
             {/* Offline Host Countdown Alert */}
@@ -877,7 +891,11 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                       ) : (
                         <>
                           <Check className="size-4" />
-                          <span>Ready up</span>
+                          <span>
+                            {game.requirements.allPlayersReady
+                              ? "Ready up"
+                              : "I’m ready"}
+                          </span>
                         </>
                       )}
                     </Button>

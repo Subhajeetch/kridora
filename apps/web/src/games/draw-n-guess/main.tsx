@@ -43,7 +43,6 @@ import {
   Clues,
   Face,
   Scoreboard,
-  Setup,
   Standings,
   TurnResults,
   type TurnProps,
@@ -143,7 +142,7 @@ function Controls({ turn, live = [] }: { turn?: TurnProps; live?: string[] }) {
   const state = turn?.state;
   const artist = state?.artist === userId;
   const playing = state?.phase === "play";
-  const active = state && state.phase !== "setup" && state.phase !== "finished";
+  const active = state && state.phase !== "finished";
   if (isSpectator) return <div className="h-12 shrink-0" />;
   const back = room.matchmade ? "Back to game page" : "Back to room";
   return (
@@ -626,9 +625,7 @@ export default function DrawGame({ room }: GameComponentProps) {
     <PlaySound.Provider value={play}>
       <MatchChat state={state}>
         <div ref={screen} className={s.game}>
-          {(!state ||
-            state.phase === "setup" ||
-            state.phase === "finished") && (
+          {(!state || state.phase === "finished") && (
             <Controls turn={state ? { state, submit, busy } : undefined} />
           )}
           <div className={s.play} inert={showRecap}>
@@ -636,8 +633,6 @@ export default function DrawGame({ room }: GameComponentProps) {
               <button className={s.primary} onClick={refresh}>
                 Connecting · Retry
               </button>
-            ) : state.phase === "setup" ? (
-              <Setup state={state} submit={submit} busy={busy} />
             ) : state.phase === "finished" ? (
               <Standings state={state} />
             ) : (

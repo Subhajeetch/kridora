@@ -86,7 +86,15 @@ test("matched games bypass room setup, restrict host powers and share room chat 
     assert.ok((await join(host, game)).ok);
     assert.ok((await join(visitor, game)).ok);
     const response = await host.send(game + ":get-state");
-    assert.equal(response.data?.phase, "playing", game);
+    assert.equal(
+      response.data?.phase,
+      game === "pocket-war" ? "setup" : "playing",
+      game,
+    );
+    if (game === "pocket-war") {
+      const left = response.data.setupCountdownEndsAt - Date.now();
+      assert.ok(left > 0 && left <= 15000);
+    }
     assert.equal((await host.send("room:chat-history")).data.length, 0);
     await visitor.send("room:leave");
   }
@@ -136,4 +144,51 @@ test("a full queue starts once, survives departures and releases players for pri
   assert.equal(joined.data.status, "lobby");
   await first.send("room:leave");
   await remaining.send("room:leave");
+});
+
+test("an exact Business search sets the rules for flexible players and locks them at launch", async (t) => {
+  const first = await connect(t, guest);
+  const second = await connect(t, member);
+  const join = { gameSlug: "business", allowMinimum: true };
+  const settings = { targetNetWorth: 7000, startingCash: 2000 };
+  assert.equal(
+    (
+      await first.send("matchmaking:join", {
+        ...join,
+        joinAny: false,
+        settings: { rounds: 3 },
+      })
+    ).error.code,
+    "INVALID_GAME_SETTINGS",
+  );
+  assert.ok(
+    (
+      await first.send("matchmaking:join", {
+        ...join,
+        joinAny: false,
+        settings,
+      })
+    ).ok,
+  );
+  assert.ok((await second.send("matchmaking:join", join)).ok);
+  for (const client of [first, second]) {
+    const state = await client.send("business:get-state");
+    assert.deepEqual(last(client, "room:state").settings, settings);
+    assert.equal(state.data.settings.targetNetWorth, 7000);
+    assert.deepEqual(
+      state.data.players.map((p) => p.cash),
+      [2000, 2000],
+    );
+    assert.equal(
+      (
+        await client.send("room:settings", {
+          gameSlug: "business",
+          settingsVersion: 0,
+          settings,
+        })
+      ).error.code,
+      "MATCH_RESTRICTED",
+    );
+  }
+  await first.send("room:leave");
 });

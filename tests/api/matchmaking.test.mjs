@@ -132,3 +132,66 @@ test("cluemoji and draw-n-guess fill matches at 10 players and leave an 11th que
   assert.equal(matches.length, 1);
   assert.equal(matches[0][1].length, 8);
 });
+
+test("flexible players fill the oldest compatible exact ruleset without mixing incompatible searches", async () => {
+  const launches = [];
+  const { queue, states } = setup({
+    start: async (slug, users, settings) =>
+      launches.push([users.map((u) => u.id), settings]),
+  });
+  const a = { startingCash: 1000, targetNetWorth: 3000 };
+  const b = { startingCash: 1500, targetNetWorth: 10000 };
+  await assert.rejects(
+    queue.join("bad", "business", false, false, { ...a, rounds: 2 }),
+    { code: "INVALID_GAME_SETTINGS" },
+  );
+  await queue.join("a", "business", false, false, a);
+  await queue.join("b", "business", false, false, b);
+  await queue.join("c", "business", false, true);
+  await queue.join("d", "business", false, false, {
+    targetNetWorth: 3000,
+    startingCash: 1000,
+  });
+  assert.equal(states.get("b").playerCount, 2);
+  assert.equal(states.get("a").playerCount, 3);
+  assert.equal(states.get("c").playerCount, 3);
+  assert.equal(launches.length, 0);
+  await queue.join("e", "business", false, true);
+  assert.deepEqual(launches, [[["a", "c", "d", "e"], a]]);
+  assert.equal(queue.snapshot("b").playerCount, 1);
+  assert.equal(queue.snapshot("b").joinAny, false);
+});
+
+test("minimum consent and exact rules survive hydration, including a flexible partner", async () => {
+  const { queue } = setup();
+  const settings = { startingCash: 2000, targetNetWorth: 7000 };
+  await queue.join("a", "business", true, false, settings);
+  const launches = [];
+  const restored = setup({
+    start: async (slug, users, rules) =>
+      launches.push([users.map((u) => u.id), rules]),
+  }).queue;
+  restored.hydrate(structuredClone(queue.serialize()));
+  await restored.join("b", "business", true, false, {
+    ...settings,
+    startingCash: 1000,
+  });
+  await restored.join("c", "business", false, true);
+  assert.equal(launches.length, 0);
+  await restored.update("c", restored.snapshot("c").searchId, true);
+  assert.deepEqual(launches, [[["a", "c"], settings]]);
+  assert.equal(restored.snapshot("b").minimumCount, 1);
+});
+
+test("a retired ruleset only cancels its own search during recovery", async () => {
+  const { queue } = setup();
+  await queue.join("old", "business", false, false);
+  await queue.join("current", "business", false);
+  const saved = structuredClone(queue.serialize());
+  saved[0].settings = { targetNetWorth: 750, startingCash: 50 };
+  const restored = setup();
+  restored.queue.hydrate(saved);
+  assert.deepEqual(restored.errors, [["old", "INVALID_GAME_SETTINGS"]]);
+  assert.equal(restored.queue.snapshot("old"), null);
+  assert.equal(restored.queue.snapshot("current").playerCount, 1);
+});

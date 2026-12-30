@@ -65,6 +65,11 @@ async function run(busy, light, idle) {
   f.data.set("rooms", rooms);
   timer = null;
   const hub = await f.start();
+  // Warm up real combat, not the character picker.
+  if (busy && !baseline) {
+    now += pw.POCKET_WAR_LIMITS.SETUP_COUNTDOWN_MS;
+    await f.fire(hub);
+  }
   const ticks = [],
     events = [];
   let cpu,

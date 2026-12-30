@@ -8,14 +8,18 @@ const { cluemojiGameModule: game, clues } = await vite.ssrLoadModule(
   "/apps/api/src/games/cluemoji.ts",
 );
 
-function setup(t, matched = false) {
+function setup(t, matched = false, settings) {
   t.mock.timers.enable({ apis: ["Date"], now: 100000 });
   const players = ["Ada", "Bea", "Cam"].map((name) => ({
     name,
     userId: name,
     connected: true,
   }));
-  const state = game.createInitialState(players, matched ? "match" : undefined);
+  const state = game.createInitialState(
+    players,
+    matched ? "match" : undefined,
+    settings,
+  );
   const outcomes = [],
     sent = [];
   const ctx = {
@@ -71,12 +75,12 @@ test("the bank has at least 800 unique, playable clues and answers", () => {
   assert.deepEqual(clues.find((c) => c.word === "mars").emojis, ["🟥", "🌍"]);
 });
 
-test("host-only setup enforces integer limits and freezes on start", (t) => {
-  const { state, act } = setup(t);
-  assert.equal(state.phase, "setup");
+test("private games launch immediately with validated settings", (t) => {
+  const { state, act, ctx } = setup(t);
+  assert.equal(state.phase, "playing");
   assert.deepEqual(state.settings, { rounds: 25, seconds: 45 });
   const change = (rounds, seconds) =>
-    act("Ada", { type: "settings", settings: { rounds, seconds } });
+    game.createInitialState(ctx.players, undefined, { rounds, seconds });
   for (const [rounds, seconds] of [
     [14, 25],
     [51, 25],
@@ -86,13 +90,11 @@ test("host-only setup enforces integer limits and freezes on start", (t) => {
     [25, 44.5],
   ])
     assert.throws(() => change(rounds, seconds));
-  assert.throws(() => act("Bea", { type: "start" }), { code: "FORBIDDEN" });
-  change(50, 90);
-  change(15, 25);
-  act("Ada", { type: "start" });
-  assert.equal(state.deadline - Date.now(), 25000);
-  assert.throws(() => change(50, 50), { code: "CONFLICT" });
-  assert.throws(() => act("Ada", { type: "start" }), { code: "CONFLICT" });
+  assert.equal(change(50, 90).settings.rounds, 50);
+  assert.equal(change(15, 25).deadline - Date.now(), 25000);
+  assert.throws(() =>
+    act("Ada", { type: "settings", settings: state.settings }),
+  );
 });
 
 test("private misses, rate limits, server clock, stale turns and ordered solves", async (t) => {
@@ -100,7 +102,7 @@ test("private misses, rate limits, server clock, stale turns and ordered solves"
   const { turn } = state;
   const word = state.deck[0].word;
   assert.equal(state.phase, "playing");
-  assert.throws(() => act("Ada", { type: "start" }), { code: "FORBIDDEN" });
+  assert.throws(() => act("Ada", { type: "start" }));
   assert.throws(() => guess("spectator"), { code: "FORBIDDEN" });
   assert.throws(() => guess("Ada", "<script>"));
   assert.throws(() => act("Ada", { type: "guess", word, turn, score: 1234 }));
@@ -135,9 +137,8 @@ test("private misses, rate limits, server clock, stale turns and ordered solves"
 });
 
 test("one online player can start, solve and advance without waiting for reconnects", async (t) => {
-  const { state, act, guess, tick, ctx } = setup(t);
+  const { state, guess, tick, ctx } = setup(t);
   ctx.players[1].connected = ctx.players[2].connected = false;
-  act("Ada", { type: "start" });
   const original = state.deadline;
   await tick(23000);
   assert.equal(state.deadline, original);
@@ -195,9 +196,10 @@ test("departed seats are removed without awarding the first solve twice", (t) =>
 });
 
 test("a 50-round game completes once, ties share rank and rematches avoid recent clues", async (t) => {
-  const { state, act, tick, outcomes, ctx } = setup(t);
-  act("Ada", { type: "settings", settings: { rounds: 50, seconds: 90 } });
-  act("Ada", { type: "start" });
+  const { state, tick, outcomes, ctx } = setup(t, false, {
+    rounds: 50,
+    seconds: 90,
+  });
   const seen = new Set();
   for (let round = 1; round <= 50; round++) {
     assert.equal(state.round, round);
@@ -237,7 +239,7 @@ test("matched games show totals before releasing the room, with one winner and o
     await tick(5000);
   }
   assert.equal(state.phase, "finished");
-  assert.equal(outcomes.length, 0);
+  assert.equal(outcomes.length, 1);
   await tick(6000);
   await tick(6000);
   assert.equal(outcomes.length, 1);

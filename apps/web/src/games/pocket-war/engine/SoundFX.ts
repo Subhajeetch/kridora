@@ -279,6 +279,16 @@ export class SoundFX {
     this.uiGain?.gain.setTargetAtTime(this.volumes.ui, now, 0.015);
   }
 
+  public fadeOut(durationMs: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const gain = this.masterGain.gain;
+    const current = gain.value;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(current, now);
+    gain.linearRampToValueAtTime(0, now + durationMs / 1000);
+  }
+
   public setMuted(muted: boolean): void {
     this.muted = muted;
     this.applyVolumes();

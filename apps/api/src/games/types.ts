@@ -1,5 +1,6 @@
 import type {
   GameSlug,
+  GameSettings,
   RoomChatMessage,
   RoomPlayer,
   SocketUser,
@@ -81,10 +82,11 @@ export interface ServerGameModule<TState = unknown> {
   readonly tickIntervalMs?: number;
   /** Optional grace window (ms) before returning a solo remaining player to lobby. */
   readonly soloWaitGraceMs?: number;
-  /** Matched rooms start with default rules and bypass host setup. */
+  /** Both launch paths supply the validated rules saved with this match. */
   createInitialState: (
     players: readonly RoomPlayer[],
     matchedRoomCode?: string,
+    settings?: GameSettings,
   ) => TState;
   /** An explicit in-game departure can forfeit rewards while retaining a lobby seat. */
   hasForfeited?: (state: TState, userId: string) => boolean;

@@ -17,6 +17,7 @@ import { SEAT_DEFINITIONS } from "../constants";
 
 interface VictoryScreenProps {
   open: boolean;
+  matchmade: boolean;
   onOpenChange: (open: boolean) => void;
   state: LudoGameState;
   userId: string;
@@ -28,6 +29,7 @@ interface VictoryScreenProps {
 
 export function VictoryScreen({
   open,
+  matchmade,
   onOpenChange,
   state,
   userId,
@@ -335,7 +337,7 @@ export function VictoryScreen({
             className="gap-1.5 rounded-xl bg-amber-400 font-bold text-slate-950 hover:bg-amber-300 shadow-md active:scale-95 transition-all"
           >
             <DoorOpen className="size-4" />
-            <span>Return to Room</span>
+            <span>{matchmade ? "Back to game" : "Back to room"}</span>
           </Button>
         </div>
       </DialogContent>

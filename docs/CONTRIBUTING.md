@@ -17,7 +17,7 @@ To keep development organized and smooth:
    > Kridora enforces strict architectural boundaries:
    >
    > - **Never touch platform UI or room pages**: Do NOT modify `GameLobbyPage.tsx`, `RoomPage.tsx`, or global layout components (`AppShell.tsx`, `PlayerHud.tsx`). Room matchmaking, roster lists, invite links, and start validations are standardized across the entire platform.
-   > - **Pre-game settings live inside the game after launch**: Custom game modes, rule configurations, or map selections are handled **inside the game screen AFTER entering the game** (`room.status === "in_progress"`), never on the room lobby page.
+   > - **Configure rules before launch**. Register shared defaults and validation, a game-local editor and a room summary. Play, Create room and owner edits reuse the editor. Launch straight into gameplay. For personal choices, provide defaults and a server countdown that starts automatically. See [Adding a game](ADDING_A_GAME.md) for the lifecycle and result buttons.
    > - **Self-contained game packages**: All game logic, client components, and audio assets must live strictly inside `apps/web/src/games/<slug>/` and `apps/api/src/games/<slug>.ts`.
 4. **Be kind and respectful**: We are committed to providing a friendly, welcoming, and inclusive environment for everyone.
 5. **Open an issue first for big changes**: If you plan to introduce a major architectural change or build a large game module, please open an issue first so we can align on design decisions.

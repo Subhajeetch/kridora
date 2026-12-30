@@ -1,6 +1,10 @@
 # Pocket War
 
-Pocket War runs in the existing Kridora room. Start the game with two to eight players, then open **Match rules** from the character screen. Only the room owner can change the rules during setup. Other players can inspect them. Applying changes clears confirmations and cancels the countdown. A rematch keeps the rules.
+Choose **Create room** or open **Play → Advanced** to set the rules for two to eight players. Everyone sees the saved rules beside the private room code. Only the owner can edit them between matches. Play Again uses the latest saved rules.
+
+Both modes give players 15 seconds to pick a character. Switch with the arrows or keep the initial pick. The server starts with everyone’s current character at the deadline. Reloading keeps the pick and remaining time. There is no confirmation or force-start button.
+
+After the last elimination, the arena and all sound fade together for 1.2 seconds. The same standings screen offers **Back to room** for private rooms or **Back to game** for matchmaking.
 
 | Setting            | Options               | Default     |
 | ------------------ | --------------------- | ----------- |
@@ -42,7 +46,7 @@ Follow the [usage guide](../../USAGE.md) for workspace setup. Run `node --test t
 
 For a release, test the Worker and Pages build together in a fresh room. The map, rules and projectile tuple fields changed together. Avoid changing builds during an active match.
 
-1. Join in two sessions. Confirm a guest can inspect rules and only the owner can save them. Set 30 hearts and verify the counter after respawn and rematch.
+1. Join in two sessions. Confirm a guest can inspect rules and only the owner can save them. Set 30 hearts and verify the counter after respawn and rematch. Let one player keep their default character, reconnect the other during selection and check the original deadline.
 2. Introduce network delay and jitter. Boost, throw, and immediately reverse aim. Verify one projectile leaves the current player, followed by one explosion. Repeat beside a wall.
 3. On a landscape phone, move, aim and throw with three fingers. Check weapon-specific zoom and touch target alignment.
 4. Test leaving, reconnecting, a final elimination and a simultaneous exit. Confirm a completed match pays out once.

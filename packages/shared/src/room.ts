@@ -1,3 +1,4 @@
+import type { GameSettings } from "./games/settings";
 import { z } from "zod";
 import type { GameSlug } from "./games/registry";
 import type { StartCheck } from "./games/requirements";
@@ -10,6 +11,8 @@ export interface MatchmakingState {
   searchId: string;
   gameSlug: GameSlug;
   allowMinimum: boolean;
+  joinAny: boolean;
+  settings: GameSettings;
   playerCount: number;
   minimumCount: number;
   startedAt: number;
@@ -95,6 +98,8 @@ export interface RoomBannedPlayer {
 
 /** What every client receives. Never contains secrets (such as email addresses or auth tokens). */
 export interface RoomSnapshot {
+  settings: GameSettings;
+  settingsVersion: number;
   matchmade: boolean;
   code: string;
   gameSlug: GameSlug;

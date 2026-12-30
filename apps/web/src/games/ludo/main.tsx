@@ -1157,6 +1157,7 @@ export default function LudoGame({ room, userId }: GameComponentProps) {
       {showVictoryModal && state && (
         <VictoryScreen
           open={showVictoryModal}
+          matchmade={room.matchmade}
           onOpenChange={(open) => {
             if (!open && winnerKey) setDismissedWinnerKey(winnerKey);
           }}

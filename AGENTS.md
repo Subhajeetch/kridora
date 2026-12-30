@@ -19,7 +19,7 @@ Welcome, AI Agent! Before reading, writing, or modifying any code in this reposi
 2. **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Contribution workflow, Conventional Commits, branch naming conventions, code style standards, and CI/CD pipeline rules.
 3. **[`docs/ADDING_A_GAME.md`](docs/ADDING_A_GAME.md)**: **Mandatory reading** whenever creating, editing, or debugging any game module:
    - **Never touch platform UI or room pages**: Do NOT modify `GameLobbyPage.tsx` or `RoomPage.tsx`. Platform lobby, matchmaking, and roster controls are standardized across all games.
-   - **Pre-game settings live inside the game after launch**: Game configurations (map, difficulty, rules) happen inside the game component once `room.status === "in_progress"`.
+   - **Configure rules before launch**. Register shared defaults and validation, a game-local editor and a room summary. Play, Create room and owner edits reuse the editor. Launch straight into gameplay. For personal choices, provide defaults and a server countdown that starts automatically. See [Adding a game](docs/ADDING_A_GAME.md) for the lifecycle and result buttons.
    - **Self-contained game packages**: All game components, board assets, audio, and state machines live strictly inside `apps/web/src/games/<slug>/` and `apps/api/src/games/<slug>.ts`.
    - **Rings Economy Invariant**: Never write raw SQL `UPDATE` statements for player balances; use `@kridora/db` transaction helpers (`grantRings`, `spendRings`, `applyRingTransaction`) with cryptographic idempotency keys.
 

@@ -12,7 +12,9 @@ export function Standings({
   state,
   userId,
   onBack,
+  matchmade,
 }: {
+  matchmade: boolean;
   state: BusinessState;
   userId: string;
   onBack: () => void;
@@ -86,7 +88,7 @@ export function Standings({
         className="mt-5 w-full cursor-pointer rounded-xl bg-[#096757] py-3 font-bold text-white hover:brightness-110"
         onClick={onBack}
       >
-        Return to room
+        {matchmade ? "Back to game" : "Back to room"}
       </button>
     </dialog>
   );

@@ -16,6 +16,7 @@ import {
   chatTypingSchema,
   computeEffectivePresence,
   createRoomSchema,
+  updateRoomSettingsSchema,
   emptySchema,
   inviteUserSchema,
   matchmakingJoinSchema,
@@ -153,7 +154,8 @@ export class RealtimeHub extends DurableObject<Env> {
         this.sendEventToUser(id, "matchmaking:state", state),
       error: (id, error) =>
         this.sendEventToUser(id, "matchmaking:error", error),
-      start: (slug, users) => this.roomManager.startMatchedGame(slug, users),
+      start: (slug, users, settings) =>
+        this.roomManager.startMatchedGame(slug, users, settings),
     });
 
     this.ctx.setWebSocketAutoResponse(
@@ -1320,6 +1322,8 @@ export class RealtimeHub extends DurableObject<Env> {
               user.id,
               input.gameSlug,
               input.allowMinimum,
+              input.joinAny,
+              input.settings,
             );
             break;
           }
@@ -1410,7 +1414,11 @@ export class RealtimeHub extends DurableObject<Env> {
         : room.gameState;
     }
     if (room.gameState === null || room.gameState === undefined) {
-      room.gameState = gameModule.createInitialState(room.players);
+      room.gameState = gameModule.createInitialState(
+        room.players,
+        room.matchmade ? room.code : undefined,
+        room.settings,
+      );
     }
 
     let stateMutated = false;
@@ -1467,7 +1475,11 @@ export class RealtimeHub extends DurableObject<Env> {
     switch (action) {
       case "create": {
         const input = createRoomSchema.parse(rawPayload);
-        return this.roomManager.createRoom(user, input.gameSlug);
+        return this.roomManager.createRoom(
+          user,
+          input.gameSlug,
+          input.settings,
+        );
       }
       case "join": {
         const input = joinRoomSchema.parse(rawPayload);
@@ -1522,6 +1534,11 @@ export class RealtimeHub extends DurableObject<Env> {
           input.targetNumericId,
         );
       }
+      case "settings":
+        return this.roomManager.updateSettings(
+          user.id,
+          updateRoomSettingsSchema.parse(rawPayload),
+        );
       case "change-game": {
         const input = changeGameSchema.parse(rawPayload);
         return this.roomManager.changeGame(user.id, input.gameSlug);

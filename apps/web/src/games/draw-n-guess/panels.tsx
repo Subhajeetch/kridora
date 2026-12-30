@@ -3,8 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Check,
-  ChevronLeft,
-  ChevronRight,
   MessageSquareText,
   PenLine,
   WifiOff,
@@ -12,16 +10,13 @@ import {
   Trophy,
 } from "lucide-react";
 import {
-  GUESS_SECONDS,
   type DrawAction,
   type DrawReply,
-  type DrawSettings,
   type DrawView,
 } from "@kridora/shared";
 import { useInGameRoom } from "@/games/hooks";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { describeError, request, socket } from "@/lib/socket";
-import pencil from "./pencil.svg";
 import s from "./game.module.css";
 
 export type Submit = (action: DrawAction) => Promise<DrawReply | null>;
@@ -106,134 +101,6 @@ export function Scoreboard({
         );
       })}
     </ol>
-  );
-}
-
-const modes = [
-  ["either", "Either"],
-  ["draw", "Draw"],
-  ["write", "Write"],
-] as const;
-export function Setup({ state, submit, busy }: TurnProps) {
-  const { room, userId, owner } = useInGameRoom();
-  const host = userId === room.ownerId;
-  const settings = state.settings;
-  const update = (patch: Partial<DrawSettings>) =>
-    void submit({ type: "settings", settings: { ...settings, ...patch } });
-  const controls = [
-    ["rounds", "Rounds", [1, 2, 3, 4, 5]],
-    ["seconds", "Turn length", GUESS_SECONDS],
-    ["choices", "Word choices", [2, 3, 4, 5, 6]],
-    ["hints", "Letter hints", [0, 1, 2, 3]],
-  ] as const;
-  return (
-    <div className={s.center}>
-      <section className={s.setup}>
-        <div className={s.poster}>
-          <img alt="" src={pencil} />
-          <h1>Draw N' Guess</h1>
-          <p>
-            Sketch it or describe it.
-            <br />
-            Who can guess it first?
-          </p>
-          <div>
-            {room.players.map((p) => (
-              <Face id={p.userId} key={p.userId} />
-            ))}
-          </div>
-          <strong>{room.players.length} players</strong>
-        </div>
-        <div className={s.settings}>
-          <h2>Match settings</h2>
-          <p>Everyone takes one turn per round.</p>
-          {controls.map(([key, label, values]) => {
-            const index = (values as readonly number[]).indexOf(settings[key]);
-            return (
-              <div key={key} className={s.setting}>
-                <span>
-                  {label}
-                  {key === "hints" && settings.hints > 0 && (
-                    <small className={s.interval}>
-                      One letter every{" "}
-                      {Number(
-                        (settings.seconds / (settings.hints + 1)).toFixed(2),
-                      )}
-                      s
-                    </small>
-                  )}
-                </span>
-                <div className={s.stepper}>
-                  <button
-                    aria-label={"Decrease " + label}
-                    disabled={!host || busy || index === 0}
-                    onClick={() => update({ [key]: values[index - 1] })}
-                  >
-                    <ChevronLeft />
-                  </button>
-                  <b>
-                    {key === "seconds"
-                      ? settings.seconds >= 120
-                        ? settings.seconds / 60 + " min"
-                        : settings.seconds + "s"
-                      : settings[key]}
-                  </b>
-                  <button
-                    aria-label={"Increase " + label}
-                    disabled={!host || busy || index === values.length - 1}
-                    onClick={() => update({ [key]: values[index + 1] })}
-                  >
-                    <ChevronRight />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-          <div className={s.setting}>
-            <span>Clue style</span>
-            <div className={s.toggle}>
-              {modes.map(([mode, label]) => (
-                <button
-                  key={mode}
-                  disabled={!host || busy}
-                  aria-pressed={settings.mode === mode}
-                  onClick={() => update({ mode })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className={s.setting}>
-            Custom words
-            <button
-              aria-label="Custom words"
-              role="switch"
-              aria-checked={settings.custom}
-              disabled={!host || busy}
-              onClick={() => update({ custom: !settings.custom })}
-            >
-              <span />
-            </button>
-          </div>
-          {host ? (
-            <button
-              className={s.primary}
-              disabled={
-                busy || room.players.filter((p) => p.connected).length < 2
-              }
-              onClick={() => void submit({ type: "start" })}
-            >
-              Start match <ArrowRight />
-            </button>
-          ) : (
-            <p role="status">
-              Waiting for {owner?.name ?? "the host"} to start…
-            </p>
-          )}
-        </div>
-      </section>
-    </div>
   );
 }
 
@@ -528,13 +395,9 @@ export function Standings({ state }: { state: DrawView }) {
         </h1>
         <p>Final scores</p>
         <Scoreboard state={state} />
-        {room.matchmade ? (
-          <p>Finalizing results…</p>
-        ) : (
-          <button className={s.primary} onClick={onBackToRoom}>
-            Return to room <ArrowRight />
-          </button>
-        )}
+        <button className={s.primary} onClick={onBackToRoom}>
+          {room.matchmade ? "Back to game" : "Back to room"} <ArrowRight />
+        </button>
       </section>
     </div>
   );

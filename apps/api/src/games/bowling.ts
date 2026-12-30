@@ -66,9 +66,9 @@ export const bowlingGameModule: ServerGameModule<BowlingState> = {
   eventPrefix: "bowling",
   stateEvent: "bowling:state",
 
-  createInitialState(players, matchedRoomCode) {
+  createInitialState(players) {
     return {
-      phase: matchedRoomCode ? "playing" : "setup",
+      phase: "playing",
       players: players.map((player) => ({
         userId: player.userId,
         name: player.name,
@@ -132,17 +132,6 @@ export const bowlingGameModule: ServerGameModule<BowlingState> = {
         ctx.setState(state);
         ctx.broadcastState();
       }
-      return snapshot(state);
-    }
-    if (action === "start-match") {
-      emptySchema.parse(rawPayload);
-      if (ctx.ownerId !== ctx.user.id || state.phase !== "setup") {
-        throw new ApiError("FORBIDDEN", "Only the host can start the match.");
-      }
-      state.phase = "playing";
-      state.updatedAt = Date.now();
-      ctx.setState(state);
-      ctx.broadcastState();
       return snapshot(state);
     }
     if (action !== "roll")

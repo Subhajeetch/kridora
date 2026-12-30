@@ -26,7 +26,7 @@ async function match(count = 4) {
     broadcastState() {},
     completeMatch: async (result) => results.push(result),
   };
-  await game.handleAction(ctx, "start-match", {});
+  assert.equal(state.phase, "playing");
   const act = (type, data = {}, id = "a") =>
     game.handleAction({ ...ctx, user: { id } }, "action", { type, ...data });
   const own = (tileIndex, ownerId, level = 0) =>

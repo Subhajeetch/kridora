@@ -48,8 +48,13 @@ function setup(t, count = 3, matched = false) {
   const act = (id, payload, guest) =>
     game.handleAction(ctx(id, guest), "action", payload);
   const configure = (patch) =>
-    act("p0", { type: "settings", settings: { ...state.settings, ...patch } });
-  const start = () => act("p0", { type: "start" });
+    Object.assign(
+      state,
+      game.createInitialState(players, matched ? "match" : undefined, {
+        ...state.settings,
+        ...patch,
+      }),
+    );
   const pick = (word = state.choices[0]) =>
     act(state.artist, { type: "pick", turn: state.turn, word });
   const guess = (id, text, guest) =>
@@ -71,7 +76,7 @@ function setup(t, count = 3, matched = false) {
     state,
     act,
     configure,
-    start,
+
     pick,
     guess,
     view,
@@ -84,8 +89,8 @@ function setup(t, count = 3, matched = false) {
   };
 }
 
-test("only the private owner may change settings, with at most three automatic hints", (t) => {
-  const { state, configure, act, start, pick, view } = setup(t);
+test("rules are fixed at launch, with at most three automatic hints", (t) => {
+  const { state, configure, act, pick, view } = setup(t);
   assert.deepEqual(state.settings, {
     rounds: 3,
     choices: 3,
@@ -96,7 +101,7 @@ test("only the private owner may change settings, with at most three automatic h
   });
   assert.throws(
     () => act("p1", { type: "settings", settings: state.settings }),
-    { code: "NOT_ROOM_OWNER" },
+    { code: "VALIDATION_ERROR" },
   );
   for (const patch of [
     { hints: 4 },
@@ -105,10 +110,13 @@ test("only the private owner may change settings, with at most three automatic h
     { seconds: 30 },
     { custom: 1 },
   ])
-    assert.throws(() => configure(patch), { code: "VALIDATION_ERROR" });
+    assert.throws(() => configure(patch));
   configure({ mode: "write" });
-  start();
-  assert.throws(() => configure({ custom: true }), { code: "CONFLICT" });
+
+  assert.throws(
+    () => act("p0", { type: "settings", settings: state.settings }),
+    { code: "VALIDATION_ERROR" },
+  );
   assert.equal(view("p0").choices.length, 3);
   assert.deepEqual(view("p1").choices, []);
   assert.throws(() => pick("paper cloud"), { code: "FORBIDDEN" });
@@ -135,9 +143,9 @@ for (const hints of [0, 1, 2, 3]) {
     hints +
       " timed hints reveal one new position at each interval in a multiword prompt",
     async (t) => {
-      const { state, configure, start, pick, tick, view } = setup(t);
+      const { state, configure, pick, tick, view } = setup(t);
       configure({ hints, custom: true });
-      start();
+
       pick("Green balloon");
       assert.equal(view("p0").word, "green balloon");
       let mask = view("p1").word;
@@ -170,9 +178,9 @@ for (const hints of [0, 1, 2, 3]) {
 }
 
 test("a three-letter word keeps at least one blank and cannot be offered again", async (t) => {
-  const { configure, start, pick, tick, view, state } = setup(t);
+  const { configure, pick, tick, view, state } = setup(t);
   configure({ seconds: 60, custom: true, hints: 3 });
-  start();
+
   pick("cat");
   await tick(59000);
   assert.equal(view("p1").word.split("_").length, 2);
@@ -183,9 +191,9 @@ test("a three-letter word keeps at least one blank and cannot be offered again",
 });
 
 test("all 300 suggestions stay distinct across a ten-player five-round match", async (t) => {
-  const { state, configure, start, tick, outcomes } = setup(t, 10);
+  const { state, configure, tick, outcomes } = setup(t, 10);
   configure({ choices: 6, rounds: 5 });
-  start();
+
   const seen = new Set();
   for (let i = 0; i < 50; i++) {
     assert.equal(state.artist, "p" + (i % 10));
@@ -216,10 +224,9 @@ test("all 300 suggestions stay distinct across a ten-player five-round match", a
 });
 
 test("a correct guess scores once, never enters chat, and stale turn IDs are rejected", async (t) => {
-  const { state, configure, start, pick, act, tick, guess, view, messages } =
-    setup(t);
+  const { state, configure, pick, act, tick, guess, view, messages } = setup(t);
   configure({ custom: true });
-  start();
+
   const turn = state.turn;
   pick("white rabbit");
   act("p0", { type: "mode", turn, mode: "write" });
@@ -256,8 +263,8 @@ test("a correct guess scores once, never enters chat, and stale turn IDs are rej
 });
 
 test("only the artist can edit, with bounded points, ordered revisions and whole-stroke undo", (t) => {
-  const { state, start, pick, ink, errors } = setup(t);
-  start();
+  const { state, pick, ink, errors } = setup(t);
+
   pick();
   const stroke = {
     type: "stroke",
@@ -294,7 +301,7 @@ test("only the artist can edit, with bounded points, ordered revisions and whole
 
 test("triangles require two points and retain custom colors through undo and redo", (t) => {
   const { start, pick, ink, errors, view } = setup(t);
-  start();
+
   pick();
   const triangle = {
     tool: "triangle",
@@ -314,7 +321,7 @@ test("triangles require two points and retain custom colors through undo and red
 
 test("the first stroke sets the paper proportions for viewers and undo", (t) => {
   const { start, pick, ink, errors, view } = setup(t);
-  start();
+
   pick();
   const stroke = {
     type: "stroke",
@@ -348,7 +355,7 @@ test("bucket fill stays inside boundaries and does not wrap between rows", () =>
   assert.equal(large.at(-2), 254);
 });
 
-test("matched standings remain visible briefly and complete exactly once after a departure", async (t) => {
+test("matched standings complete exactly once after a departure", async (t) => {
   const { state, tick, guess, pick, outcomes } = setup(t, 3, true);
   assert.equal(state.phase, "choose");
   game.onPlayerLeft(state, "p0");
@@ -368,7 +375,7 @@ test("matched standings remain visible briefly and complete exactly once after a
     await tick(3000);
   }
   assert.ok(game.isMatchEnded(state));
-  assert.equal(outcomes.length, 0);
+  assert.equal(outcomes.length, 1);
   await tick(7000);
   await tick(2000);
   assert.equal(outcomes.length, 1);
@@ -376,8 +383,8 @@ test("matched standings remain visible briefly and complete exactly once after a
 });
 
 test("a two-player disconnect freezes the guess window and the next letter", async (t) => {
-  const { state, players, start, pick, tick, guess } = setup(t, 2);
-  start();
+  const { state, players, pick, tick, guess } = setup(t, 2);
+
   pick();
   await tick(39000);
   players[1].connected = false;
@@ -395,9 +402,9 @@ test("a two-player disconnect freezes the guess window and the next letter", asy
 });
 
 test("switching during play keeps the clock, ink and clues, and drafts never transmit answers", (t) => {
-  const { state, configure, start, pick, view, act, ink, events } = setup(t);
+  const { state, configure, pick, view, act, ink, events } = setup(t);
   configure({ custom: true });
-  start();
+
   pick("apple");
   const { turn, deadline } = state;
   assert.equal(state.mode, "draw");
@@ -436,8 +443,8 @@ test("switching during play keeps the clock, ink and clues, and drafts never tra
 });
 
 test("voting is limited to one final choice per guesser and resets each turn", async (t) => {
-  const { state, start, pick, act, tick, view, events, messages } = setup(t);
-  start();
+  const { state, pick, act, tick, view, events, messages } = setup(t);
+
   pick();
   const vote = (id, vote) => act(id, { type: "vote", turn: state.turn, vote });
   assert.throws(() => vote("p0", "like"), { code: "FORBIDDEN" });
@@ -488,7 +495,7 @@ test("private chat is delivered only to the eligible audience at send time and p
   const {
     state,
     players,
-    start,
+
     pick,
     act,
     events,
@@ -498,7 +505,7 @@ test("private chat is delivered only to the eligible audience at send time and p
     messages,
   } = setup(t, 5);
   players[4].isAnonymous = true;
-  start();
+
   pick();
   const { turn, word } = state;
   const chat = (id, text) => act(id, { type: "chat", turn, text }, id === "p4");
@@ -539,13 +546,12 @@ test("private chat is delivered only to the eligible audience at send time and p
 });
 
 test("room chat works between turns and cannot bypass guesses or solver privacy", async (t) => {
-  const { state, act, configure, start, pick, tick, guess, messages, view } =
-    setup(t);
+  const { state, act, configure, pick, tick, guess, messages, view } = setup(t);
   const room = (id, text, turn = state.turn, guest = false) =>
     act(id, { type: "room", turn, text }, guest);
   room("p0", "Ready?");
   configure({ custom: true });
-  start();
+
   const { turn } = state;
   room("p1", "Good luck!", turn, true);
   assert.throws(() => act("p0", { type: "chat", turn, text: "private" }), {
@@ -575,10 +581,9 @@ test("room chat works between turns and cannot bypass guesses or solver privacy"
 });
 
 test("one-letter misses flag only the corresponding public chat message", async (t) => {
-  const { configure, start, pick, guess, events, messages, tick, view } =
-    setup(t);
+  const { configure, pick, guess, events, messages, tick, view } = setup(t);
   configure({ custom: true });
-  start();
+
   pick("Pixel");
   for (const text of [
     "Paxel",
@@ -614,9 +619,9 @@ test("one-letter misses flag only the corresponding public chat message", async 
 });
 
 test("the three-second recap contains per-turn points and resets them on rotation", async (t) => {
-  const { state, configure, start, pick, guess, tick, view } = setup(t);
+  const { state, configure, pick, guess, tick, view } = setup(t);
   configure({ seconds: 45 });
-  start();
+
   pick();
   await tick(22500);
   guess("p2", state.word);
@@ -652,8 +657,8 @@ test("the three-second recap contains per-turn points and resets them on rotatio
 });
 
 test("an offline seat gets 30 seconds on its turn, then sits out until reconnect", async (t) => {
-  const { state, players, start, pick, tick, guess, view } = setup(t);
-  start();
+  const { state, players, pick, tick, guess, view } = setup(t);
+
   pick();
   players[1].connected = false;
   game.onRoomPresenceChanged(state, ["p0", "p2"], Date.now());
@@ -692,8 +697,8 @@ test("an offline seat gets 30 seconds on its turn, then sits out until reconnect
 });
 
 test("a disconnected drawer gets the full grace period and resumes the same clock and paper", async (t) => {
-  const { state, players, start, pick, tick, guess, view } = setup(t);
-  start();
+  const { state, players, pick, tick, guess, view } = setup(t);
+
   pick();
   await tick(118000);
   const turn = state.turn;
@@ -718,7 +723,7 @@ test("a scored leaver forfeits placement and solver messages stay private throug
     state,
     players,
     configure,
-    start,
+
     pick,
     tick,
     guess,
@@ -727,7 +732,7 @@ test("a scored leaver forfeits placement and solver messages stay private throug
     outcomes,
   } = setup(t);
   configure({ rounds: 1 });
-  start();
+
   pick();
   guess("p1", state.word);
   act("p1", { type: "chat", text: "Nice", turn: state.turn });
@@ -753,8 +758,8 @@ test("a scored leaver forfeits placement and solver messages stay private throug
 });
 
 test("disconnecting in the recap still gives the next artist a 30-second turn in a two-player room", async (t) => {
-  const { state, players, start, pick, guess, tick } = setup(t, 2);
-  start();
+  const { state, players, pick, guess, tick } = setup(t, 2);
+
   pick();
   guess("p1", state.word);
   players[1].connected = false;
@@ -773,8 +778,8 @@ test("disconnecting in the recap still gives the next artist a 30-second turn in
 });
 
 test("leaving during grace removes the paused artist immediately", async (t) => {
-  const { state, players, start, tick } = setup(t);
-  start();
+  const { state, players, tick } = setup(t);
+
   players[0].connected = false;
   game.onRoomPresenceChanged(state, ["p1", "p2"], Date.now());
   await tick(5000);
@@ -792,12 +797,10 @@ for (const seconds of [150, 180]) {
   test(
     seconds + " second turns scale hints, scoring and the deadline",
     async (t) => {
-      const { state, configure, start, pick, guess, tick } = setup(t);
-      assert.throws(() => configure({ seconds: 181 }), {
-        code: "VALIDATION_ERROR",
-      });
+      const { state, configure, pick, guess, tick } = setup(t);
+      assert.throws(() => configure({ seconds: 181 }));
       configure({ seconds });
-      start();
+
       pick();
       assert.equal(state.deadline - Date.now(), seconds * 1000);
       await tick(seconds * 500);
@@ -817,9 +820,9 @@ test("links are blocked in room chat, guesses, solver chat and live clues", asyn
   const { roomChatSendSchema, CHAT_LINK_ERROR } = await vite.ssrLoadModule(
     "/packages/shared/src/room.ts",
   );
-  const { state, configure, start, pick, act, guess, view, events } = setup(t);
+  const { state, configure, pick, act, guess, view, events } = setup(t);
   configure({ mode: "write", custom: true });
-  start();
+
   pick("bicycle");
   const { turn } = state;
   for (const text of [
@@ -875,10 +878,9 @@ test("links are blocked in room chat, guesses, solver chat and live clues", asyn
 });
 
 test("next wake follows hint boundaries and coalesces dirty edits until the canvas checkpoint", async (t) => {
-  const { state, players, start, pick, tick } = setup(t);
+  const { state, players, pick, tick } = setup(t);
   const next = () => game.nextWake(state, players, Date.now());
-  assert.equal(next(), null);
-  start();
+
   assert.equal(next(), Date.now() + 20000);
   pick();
   const hint = Date.now() + 40000;

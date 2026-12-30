@@ -42,8 +42,13 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const connection: ConnectionState = userId ? rawSocketStatus : "idle";
 
   const [matchResult, setMatchResult] = useState<MatchEndedEvent | null>(null);
-  const dismissResult = useCallback(() => setMatchResult(null), []);
   const [roomState, setRoomState] = useState<RoomSnapshot | null>(null);
+  const dismissResult = useCallback(() => {
+    setMatchResult(null);
+    setRoomState((room) =>
+      room?.matchmade && room.gameStatus === "ended" ? null : room,
+    );
+  }, []);
   const [matchmaking, setMatchmaking] = useState<MatchmakingState | null>(null);
   const [clockOffset, setClockOffset] = useState<number>(0);
   const [notice, setNotice] = useState<string | null>(null);
@@ -96,7 +101,15 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     }
 
     function onMatchEnded(event: MatchEndedEvent) {
-      setActiveRoom(null);
+      // Keep the mounted game and its final projection until the player exits.
+      // The server has already released the seat and all room controls.
+      setRoomState((room) =>
+        event.reason === "completed" &&
+        room?.matchmade &&
+        room.gameSlug === event.gameSlug
+          ? { ...room, gameStatus: "ended", status: "lobby" }
+          : null,
+      );
       if (event.reason !== "left") setMatchResult(event);
     }
 

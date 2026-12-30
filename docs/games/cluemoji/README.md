@@ -1,6 +1,6 @@
 # Cluemoji
 
-Open `/cluemoji` in development with two to ten players. **Play** starts a match with 25 rounds and 45 seconds per word. In **Create room**, everyone readies up first. Once the game opens, the owner can choose 15–50 rounds and 25–90 seconds per word. Other players see the selected settings.
+Open `/cluemoji` in development with two to ten players. Use **Play → Advanced** or **Create room** to choose 15–50 rounds and 25–90 seconds per word. The defaults are 25 rounds and 45 seconds. The private owner can edit these settings in the room. The first clue appears as soon as play starts.
 
 ![Five players guessing an emoji clue](../../../apps/web/public/games/ss/cluemoji/gameplay.webp)
 
@@ -10,7 +10,7 @@ Read the category, then put the pictures together. A red square and a globe sugg
 
 Chat uses the room conversation. Guests and registered players can send messages, and everyone sees green solve notices. Keep guesses on the answer lines. On phones, tap the player count to see the standings.
 
-The first correct guess earns 50 bonus points. Every solve earns 100 points plus up to 200 for the fraction of time remaining, rounded up. If two solves would earn the same amount, the later one earns one point less. The game reserves enough points for everyone to earn at least 100, even if everyone solves in the final instant. The server orders guesses as they arrive. The five-second recap starts when time runs out or all connected players solve. Equal match totals share a place. In matchmaking, the final scoreboard stays up for six seconds before the shared results dialog opens.
+The first correct guess earns 50 bonus points. Every solve earns 100 points plus up to 200 for the fraction of time remaining, rounded up. If two solves would earn the same amount, the later one earns one point less. The game reserves enough points for everyone to earn at least 100, even if everyone solves in the final instant. The server orders guesses as they arrive. The five-second recap starts when time runs out or all connected players solve. Equal match totals share a place. The final scoreboard stays open until you choose Back to game or Back to room.
 
 <img width="260" alt="A checked avatar marks a solve on the phone" src="../../../apps/web/public/games/ss/cluemoji/phone.webp" /> <img width="260" alt="The phone scoreboard slides up over the game" src="../../../apps/web/public/games/ss/cluemoji/players.webp" />
 

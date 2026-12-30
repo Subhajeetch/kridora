@@ -173,7 +173,8 @@ test("a smaller game keeps the host and earliest players, with owner-only seat s
   assert.ok(rooms.toSnapshot(room).start.canStart);
   rooms.changeSeat("8", "4", "spectator");
   rooms.changeSeat("8", "7", "player");
-  assert.equal(rooms.toSnapshot(room).start.canStart, false);
+  assert.equal(room.players.find((p) => p.userId === "7").isReady, false);
+  assert.equal(rooms.toSnapshot(room).start.canStart, true);
   assert.equal(join(9).spectators.length, 5);
   rooms.kickPlayer("8", "9");
   assert.throws(() => join(9), { code: "BANNED_FROM_ROOM" });
@@ -288,5 +289,45 @@ test("cluemoji and draw-n-guess seat 10 players and keep an 11th out of player s
   await assert.rejects(
     () => rooms.startMatchedGame("pocket-war", makeUsers(9)),
     { code: "START_REQUIREMENTS_NOT_MET" },
+  );
+});
+
+test("room settings survive hibernation and ownership transfer, then reset on switching games", () => {
+  const { rooms, room } = createRoster();
+  const edit = {
+    settingsVersion: room.settingsVersion,
+    gameSlug: room.gameSlug,
+    settings: { ...room.settings, infiniteFuel: true },
+  };
+  const updated = rooms.updateSettings("1", edit);
+  const restored = new RoomManager(
+    {},
+    { broadcastToRoom() {}, broadcastGameState() {} },
+  );
+  restored.hydrate(
+    structuredClone(rooms.serialize()),
+    new Set(room.players.map((p) => p.userId)),
+  );
+  const next = restored.transferOwner("1", "2");
+  assert.deepEqual(next.settings, edit.settings);
+  assert.equal(next.settingsVersion, updated.settingsVersion);
+  assert.throws(() => restored.updateSettings("1", edit), {
+    code: "NOT_ROOM_OWNER",
+  });
+  assert.throws(() => restored.updateSettings("2", edit), {
+    code: "STALE_GAME_SETTINGS",
+  });
+  const other = restored.changeGame("2", "business");
+  assert.deepEqual(other.settings, {
+    targetNetWorth: 5000,
+    startingCash: 1500,
+  });
+  assert.throws(
+    () =>
+      restored.updateSettings("2", {
+        ...edit,
+        settingsVersion: other.settingsVersion,
+      }),
+    { code: "STALE_GAME_SETTINGS" },
   );
 });

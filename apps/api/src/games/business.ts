@@ -1,3 +1,4 @@
+import { ApiError } from "../lib/errors";
 import {
   BUSINESS_AUCTION_BONUS,
   BUSINESS_BAIL_COST,
@@ -8,7 +9,7 @@ import {
   businessActionSchema,
   businessPropertyValue,
   canSellBusinessProperty,
-  businessUpdateSettingsSchema,
+  gameSettings,
   canSurviveCharge,
   computeBusinessTileRent,
   computePropertySellRefund,
@@ -1074,7 +1075,8 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
 
   createInitialState(
     players: readonly RoomPlayer[],
-    matchedRoomCode,
+    _matchedRoomCode,
+    settings,
   ): BusinessState {
     const properties: Record<number, BusinessPropertyState> = {};
     for (const tile of BUSINESS_BOARD) {
@@ -1087,7 +1089,7 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
       }
     }
 
-    const startingCash = 1500;
+    const { startingCash, targetNetWorth } = gameSettings("business", settings);
     const gamePlayers: BusinessPlayer[] = players.map((p, idx) => ({
       userId: p.userId,
       username: p.name,
@@ -1106,11 +1108,11 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
     }));
 
     return {
-      phase: matchedRoomCode ? "playing" : "setup",
+      phase: "playing",
       turnSubPhase: "awaiting_roll",
       hostUserId: players[0]?.userId ?? "",
       settings: {
-        targetNetWorth: 5000,
+        targetNetWorth,
         startingCash,
       },
       players: gamePlayers,
@@ -1125,9 +1127,7 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
       pendingDebt: null,
       lastTransaction: null,
       turnNotices: [],
-      statusMessage: matchedRoomCode
-        ? "Roll to begin."
-        : "Waiting for host to start the match...",
+      statusMessage: "Roll to begin.",
       winnerUserId: null,
       winReason: null,
     };
@@ -1167,63 +1167,11 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
       return stripServerSecrets(state);
     }
 
-    if (action === "update-settings") {
-      const isOwner = ctx.ownerId
-        ? userId === ctx.ownerId
-        : userId === state.hostUserId;
-      if (state.phase !== "setup" || !isOwner) {
-        return stripServerSecrets(state);
-      }
-
-      const parsed = businessUpdateSettingsSchema.parse(rawPayload);
-      state.settings = { ...state.settings, ...parsed };
-      for (const p of state.players) {
-        p.cash = state.settings.startingCash;
-        p.netWorth = state.settings.startingCash;
-      }
-      ctx.setState(state);
-      ctx.broadcastState();
-      return stripServerSecrets(state);
-    }
-
-    if (action === "start-match") {
-      emptySchema.parse(rawPayload);
-      const isOwner = ctx.ownerId
-        ? userId === ctx.ownerId
-        : userId === state.hostUserId;
-      if (state.phase !== "setup" || !isOwner) {
-        return stripServerSecrets(state);
-      }
-
-      state.phase = "playing";
-      state.turnIndex = 0;
-      state.turnNumber = 1;
-      state.turnSubPhase = "awaiting_roll";
-      state.consecutiveSixes = 0;
-      state.bonusRollPending = false;
-      state.diceBag = createShuffledDiceBag();
-      state.lastRoll = null;
-      state.auctionTrade = null;
-      state.pendingDebt = null;
-      state.lastTransaction = null;
-      state.turnNotices = [];
-      for (const p of state.players) {
-        p.cash = state.settings.startingCash;
-        p.netWorth = state.settings.startingCash;
-        p.position = 0;
-        p.inJail = false;
-        p.jailTurns = 0;
-        p.isBankrupt = false;
-        p.bankruptOrder = null;
-        p.hasCalledAuction = false;
-        p.finishRank = null;
-      }
-      state.hostUserId = userId;
-      ctx.setState(state);
-      ctx.broadcastState();
-      return stripServerSecrets(state);
-    }
-
+    if (action === "update-settings" || action === "start-match")
+      throw new ApiError(
+        "ROOM_IN_PROGRESS",
+        "Change settings in the room before starting.",
+      );
     if (action === "action") {
       const parsedAction = businessActionSchema.parse(rawPayload);
       const notices = state.turnNotices;
@@ -1250,11 +1198,6 @@ export const businessGameModule: ServerGameModule<BusinessState> = {
         state.players.find((p) => p.userId !== userId && p.isConnected)
           ?.userId ?? "";
     }
-    if (state.phase === "setup") {
-      state.players = state.players.filter((p) => p !== player);
-      return true;
-    }
-
     const wasActive = state.players[state.turnIndex] === player;
     player.isConnected = false;
     state.turnNotices = [];

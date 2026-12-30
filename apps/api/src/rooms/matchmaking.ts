@@ -1,13 +1,16 @@
 import {
+  gameSettingsSchemas,
   getGameDefinition,
   isGameEnabled,
   MATCHMAKING_TIMEOUT_MS,
   type AppEnvironment,
   type ErrorPayload,
   type GameSlug,
+  type GameSettings,
   type MatchmakingState,
   type SocketUser,
 } from "@kridora/shared";
+import { validateSettings } from "./settings";
 import { ApiError } from "../lib/errors";
 
 export interface Search {
@@ -16,6 +19,8 @@ export interface Search {
   gameSlug: GameSlug;
   startedAt: number;
   allowMinimum: boolean;
+  joinAny: boolean;
+  settings: GameSettings;
 }
 
 interface MatchmakingHost {
@@ -24,7 +29,11 @@ interface MatchmakingHost {
   inRoom: (id: string) => boolean;
   state: (id: string, snapshot: MatchmakingState | null) => void;
   error: (id: string, error: ErrorPayload) => void;
-  start: (slug: GameSlug, users: SocketUser[]) => Promise<void>;
+  start: (
+    slug: GameSlug,
+    users: SocketUser[],
+    settings: GameSettings,
+  ) => Promise<void>;
 }
 
 /** The hub owns one ordered pool per game. Never accept seats, timing or identity from clients. */
@@ -49,6 +58,19 @@ export class Matchmaking {
         !this.host.inRoom(search.userId) &&
         this.host.onlineUser(search.userId)
       ) {
+        search.joinAny ??= true;
+        const rules = gameSettingsSchemas[search.gameSlug].safeParse(
+          search.settings,
+        );
+        if (!rules.success) {
+          this.host.error(search.userId, {
+            code: "INVALID_GAME_SETTINGS",
+            message:
+              "These game settings are no longer available. Start a new search.",
+          });
+          continue;
+        }
+        search.settings = rules.data;
         this.waiting.set(search.userId, search);
       }
     }
@@ -84,7 +106,13 @@ export class Matchmaking {
       throw new ApiError("ALREADY_QUEUED", "Cancel your current search first.");
   }
 
-  async join(userId: string, slug: string, allowMinimum: boolean) {
+  async join(
+    userId: string,
+    slug: string,
+    allowMinimum: boolean,
+    joinAny = true,
+    settings?: unknown,
+  ) {
     if (!isGameEnabled(this.host.environment, slug))
       throw new ApiError("GAME_NOT_FOUND", "This game is not available.");
     if (this.host.inRoom(userId))
@@ -105,6 +133,8 @@ export class Matchmaking {
       gameSlug: slug,
       startedAt: Date.now(),
       allowMinimum,
+      joinAny,
+      settings: validateSettings(slug, settings),
     });
     await this.match(slug);
   }
@@ -135,7 +165,11 @@ export class Matchmaking {
     if (reserved) return { ...reserved, serverTime: Date.now() };
     const entry = this.waiting.get(userId);
     return entry
-      ? this.describe(entry, this.pool(entry.gameSlug), false)
+      ? this.describe(
+          entry,
+          compatibleGroups(this.pool(entry.gameSlug)).forEntry(entry),
+          false,
+        )
       : null;
   }
 
@@ -175,6 +209,8 @@ export class Matchmaking {
       gameSlug: entry.gameSlug,
       startedAt: entry.startedAt,
       allowMinimum: entry.allowMinimum,
+      joinAny: entry.joinAny,
+      settings: entry.settings,
       playerCount: pool.length,
       minimumCount: pool.filter((s) => s.allowMinimum).length,
       serverTime: Date.now(),
@@ -184,8 +220,12 @@ export class Matchmaking {
 
   private publish(slug: GameSlug) {
     const pool = this.pool(slug);
+    const groups = compatibleGroups(pool);
     for (const entry of pool)
-      this.host.state(entry.userId, this.describe(entry, pool, false));
+      this.host.state(
+        entry.userId,
+        this.describe(entry, groups.forEntry(entry), false),
+      );
   }
 
   private async match(slug: GameSlug) {
@@ -196,11 +236,13 @@ export class Matchmaking {
       return false;
     });
     // Full games have priority. A smaller game requires consent from every selected player.
+    const { groups } = compatibleGroups(pool);
     const seats =
-      pool.length >= maxPlayers
-        ? pool.slice(0, maxPlayers)
-        : pool.filter((s) => s.allowMinimum);
-    if (seats.length < minPlayers) {
+      groups.find((g) => g.length >= maxPlayers)?.slice(0, maxPlayers) ??
+      compatibleGroups(pool.filter((s) => s.allowMinimum)).groups.find(
+        (g) => g.length >= minPlayers,
+      );
+    if (!seats) {
       this.publish(slug);
       return;
     }
@@ -216,7 +258,12 @@ export class Matchmaking {
     }
     this.publish(slug);
     try {
-      await this.host.start(slug, players);
+      const exact = seats.find((s) => !s.joinAny);
+      await this.host.start(
+        slug,
+        players,
+        exact?.settings ?? validateSettings(slug),
+      );
     } catch (error) {
       console.error("[matchmaking] Match creation failed", error);
       for (const seat of seats) {
@@ -229,4 +276,37 @@ export class Matchmaking {
       for (const seat of seats) this.starting.delete(seat.userId);
     }
   }
+}
+
+/** Each exact ruleset can recruit the same flexible seats. Build candidates
+ * in arrival order and reserve only one. Never combine incompatible rules. */
+function compatibleGroups(pool: Search[]) {
+  const byRules = new Map<string, Search[]>();
+  const flexible: Search[] = [];
+  for (const entry of pool) {
+    if (entry.joinAny) flexible.push(entry);
+    else {
+      const key = JSON.stringify(entry.settings);
+      let group = byRules.get(key);
+      if (!group) {
+        group = [];
+        byRules.set(key, group);
+      }
+      group.push(entry);
+    }
+  }
+  const order = new Map(pool.map((entry, i) => [entry, i]));
+  const groups = [...byRules.values()];
+  if (!groups.length) groups.push(flexible);
+  else if (flexible.length)
+    for (const group of groups) {
+      group.push(...flexible);
+      group.sort((a, b) => order.get(a)! - order.get(b)!);
+    }
+  const largest = groups.reduce((a, b) => (a.length >= b.length ? a : b));
+  return {
+    groups,
+    forEntry: (s: Search) =>
+      s.joinAny ? largest : byRules.get(JSON.stringify(s.settings))!,
+  };
 }
