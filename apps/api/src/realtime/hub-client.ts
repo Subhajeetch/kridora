@@ -1,10 +1,11 @@
+import type { SocketUpgrade } from "./protocol";
+import { POOL } from "./routing";
 import type {
   GameSlug,
   PresenceMode,
   RoomPreview,
   RoomStatus,
   ServerToClientEvents,
-  SocketUser,
 } from "@kridora/shared";
 import { ApiError } from "../lib/errors";
 import type { Env } from "../types";
@@ -12,24 +13,8 @@ import type { Env } from "../types";
 const INTERNAL_ORIGIN = "https://realtime-hub.internal";
 
 export function getHubStub(env: Env): DurableObjectStub {
-  const id = env.REALTIME_HUB.idFromName("global-hub");
+  const id = env.REALTIME_HUB.idFromName(POOL);
   return env.REALTIME_HUB.get(id);
-}
-
-export async function consumeWsTicketNonce(
-  env: Env,
-  nonce: string,
-  exp: number,
-): Promise<boolean> {
-  const stub = getHubStub(env);
-  const res = await stub.fetch(`${INTERNAL_ORIGIN}/internal/consume-nonce`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nonce, exp }),
-  });
-  if (!res.ok) return false;
-  const data = (await res.json()) as { consumed: boolean };
-  return data.consumed === true;
 }
 
 export async function checkNameRateLimitAndSyncHub(
@@ -229,12 +214,14 @@ export async function invalidateChatPairInHub(
 
 export function upgradeWebSocketInHub(
   env: Env,
-  rawRequest: Request,
-  user: SocketUser,
+  upgrade: SocketUpgrade,
 ): Promise<Response> {
   const stub = getHubStub(env);
-  const headers = new Headers(rawRequest.headers);
-  headers.set("X-Socket-User", JSON.stringify(user));
+  // Never forward browser-supplied identity, routing, ticket headers or credentials.
+  const headers = new Headers({
+    upgrade: "websocket",
+    "X-Socket-Upgrade": encodeURIComponent(JSON.stringify(upgrade)),
+  });
 
   return stub.fetch(`${INTERNAL_ORIGIN}/ws`, {
     method: "GET",

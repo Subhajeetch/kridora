@@ -1,4 +1,4 @@
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, or, sql } from "drizzle-orm";
 import type { Database } from "../client";
 import {
   account,
@@ -7,6 +7,7 @@ import {
   friendRequests,
   friendships,
   matchPlayers,
+  matches,
   messageReactions,
   messages,
   notifications,
@@ -217,6 +218,84 @@ export async function getPublicUserProfileByNumericId(
   };
 }
 
+function eligibleForXp(
+  account: { isAnonymous: boolean; emailVerified: boolean },
+  amount: number,
+) {
+  return amount > 0 && (account.isAnonymous || account.emailVerified);
+}
+
+/** D1 serializes the batch. A non-null placement is the receipt for this
+ * seat's XP and statistics. Return the original amounts even after a retry. */
+export async function settleMatchSeat(
+  db: Database,
+  matchId: string,
+  userId: string,
+  award: { placement: number; xp: number; rings: number; won: boolean },
+) {
+  const seat = and(
+    eq(matchPlayers.matchId, matchId),
+    eq(matchPlayers.userId, userId),
+  );
+  const [account] = await db
+    .select({
+      isAnonymous: user.isAnonymous,
+      emailVerified: user.emailVerified,
+      profile: playerProfiles.userId,
+    })
+    .from(user)
+    .leftJoin(playerProfiles, eq(playerProfiles.userId, user.id))
+    .where(eq(user.id, userId));
+  if (!account) return null; // Account deleted since the match.
+  if (!account.profile) await ensureProfile(db, userId);
+  const xpEarned = eligibleForXp(account, award.xp) ? award.xp : 0;
+  const ringsEarned = account.isAnonymous ? 0 : award.rings;
+  const pending = and(
+    seat,
+    isNull(matchPlayers.placement),
+    exists(
+      db
+        .select({ id: matches.id })
+        .from(matches)
+        .where(and(eq(matches.id, matchId), eq(matches.status, "in_progress"))),
+    ),
+  );
+  const [, , [receipt]] = await db.batch([
+    db
+      .update(playerProfiles)
+      .set({
+        xp: sql`${playerProfiles.xp} + ${xpEarned}`,
+        gamesPlayed: sql`${playerProfiles.gamesPlayed} + 1`,
+        gamesWon: sql`${playerProfiles.gamesWon} + ${award.won ? 1 : 0}`,
+      })
+      .where(
+        and(
+          eq(playerProfiles.userId, userId),
+          exists(
+            db
+              .select({ id: matchPlayers.id })
+              .from(matchPlayers)
+              .where(pending),
+          ),
+        ),
+      ),
+    db
+      .update(matchPlayers)
+      .set({ placement: award.placement, xpEarned, ringsEarned })
+      .where(pending),
+    db
+      .select({
+        placement: matchPlayers.placement,
+        xpEarned: matchPlayers.xpEarned,
+        ringsEarned: matchPlayers.ringsEarned,
+      })
+      .from(matchPlayers)
+      .where(seat),
+  ]);
+  if (receipt?.placement == null) return null;
+  return { ...receipt, isAnonymous: account.isAnonymous };
+}
+
 /** Guests earn XP only. Registered players need a verified email to earn XP. */
 export async function grantXp(
   db: Database,
@@ -234,7 +313,7 @@ export async function grantXp(
 
   if (!u) throw new Error("Cannot grant XP to a missing player.");
   const { isAnonymous } = u;
-  if (amount <= 0 || (!isAnonymous && !u.emailVerified)) {
+  if (!eligibleForXp(u, amount)) {
     const profile = await ensureProfile(db, userId);
     return { awarded: false, newXp: profile.xp, isAnonymous };
   }

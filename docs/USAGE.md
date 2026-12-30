@@ -172,11 +172,13 @@ node --test tests/games/business.test.mjs
 
 ## Real-Time Engine & Local Durable Objects
 
+See the [realtime architecture decision, calculator and rollback procedure](REALTIME.md) before changing hub storage or scheduling.
+
 Kridora's multiplayer features rely on Cloudflare Durable Objects using the **WebSocket Hibernation API**:
 
 1. **Authentication & Ticket Generation**: When a client requests a WebSocket upgrade, it first sends a `POST /api/ws-ticket` request carrying its session cookie.
 2. **HMAC Signing**: The API generates an HMAC-SHA256 signed ticket with a 30-second TTL and a single-use cryptographic nonce.
-3. **Upgrading** — The client connects to `/ws?ticket=<token>`. The Worker verifies the signature and consumes the nonce through `RealtimeHub`. The hub sends any restored room and game state before its `ready` frame. The client uses `ready.hasRoom` to clear stale room membership.
+3. **Upgrading** — The client connects to `/ws?ticket=<token>`. The Worker verifies the signature and current session. `RealtimeHub` durably consumes the nonce in the upgrade request. The hub sends any restored room and game state before its `ready` frame. The client uses `ready.hasRoom` to clear stale room membership.
 4. **Reconnecting** — The client checks the connection on focus, page restore, returning to a visible tab and network recovery. An open socket gets a heartbeat with a two-second response deadline on resume. The client replaces an unresponsive socket with a fresh authenticated connection. Failed attempts back off with jitter and respect rate limits. Interrupted game actions are never replayed automatically.
 5. **Local testing** — Run `node --test tests/web/realtime.test.mjs` for the browser socket lifecycle tests. With Wrangler and Vite running, open a room in two browser windows and switch one offline and back online. The profile ring should spin while reconnecting, turn green briefly when ready and disappear without losing the room.
 

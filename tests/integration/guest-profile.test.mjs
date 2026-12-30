@@ -470,7 +470,7 @@ test("guest match rewards use stored account type even with a Rings override", a
       .bind(crypto.randomUUID(), matchId, player.userId, seat)
       .run();
   }
-  await recordMatchRewards(env, {
+  const result = {
     matchId,
     gameSlug: "ludo",
     players,
@@ -480,7 +480,25 @@ test("guest match rewards use stored account type even with a Rings override", a
         { userId: guest.user.id, placement: 1, xpReward: 125, ringsReward: 70 },
       ],
     },
-  });
+  };
+  // Lose the response to a committed D1 batch, then race two retry attempts.
+  const faulty = {
+    ...env,
+    DB: {
+      prepare: (sql) => DB.prepare(sql),
+      async batch(statements) {
+        await DB.batch(statements);
+        throw Error("simulated response loss");
+      },
+    },
+  };
+  await assert.rejects(recordMatchRewards(faulty, result));
+  assert.equal((await profile(guest)).profile.xp, 125);
+  await Promise.all([
+    recordMatchRewards(env, result),
+    recordMatchRewards(env, result),
+  ]);
+  await recordMatchRewards(env, result);
   const me = await profile(guest);
   assert.equal(me.profile.xp, 125);
   assert.equal(me.profile.rings, 0);
@@ -520,4 +538,47 @@ test("guest match rewards use stored account type even with a Rings override", a
   assert.equal(upgraded.profile.xp, 125);
   assert.equal((await request("friends", cookie)).status, 200);
   assert.equal((await upload(cookie, "avatar")).status, 201);
+});
+
+test("distinct concurrent match grants preserve the running balance and both ledger entries", async (t) => {
+  const vite = await createTestVite();
+  t.after(() => vite.close());
+  const { recordMatchRewards } = await vite.ssrLoadModule(
+    "/apps/api/src/games/match-rewards.ts",
+  );
+  const env = await server.getWorker().getEnv();
+  const { DB } = env;
+  const userId = friend.user.id;
+  const before = (await profile(friend)).profile.rings;
+  const matches = [crypto.randomUUID(), crypto.randomUUID()];
+  for (const id of matches) {
+    await DB.batch([
+      DB.prepare(
+        "INSERT INTO matches (id,game_slug,room_code,started_at) VALUES (?, 'ludo', 'GAME', unixepoch())",
+      ).bind(id),
+      DB.prepare(
+        "INSERT INTO match_players (id,match_id,user_id,seat) VALUES (?, ?, ?, 0)",
+      ).bind(crypto.randomUUID(), id, userId),
+    ]);
+  }
+  await Promise.all(
+    matches.map((matchId) =>
+      recordMatchRewards(env, {
+        matchId,
+        gameSlug: "ludo",
+        players: [{ userId }],
+        outcome: { winnerUserId: userId },
+      }),
+    ),
+  );
+  const rows = await DB.prepare(
+    "SELECT balance_after FROM ring_transactions WHERE user_id=? AND reference_id IN (?,?) ORDER BY balance_after",
+  )
+    .bind(userId, ...matches)
+    .all();
+  assert.deepEqual(
+    rows.results.map((r) => r.balance_after),
+    [before + 25, before + 50],
+  );
+  assert.equal((await profile(friend)).profile.rings, before + 50);
 });

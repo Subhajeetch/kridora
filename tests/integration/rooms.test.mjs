@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   connect,
   origin,
+  request,
   server,
   setupWorker,
   signIn,
@@ -65,6 +66,10 @@ test("private rooms enforce valid codes, readiness and owner-only game changes",
     "VALIDATION_ERROR",
   );
 
+  const { token } = await roomAction(owner, "get-invite-token");
+  const preview = await (await request("invites/" + token, bob.cookie)).json();
+  assert.equal(preview.code, code);
+  assert.equal(preview.route, undefined);
   const joined = await roomAction(visitor, "join", {
     code: code.toLowerCase(),
   });
@@ -134,7 +139,25 @@ test("private rooms retain seats on refresh and close after the last player leav
     true,
   );
   await roomAction(refreshed, "set-ready", { ready: true });
-  const started = await roomAction(owner, "start");
+  const otherTab = await connect(t, alice);
+  const starts = await Promise.all([
+    owner.send("room:start"),
+    otherTab.send("room:start"),
+  ]);
+  assert.equal(starts.filter((a) => a.ok).length, 1);
+  assert.ok(
+    ["ROOM_BUSY", "ROOM_IN_PROGRESS"].includes(
+      starts.find((a) => !a.ok).error.code,
+    ),
+  );
+  const started = starts.find((a) => a.ok).data;
+  const { DB } = await server.getWorker().getEnv();
+  assert.equal(
+    await DB.prepare("SELECT COUNT(*) AS n FROM matches WHERE room_code=?")
+      .bind(code)
+      .first("n"),
+    1,
+  );
   assert.equal(started.status, "in_progress");
   assert.ok(started.matchId);
   const outsider = await connect(
@@ -154,4 +177,37 @@ test("private rooms retain seats on refresh and close after the last player leav
     (await third.send("room:join", { code })).error.code,
     "ROOM_NOT_FOUND",
   );
+});
+
+test("only one concurrent ticket upgrade succeeds even with cookies, invalid and revoked tickets fail closed", async () => {
+  const account = alice;
+  const issue = async () =>
+    (await (await request("ws-ticket", account.cookie, {})).json()).ticket;
+  const upgrade = (ticket) =>
+    server.fetch(origin + "/ws?ticket=" + ticket, {
+      headers: {
+        origin,
+        upgrade: "websocket",
+        cookie: account.cookie,
+        "X-Socket-Upgrade": "forged",
+      },
+    });
+  const token = await issue();
+  const attempts = await Promise.all([upgrade(token), upgrade(token)]);
+  assert.deepEqual(attempts.map((r) => r.status).sort(), [101, 401]);
+  const ws = attempts.find((r) => r.webSocket).webSocket;
+  ws.accept();
+  await server.getWorker().evictDurableObject("RealtimeHub", {
+    name: "global-hub",
+    webSockets: "hibernate",
+  });
+  assert.equal((await upgrade(token)).status, 401);
+  ws.close();
+  assert.equal((await upgrade("bad")).status, 401);
+  const issued = await issue();
+  assert.equal(
+    (await request("auth/sign-out", account.cookie, {})).status,
+    200,
+  );
+  assert.equal((await upgrade(issued)).status, 401);
 });

@@ -156,6 +156,14 @@ test("solver chat stays private through results and a departing drawer forfeits 
       !JSON.stringify(socket.events).toLowerCase().includes("purple hat"),
     );
   }
+  await server.getWorker().evictDurableObject("RealtimeHub", {
+    name: "global-hub",
+    webSockets: "hibernate",
+  });
+  assert.deepEqual(
+    (await observer.send("room:chat-history")).data.map((m) => m.text),
+    ["Good luck!"],
+  );
   const { matchId } = host.events.findLast(
     (e) => e.event === "room:state",
   ).data;

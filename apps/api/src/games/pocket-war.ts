@@ -1328,6 +1328,8 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
     return state;
   },
 
+  hasForfeited: (state, id) => state.players[id]?.leftMatch === true,
+
   isMatchEnded(state: PocketWarState): boolean {
     return state.phase === "game_over";
   },
@@ -1472,6 +1474,13 @@ export const pocketWarGameModule: ServerGameModule<PocketWarState> = {
       rt.lastAcks[ctx.user.id] = dropped.packet.seq;
     }
   },
+
+  nextWake: (s) =>
+    s.phase === "playing"
+      ? "continuous"
+      : s.phase === "setup"
+        ? s.setupCountdownEndsAt
+        : null,
 
   async onTick(
     ctx: RealtimeTickContext<PocketWarState>,

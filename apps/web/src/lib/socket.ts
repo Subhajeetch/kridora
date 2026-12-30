@@ -217,6 +217,10 @@ export class NativeRealtimeSocket {
 
   sendBinary(bytes: Uint8Array): void {
     if (!this.connected || !this.ws) return;
+    if (this.ws.bufferedAmount > 256 * 1024) {
+      this.connectionLost();
+      return;
+    }
     try {
       const payload =
         bytes.buffer instanceof ArrayBuffer &&
@@ -495,6 +499,10 @@ export class NativeRealtimeSocket {
         return;
       }
 
+      if (this.pendingAcks.size >= 64 || this.ws.bufferedAmount > 256 * 1024) {
+        reject(new RequestError("ROOM_BUSY", "Connection busy. Please retry."));
+        return;
+      }
       const id = this.nextRequestId++;
       const timer = setTimeout(() => {
         this.pendingAcks.delete(id);

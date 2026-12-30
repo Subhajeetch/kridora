@@ -41,7 +41,7 @@ export interface GameActionContext<TState> {
   broadcastBinary?: (bytes: Uint8Array) => void;
   /** Sends a binary frame to a specific player. */
   sendBinaryToPlayer?: (userId: string, bytes: Uint8Array) => void;
-  /** Atomically marks the match completed in D1, transitions gameStatus to `ended`, and awards Rings & XP once. */
+  /** Atomically saves the terminal transition and a retryable D1 reward job. */
   completeMatch: (outcome: MatchCompletionOutcome) => Promise<void>;
   /**
    * Transitions the match to `gameStatus: "ended"` and `room.status: "lobby"` without awarding D1 rewards
@@ -86,6 +86,8 @@ export interface ServerGameModule<TState = unknown> {
     players: readonly RoomPlayer[],
     matchedRoomCode?: string,
   ) => TState;
+  /** An explicit in-game departure can forfeit rewards while retaining a lobby seat. */
+  hasForfeited?: (state: TState, userId: string) => boolean;
   /** Standings for games that can finish on a multiplayer roster change. */
   getOutcome?: (state: TState) => MatchCompletionOutcome;
   /** Declarative check indicating whether the current game state represents a finished match. */
@@ -104,6 +106,12 @@ export interface ServerGameModule<TState = unknown> {
     ctx: GameActionContext<TState>,
     bytes: Uint8Array,
   ) => void;
+  /** Absolute next wake, continuous simulation, or no work until another event. */
+  nextWake?: (
+    state: TState,
+    players: readonly RoomPlayer[],
+    now: number,
+  ) => number | "continuous" | null;
   /** Authoritative server simulation tick called at `tickIntervalMs` while match is active. */
   onTick?: (
     ctx: RealtimeTickContext<TState>,

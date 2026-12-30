@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Database } from "../client";
 import {
   playerProfiles,
@@ -112,7 +112,9 @@ export async function applyRingTransaction(
       .values({
         userId: input.userId,
         amount: input.amount,
-        balanceAfter: newBalance,
+        // Another match can settle between the initial read and this batch.
+        // Calculate both ledger and cached totals inside the same transaction.
+        balanceAfter: sql`(select ${playerProfiles.ringsBalance} from ${playerProfiles} where ${playerProfiles.userId} = ${input.userId}) + ${input.amount}`,
         type: input.type,
         reason: input.reason,
         referenceType: input.referenceType,
@@ -125,22 +127,16 @@ export async function applyRingTransaction(
     const updateStmt = db
       .update(playerProfiles)
       .set({
-        ringsBalance: newBalance,
-        lifetimeRingsEarned:
-          input.amount > 0
-            ? profile.lifetimeRingsEarned + input.amount
-            : profile.lifetimeRingsEarned,
-        lifetimeRingsSpent:
-          input.amount < 0
-            ? profile.lifetimeRingsSpent - input.amount
-            : profile.lifetimeRingsSpent,
+        ringsBalance: sql`${playerProfiles.ringsBalance} + ${input.amount}`,
+        lifetimeRingsEarned: sql`${playerProfiles.lifetimeRingsEarned} + ${Math.max(0, input.amount)}`,
+        lifetimeRingsSpent: sql`${playerProfiles.lifetimeRingsSpent} + ${Math.max(0, -input.amount)}`,
       })
       .where(eq(playerProfiles.userId, input.userId));
 
     const [[transaction]] = await db.batch([insertStmt, updateStmt]);
     if (!transaction) throw new Error("Ledger insert returned no row");
 
-    return { transaction, balance: newBalance, duplicate: false };
+    return { transaction, balance: transaction.balanceAfter, duplicate: false };
   } catch (err) {
     // Two requests with the same idempotency key raced: the loser reads the winner's result.
     if (input.idempotencyKey && isUniqueViolation(err)) {

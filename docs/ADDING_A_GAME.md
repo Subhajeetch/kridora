@@ -415,13 +415,15 @@ stateDiagram-v2
 
 ### Server Lifecycle Helpers (`GameActionContext` / `RealtimeTickContext`)
 
-| Helper / Hook                                     | When to Use                                                                                                                                                                                                              |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ctx.completeMatch({ winnerUserId, placements })` | Normal match completion. Atomically transitions `gameStatus` to `"ended"` and `room.status` to `"lobby"`, persists state, broadcasts `room:state`, marks the D1 `matches` row `"completed"`, and awards Rings & XP once. |
-| `ctx.markMatchEnded()`                            | Ending a match **without** awarding D1 Rings/XP (for example, debug instant-win scenarios). Transitions `gameStatus` to `"ended"` and `room.status` to `"lobby"` while keeping the victory screen visible.               |
-| `ctx.restartMatch(nextState)`                     | Optional in-game **Play Again** action directly from a game-over screen. Creates a **new** D1 `matches` row, resets `matchCompleted = false`, transitions `gameStatus` back to `"playing"`, and syncs all players.       |
-| `ctx.endMatch()`                                  | Force-aborts an active match (or clears an ended match) and returns all players immediately to the lobby (`gameStatus: "idle"`).                                                                                         |
-| `module.isMatchEnded(state)`                      | Declarative check on `ServerGameModule` returning `true` when `state` represents a finished match. Acts as a safeguard when synchronous hooks like `onPlayerLeft` push a match into its terminal state.                  |
+Pure action games need no clock. For timed modules implement `nextWake(state, players, now)` with `onTick`. Return an absolute millisecond deadline, `null` to sleep, or `"continuous"` only during active simulation. Keep deadlines in persisted game state and recheck them on wake. See [realtime scheduling](REALTIME.md).
+
+| Helper / Hook                                     | When to Use                                                                                                                                                                                                        |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ctx.completeMatch({ winnerUserId, placements })` | Normal match completion. Persists the terminal transition and a retryable award job together. D1 settlement follows asynchronously.                                                                                |
+| `ctx.markMatchEnded()`                            | Ending a match **without** awarding D1 Rings/XP (for example, debug instant-win scenarios). Transitions `gameStatus` to `"ended"` and `room.status` to `"lobby"` while keeping the victory screen visible.         |
+| `ctx.restartMatch(nextState)`                     | Optional in-game **Play Again** action directly from a game-over screen. Creates a **new** D1 `matches` row, resets `matchCompleted = false`, transitions `gameStatus` back to `"playing"`, and syncs all players. |
+| `ctx.endMatch()`                                  | Force-aborts an active match (or clears an ended match) and returns all players immediately to the lobby (`gameStatus: "idle"`).                                                                                   |
+| `module.isMatchEnded(state)`                      | Declarative check on `ServerGameModule` returning `true` when `state` represents a finished match. Acts as a safeguard when synchronous hooks like `onPlayerLeft` push a match into its terminal state.            |
 
 ### Victory / Results Screen Guidelines (Client)
 

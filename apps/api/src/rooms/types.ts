@@ -1,3 +1,4 @@
+import type { RoomRoute } from "../realtime/routing";
 import type {
   GameSlug,
   GameStatus,
@@ -7,6 +8,7 @@ import type {
 } from "@kridora/shared";
 
 export interface InternalRoom {
+  route: RoomRoute;
   code: string;
   inviteToken: string;
   gameSlug: GameSlug;
