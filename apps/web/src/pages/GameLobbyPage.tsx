@@ -81,7 +81,10 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
   const [busy, setBusy] = useState<"create" | "play" | "leave" | null>(null);
   const [error, setError] = useState<RequestError | Error | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
-  const [dialog, setDialog] = useState<"create" | "play" | null>(null);
+  const [dialog, setDialog] = useState<{
+    kind: "create" | "play";
+    open: boolean;
+  }>({ kind: "play", open: false });
   const [pendingAction, setPendingAction] = useState<{
     kind: "create" | "play";
     options: SearchOptions;
@@ -142,7 +145,7 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
         void navigate(`/${room.gameSlug}/room`);
       }
     } catch (err) {
-      if (dialog) throw err;
+      if (dialog.open) throw err;
       setError(err instanceof Error ? err : new Error(describeError(err)));
     } finally {
       setBusy(null);
@@ -151,7 +154,7 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
 
   function handleAction(kind: "create" | "play") {
     setError(null);
-    setDialog(kind);
+    setDialog({ kind, open: true });
   }
 
   function handleAuthSuccess() {
@@ -405,21 +408,20 @@ function GameEntrance({ slug }: { slug: GameSlug }) {
         )}
       </div>
 
-      {dialog && (
-        <GameSettingsDialog
-          mode={dialog}
-          slug={slug}
-          onClose={() => setDialog(null)}
-          onSubmit={async (options) => {
-            if (!session) {
-              setPendingAction({ kind: dialog, options });
-              setAuthOpen(true);
-              return;
-            }
-            await enter(dialog, options);
-          }}
-        />
-      )}
+      <GameSettingsDialog
+        open={dialog.open}
+        mode={dialog.kind}
+        slug={slug}
+        onClose={() => setDialog({ ...dialog, open: false })}
+        onSubmit={async (options) => {
+          if (!session) {
+            setPendingAction({ kind: dialog.kind, options });
+            setAuthOpen(true);
+            return;
+          }
+          await enter(dialog.kind, options);
+        }}
+      />
       <AuthDialog
         open={authOpen}
         onOpenChange={(open) => {

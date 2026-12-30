@@ -46,12 +46,14 @@ export interface SearchOptions {
 }
 
 export function GameSettingsDialog({
+  open,
   slug,
   mode,
   initial,
   onClose,
   onSubmit,
 }: {
+  open: boolean;
   slug: GameSlug;
   mode: "play" | "create" | "edit";
   initial?: GameSettings;
@@ -69,6 +71,21 @@ export function GameSettingsDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const id = useId();
+
+  // Keep the draft intact while Base UI animates out. Reset it on the next opening.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (open) {
+      setSettings(gameSettings(slug, initial));
+      setAny(true);
+      setMinimum(false);
+      setAdvanced(false);
+      setBusy(false);
+      setError("");
+    }
+  }
+
   const Title = mobile ? DrawerTitle : DialogTitle;
   const Description = mobile ? DrawerDescription : DialogDescription;
   const close = () => {
@@ -216,7 +233,7 @@ export function GameSettingsDialog({
   );
   return mobile ? (
     <Drawer
-      open
+      open={open}
       onOpenChange={(open) => {
         if (!open) close();
       }}
@@ -225,7 +242,7 @@ export function GameSettingsDialog({
     </Drawer>
   ) : (
     <Dialog
-      open
+      open={open}
       onOpenChange={(open) => {
         if (!open) close();
       }}
@@ -244,7 +261,7 @@ export function RoomSettings({
   room: RoomSnapshot;
   editable: boolean;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [editingVersion, setEditingVersion] = useState<number | null>(null);
   const editor = editors[room.gameSlug];
   if (!editor)
     return (
@@ -272,22 +289,24 @@ export function RoomSettings({
           size="sm"
           variant="ghost"
           aria-label="Edit game settings"
-          onClick={() => setEditing(true)}
+          onClick={() => setEditingVersion(room.settingsVersion)}
         >
           <Pencil />
           Edit
         </Button>
       )}
-      {editable && editing && (
+      {editable && (
         <GameSettingsDialog
+          open={editingVersion !== null}
           mode="edit"
           slug={room.gameSlug}
           initial={room.settings}
-          onClose={() => setEditing(false)}
+          onClose={() => setEditingVersion(null)}
           onSubmit={async ({ settings }) => {
+            if (editingVersion === null) return;
             await request("room:settings", {
               gameSlug: room.gameSlug,
-              settingsVersion: room.settingsVersion,
+              settingsVersion: editingVersion,
               settings,
             });
           }}

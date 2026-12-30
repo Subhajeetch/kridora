@@ -720,7 +720,7 @@ function RoomView({ room, userId }: { room: RoomSnapshot; userId: string }) {
                 )}
               </button>
               <RoomSettings
-                key={room.gameSlug + ":" + room.settingsVersion}
+                key={room.gameSlug}
                 room={room}
                 editable={
                   isOwner &&
