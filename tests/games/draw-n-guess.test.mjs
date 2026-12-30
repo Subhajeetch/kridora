@@ -873,3 +873,24 @@ test("links are blocked in room chat, guesses, solver chat and live clues", asyn
   assert.equal(view("p2").draft, "");
   assert.deepEqual(events, []);
 });
+
+test("next wake follows hint boundaries and coalesces dirty edits until the canvas checkpoint", async (t) => {
+  const { state, players, start, pick, tick } = setup(t);
+  const next = () => game.nextWake(state, players, Date.now());
+  assert.equal(next(), null);
+  start();
+  assert.equal(next(), Date.now() + 20000);
+  pick();
+  const hint = Date.now() + 40000;
+  assert.equal(next(), hint);
+  state.dirty = true;
+  assert.ok(next() <= Date.now());
+  await tick(1);
+  state.dirty = true;
+  assert.equal(next(), Date.now() + 3000);
+  await tick(3000);
+  assert.equal(next(), hint);
+  await tick(hint - Date.now());
+  assert.equal(state.hints, 1);
+  assert.equal(next(), hint + 40000);
+});

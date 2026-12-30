@@ -77,6 +77,12 @@ test("private room settings, guess privacy, late state reads and spectator maski
     "VALIDATION_ERROR",
   );
   assert.equal((await action(owner, guess)).data, "correct");
+  const deadline = (await read(member)).deadline;
+  await server.getWorker().evictDurableObject("RealtimeHub", {
+    name: "global-hub",
+    webSockets: "hibernate",
+  });
+  assert.equal((await read(spectator)).deadline, deadline);
   const restored = await connect(t, account);
   for (const client of [owner, restored, spectator, member]) {
     const view = await read(client);

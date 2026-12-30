@@ -1,4 +1,4 @@
-import { getOrCreateNumericId } from "@kridora/db";
+import { and, eq, getOrCreateNumericId, schema } from "@kridora/db";
 import type { SocketUser } from "@kridora/shared";
 import { Hono } from "hono";
 import {
@@ -13,10 +13,7 @@ import {
   resolveSessionFromRequest,
   sessionMiddleware,
 } from "../middleware/security";
-import {
-  consumeWsTicketNonce,
-  upgradeWebSocketInHub,
-} from "../realtime/hub-client";
+import { upgradeWebSocketInHub } from "../realtime/hub-client";
 import type { AppContext } from "../types";
 
 export const wsRoutes = new Hono<AppContext>();
@@ -55,6 +52,7 @@ wsRoutes.post("/api/ws-ticket", sessionMiddleware, requireAuth, async (c) => {
   const ticket = await signWsTicket(
     {
       sub: user.id,
+      sid: c.get("session")!.id,
       numericId,
       name: user.name,
       image: user.image,
@@ -80,8 +78,9 @@ wsRoutes.get("/ws", async (c) => {
   let socketUser: SocketUser | null = null;
   const ticketParam = c.req.query("ticket");
 
-  // 1. Primary: Verify single-use HMAC ticket bound to client IP hash (0 DB calls, microseconds speed)
-  if (ticketParam) {
+  let ticket: { nonce: string; exp: number } | undefined;
+  let sessionId: string | undefined;
+  if (ticketParam !== undefined) {
     const claims = await verifyWsTicket(ticketParam, c.env.BETTER_AUTH_SECRET);
     if (claims) {
       const currentIpHash = await hashClientIp(
@@ -90,28 +89,22 @@ wsRoutes.get("/ws", async (c) => {
       );
       const isDev = c.env.NODE_ENV === "development";
       if (claims.ipHash === currentIpHash || isDev) {
-        const consumed = await consumeWsTicketNonce(
-          c.env,
-          claims.nonce,
-          claims.exp,
-        );
-        if (consumed) {
-          socketUser = {
-            id: claims.sub,
-            numericId: claims.numericId ?? null,
-            name: claims.name,
-            image: claims.image,
-            isAnonymous: claims.isAnonymous,
-          };
-        }
+        ticket = { nonce: claims.nonce, exp: claims.exp };
+        sessionId = claims.sid;
+        socketUser = {
+          id: claims.sub,
+          numericId: claims.numericId ?? null,
+          name: claims.name,
+          image: claims.image,
+          isAnonymous: claims.isAnonymous,
+        };
       }
     }
-  }
-
-  // 2. Fallback: Check session cookie only if ticket is absent or invalid
-  if (!socketUser) {
+  } else {
+    // A presented ticket must stand on its own, even with a valid cookie.
     const resolved = await resolveSessionFromRequest(c);
     if (resolved?.user) {
+      sessionId = resolved.session.id;
       const numericId = await getOrCreateNumericId(
         c.get("getDb")(),
         resolved.user.id,
@@ -126,12 +119,29 @@ wsRoutes.get("/ws", async (c) => {
     }
   }
 
-  if (!socketUser) {
+  if (!socketUser || !sessionId) {
     throw new ApiError(
       "UNAUTHENTICATED",
       "WebSocket authentication failed. Please sign in again.",
     );
   }
 
-  return upgradeWebSocketInHub(c.env, c.req.raw, socketUser);
+  // One indexed lookup per handshake also covers revocation after ticket issuance.
+  const [session] = await c
+    .get("getDb")()
+    .select({ expiresAt: schema.session.expiresAt })
+    .from(schema.session)
+    .where(
+      and(
+        eq(schema.session.id, sessionId),
+        eq(schema.session.userId, socketUser.id),
+      ),
+    );
+  if (!session || session.expiresAt.getTime() <= Date.now())
+    throw new ApiError("UNAUTHENTICATED", "Session expired.");
+  return upgradeWebSocketInHub(c.env, {
+    user: socketUser,
+    ticket,
+    sessionExpiresAt: session.expiresAt.getTime(),
+  });
 });

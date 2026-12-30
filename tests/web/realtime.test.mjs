@@ -216,3 +216,21 @@ test("rate limits survive repeated focus events and expired sessions stop reconn
   assert.equal(attempts, 2);
   assert.equal(sockets.length, 0);
 });
+
+test("queued actions are bounded and overload rejects before transmission", async (t) => {
+  const { sockets } = setup(t);
+  socket.connect();
+  await flush();
+  sockets[0].ready();
+  const pending = Array.from({ length: 64 }, () =>
+    assert.rejects(socket.sendWithAck("room:chat-history", {}), {
+      code: "OFFLINE",
+    }),
+  );
+  await assert.rejects(socket.sendWithAck("room:leave", {}), {
+    code: "ROOM_BUSY",
+  });
+  assert.equal(sockets[0].sent.length, 64);
+  socket.disconnect();
+  await Promise.all(pending);
+});

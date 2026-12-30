@@ -5,6 +5,7 @@ export interface HyperdriveBinding {
 }
 
 export interface Env {
+  REALTIME_SAMPLE_RATE?: string;
   REALTIME_HUB: DurableObjectNamespace;
   DB: D1Database;
   ASSETS_BUCKET?: R2Bucket;

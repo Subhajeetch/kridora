@@ -43,6 +43,8 @@ import { withDb } from "../lib/db";
 import { assertRegisteredAccount } from "../lib/account";
 import { ApiError, errAck, okAck, toErrorPayload } from "../lib/errors";
 import { Matchmaking, type Search } from "../rooms/matchmaking";
+import { HubMetrics } from "./metrics";
+import { RoomSchedule, maintenanceAt } from "./room-schedule";
 import { activitySettings, visibleActivity } from "./activity";
 import { RoomManager, roomMembers } from "../rooms/room-manager";
 import type { InternalRoom } from "../rooms/types";
@@ -52,6 +54,8 @@ import {
   SlidingWindowLimiter,
   WS_OPEN_READY_STATE,
   wsClientFrameSchema,
+  consumeTicket,
+  type SocketUpgrade,
   type SocketAttachment,
 } from "./protocol";
 
@@ -65,12 +69,18 @@ interface CachedChatPairAuth {
   expiresAt: number;
 }
 
+interface RewardJob {
+  params: Parameters<typeof recordMatchRewards>[1];
+  attempts: number;
+  retryAt: number;
+}
+
 export class RealtimeHub extends DurableObject<Env> {
+  private readonly metrics?: HubMetrics;
   private readonly roomManager: RoomManager;
   private readonly matchmaking: Matchmaking;
   private readonly activityLimiter = new SlidingWindowLimiter(10_000, 15);
   private readonly searchLimiter = new SlidingWindowLimiter(10_000, 8);
-  private readonly usedTicketNonces = new Map<string, number>();
   private readonly wsLimiter = new SlidingWindowLimiter(5_000, 35);
   /** Dedicated high-frequency limiter for unpersisted binary game input packets (75/sec). */
   private readonly rtLimiter = new SlidingWindowLimiter(1_000, 75);
@@ -78,18 +88,31 @@ export class RealtimeHub extends DurableObject<Env> {
   private readonly typingLimiter = new SlidingWindowLimiter(5_000, 12);
   /** Dedicated limiter for ephemeral room chat messages (6 messages per 4s). */
   private readonly roomChatLimiter = new SlidingWindowLimiter(4_000, 6);
-  private readonly nameChangeBuckets = new Map<string, number>();
+  private readonly nameLimiter = new SlidingWindowLimiter(5000, 1);
+  private readonly sessionExpiries = new WeakMap<WebSocket, number>();
   /** Short-lived cache for typing authorization; hydrated from D1 on miss after DO hibernation. */
   private readonly chatPairCache = new Map<string, CachedChatPairAuth>();
   private scheduledAlarmTimestamp: number | null = null;
   private realtimeLoopTimer: ReturnType<typeof setInterval> | null = null;
-  private lastRealtimeTickAt = 0;
-  private tickInFlight = false;
+  private handlingAlarm = false;
+  private readonly schedule = new RoomSchedule();
+  private readonly pendingRewards = new Map<string, RewardJob>();
+  private readonly settling = new Set<string>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    if (Math.random() < Number(env.REALTIME_SAMPLE_RATE ?? 0))
+      this.metrics = new HubMetrics();
 
     this.roomManager = new RoomManager(env, {
+      loadChat: (id) => this.ctx.storage.kv.get("chat:" + id),
+      saveChat: (id, messages) => {
+        this.ctx.storage.kv.put("chat:" + id, messages);
+        if (this.metrics) {
+          this.metrics.count.chatWrites++;
+          this.metrics.write(messages);
+        }
+      },
       completeMatch: (room, outcome) =>
         this.ctx.waitUntil(
           this.createMatchLifecycle(room).completeMatch(outcome),
@@ -138,126 +161,180 @@ export class RealtimeHub extends DurableObject<Env> {
     );
 
     this.ctx.blockConcurrencyWhile(async () => {
-      const [saved, searches] = await Promise.all([
-        this.ctx.storage.get<Record<string, InternalRoom>>("rooms"),
-        this.ctx.storage.get<Search[]>("matchmaking"),
-      ]);
+      const { storage } = this.ctx;
+      this.scheduledAlarmTimestamp = await storage.getAlarm();
+      const kv = storage.kv;
+      for (const [, job] of kv.list<RewardJob>({ prefix: "reward:" }))
+        this.pendingRewards.set(job.params.matchId, job);
+      const legacy = !kv.get("room-format");
+      const saved = legacy
+        ? kv.get<Record<string, InternalRoom>>("rooms")
+        : Object.fromEntries(
+            Array.from(
+              kv.list<InternalRoom>({ prefix: "room:" }),
+              ([, room]) => [room.code, room],
+            ),
+          );
+      const searches = kv.get<Search[]>("matchmaking") ?? [];
       const activeUserIds = new Set<string>();
       for (const ws of this.ctx.getWebSockets()) {
         const att = ws.deserializeAttachment() as SocketAttachment | null;
-        if (att?.user?.id) activeUserIds.add(att.user.id);
+        if (att?.sessionExpiresAt)
+          this.sessionExpiries.set(ws, att.sessionExpiresAt);
+        if (att?.user?.id && this.isSocketActive(ws))
+          activeUserIds.add(att.user.id);
       }
       this.roomManager.hydrate(saved, activeUserIds);
-      this.matchmaking.hydrate(searches ?? []);
-      if (searches?.length || this.roomManager.getNextAlarmTimestamp() !== null)
-        await this.persistAndSchedule();
-      this.syncRealtimeLoop();
+      this.matchmaking.hydrate(searches);
+      for (const room of this.roomManager.rooms.values()) {
+        this.schedule.refresh(room, Date.now());
+        if (legacy) this.roomManager.dirty.add(room);
+      }
+      if (legacy)
+        storage.transactionSync(() => {
+          this.flushRooms();
+          kv.put("room-format", 2);
+        });
+      await this.persistAndSchedule(
+        searches.length !== this.matchmaking.size,
+        true,
+      );
     });
   }
 
-  private hasActiveRealtimeRooms(): boolean {
-    for (const room of this.roomManager.rooms.values()) {
-      if (room.status !== "in_progress") continue;
-      const mod = getServerGameModule(room.gameSlug);
-      if (mod.onTick && room.players.some((p) => p.connected)) {
-        return true;
-      }
-    }
-    return false;
+  private report() {
+    this.metrics?.report(
+      this.roomManager.rooms,
+      this.schedule,
+      this.pendingRewards.size,
+      this.matchmaking.size,
+    );
   }
 
   private syncRealtimeLoop(): void {
-    const shouldRun = this.hasActiveRealtimeRooms();
-    if (shouldRun && this.realtimeLoopTimer === null) {
-      this.lastRealtimeTickAt = Date.now();
+    if (this.schedule.active.size && this.realtimeLoopTimer === null) {
       this.realtimeLoopTimer = setInterval(() => {
-        void this.runRealtimeTick();
+        const now = Date.now();
+        this.report();
+        for (const [room, clock] of this.schedule.active) {
+          if (this.schedule.running.has(room)) continue;
+          this.metrics?.tick(now - clock.last, REALTIME_TICK_INTERVAL_MS);
+          const dt = Math.min(0.1, Math.max(0.01, (now - clock.last) / 1000));
+          clock.last = now;
+          this.ctx.waitUntil(this.tickRoom(room, now, dt));
+        }
       }, REALTIME_TICK_INTERVAL_MS);
-    } else if (!shouldRun && this.realtimeLoopTimer !== null) {
+    } else if (!this.schedule.active.size && this.realtimeLoopTimer !== null) {
       clearInterval(this.realtimeLoopTimer);
       this.realtimeLoopTimer = null;
     }
   }
 
-  private async runRealtimeTick(): Promise<void> {
-    if (this.tickInFlight) return;
-    if (!this.hasActiveRealtimeRooms()) {
-      this.syncRealtimeLoop();
-      return;
-    }
-
-    this.tickInFlight = true;
-    const now = Date.now();
-    const dtSec = Math.min(
-      0.1,
-      Math.max(0.01, (now - this.lastRealtimeTickAt) / 1000),
-    );
-    this.lastRealtimeTickAt = now;
-
+  private async tickRoom(room: InternalRoom, now: number, dt: number) {
+    if (this.schedule.running.has(room)) return;
+    this.schedule.running.add(room);
+    const matchId = room.matchId;
+    const current = () =>
+      this.roomManager.rooms.get(room.code) === room &&
+      room.matchId === matchId &&
+      room.status === "in_progress";
     try {
-      for (const room of Array.from(this.roomManager.rooms.values())) {
-        if (room.status !== "in_progress" || room.gameState === null) continue;
-        const gameModule = getServerGameModule(room.gameSlug);
-        if (!gameModule.onTick) continue;
-
-        const tickCtx: RealtimeTickContext<unknown> = {
-          env: this.env,
-          roomCode: room.code,
-          ownerId: room.ownerId,
-          matchId: room.matchId,
-          players: room.players,
-          state: room.gameState,
-          setState: (nextState) => {
-            room.gameState = nextState;
-          },
-          broadcastState: () => {
-            this.broadcastGameState(room);
-          },
-          broadcastBinary: (bytes) => {
-            this.broadcastBinaryToRoom(room, bytes);
-          },
-          ...this.createMatchLifecycle(room),
-          persistState: async () => {
-            await this.persistAndSchedule();
-          },
-        };
-
-        await gameModule.onTick(tickCtx, now, dtSec);
+      const game = getServerGameModule(room.gameSlug);
+      if (!current() || !game.onTick) return;
+      const tickCtx: RealtimeTickContext<unknown> = {
+        env: this.env,
+        roomCode: room.code,
+        ownerId: room.ownerId,
+        matchId,
+        players: room.players,
+        state: room.gameState,
+        setState: (state) => {
+          if (current()) room.gameState = state;
+        },
+        broadcastState: () => {
+          if (room.matchId === matchId) this.broadcastGameState(room);
+        },
+        broadcastBinary: (bytes) => {
+          if (current()) this.broadcastBinaryToRoom(room, bytes);
+        },
+        ...this.createMatchLifecycle(room),
+        persistState: async () => {
+          if (!current()) return;
+          this.roomManager.dirty.add(room);
+          await this.persistAndSchedule();
+        },
+      };
+      await game.onTick(tickCtx, now, dt);
+      if (!current()) return;
+      const clock = this.schedule.active.get(room);
+      if (clock && now - clock.saved >= 15000) {
+        this.roomManager.dirty.add(room);
+        await this.persistAndSchedule();
+      } else if (!clock) {
+        this.schedule.refresh(room, now);
       }
-    } catch (err) {
-      console.error("[RealtimeHub] Real-time tick error:", err);
+    } catch {
+      if (this.metrics) this.metrics.count.errors++;
+      console.error("[RealtimeHub] room tick failed", { game: room.gameSlug });
+      if (current()) {
+        this.schedule.remove(room);
+        this.schedule.retry(room, now);
+        await this.persistAndSchedule();
+      }
     } finally {
-      this.tickInFlight = false;
+      this.schedule.running.delete(room);
     }
   }
 
-  private async persistAndSchedule(): Promise<void> {
-    await this.ctx.storage.put({
-      rooms: this.roomManager.serialize(),
-      matchmaking: this.matchmaking.serialize(),
-    });
-    const roomDeadline = this.roomManager.getNextAlarmTimestamp();
-    const searchDeadline = this.matchmaking.nextDeadline();
-    const nextAlarm =
-      roomDeadline === null
-        ? searchDeadline
-        : searchDeadline === null
-          ? roomDeadline
-          : Math.min(roomDeadline, searchDeadline);
-    if (nextAlarm !== null) {
-      const scheduled = Math.max(Date.now() + 250, nextAlarm);
-      if (
-        this.scheduledAlarmTimestamp === null ||
-        Math.abs(this.scheduledAlarmTimestamp - scheduled) > 500
-      ) {
-        this.scheduledAlarmTimestamp = scheduled;
-        await this.ctx.storage.setAlarm(scheduled);
+  private flushRooms() {
+    const { kv } = this.ctx.storage;
+    for (const room of this.roomManager.dirty) {
+      const key = "room:" + room.code;
+      if (this.roomManager.rooms.get(room.code) === room) {
+        kv.put(key, room);
+        if (this.metrics) {
+          this.metrics.count.roomWrites++;
+          this.metrics.write(room);
+        }
+        const now = Date.now();
+        this.schedule.refresh(room, now);
+        const clock = this.schedule.active.get(room);
+        if (clock) clock.saved = now;
+      } else {
+        kv.delete(key);
+        if (this.metrics) this.metrics.count.roomDeletes++;
+        kv.delete("chat:" + room.route.roomId);
+        this.schedule.remove(room);
       }
-    } else if (this.scheduledAlarmTimestamp !== null) {
-      this.scheduledAlarmTimestamp = null;
-      await this.ctx.storage.deleteAlarm();
+      this.roomManager.dirty.delete(room);
+    }
+  }
+
+  private async persistAndSchedule(searchChanged = false, waking = false) {
+    this.flushRooms();
+    if (searchChanged) {
+      if (this.metrics) this.metrics.count.queueWrites++;
+      this.ctx.storage.kv.put("matchmaking", this.matchmaking.serialize());
     }
     this.syncRealtimeLoop();
+    // Publish one minimum after every due room has advanced.
+    if (this.handlingAlarm) return;
+    const next = Math.min(
+      this.schedule.next(),
+      this.matchmaking.nextDeadline() ?? Infinity,
+      this.nextRewardAlarm(),
+    );
+    const previous = this.scheduledAlarmTimestamp;
+    if (waking && previous !== null && previous <= Date.now()) return;
+    if (next === Infinity) {
+      if (previous === null) return;
+      this.scheduledAlarmTimestamp = null;
+      await this.ctx.storage.deleteAlarm();
+    } else if (previous !== next) {
+      this.scheduledAlarmTimestamp = next;
+      if (this.metrics) this.metrics.count.alarmWrites++;
+      await this.ctx.storage.setAlarm(next);
+    }
   }
 
   private pruneChatPairCache(now: number): void {
@@ -371,11 +448,10 @@ export class RealtimeHub extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
+    this.report();
+    if (this.metrics) this.metrics.count.alarms++;
     this.scheduledAlarmTimestamp = null;
     const now = Date.now();
-    for (const [nonce, exp] of this.usedTicketNonces.entries()) {
-      if (now > exp) this.usedTicketNonces.delete(nonce);
-    }
     this.wsLimiter.prune();
     this.rtLimiter.prune();
     this.typingLimiter.prune();
@@ -384,44 +460,63 @@ export class RealtimeHub extends DurableObject<Env> {
     this.searchLimiter.prune();
     this.pruneChatPairCache(now);
 
-    this.matchmaking.expire(now);
-    this.roomManager.processAlarms(now);
-    await this.persistAndSchedule();
+    const expired = this.matchmaking.expire(now);
+    this.handlingAlarm = true;
+    try {
+      await this.processDue(now);
+    } finally {
+      this.handlingAlarm = false;
+      await this.persistAndSchedule(expired);
+    }
+  }
+
+  private async processDue(now: number) {
+    const ticks: Promise<void>[] = [];
+    for (const [room, at] of [...this.schedule.deadlines]) {
+      if (at > now) continue;
+      try {
+        if (maintenanceAt(room) <= now)
+          this.roomManager.processAlarms(now, [room]);
+        if (this.roomManager.rooms.get(room.code) !== room) continue;
+        this.schedule.refresh(room, now);
+        if ((this.schedule.deadlines.get(room) ?? Infinity) <= now)
+          ticks.push(this.tickRoom(room, now, 0));
+      } catch {
+        if (this.metrics) this.metrics.count.errors++;
+        console.error("[RealtimeHub] room deadline failed", {
+          game: room.gameSlug,
+        });
+        this.schedule.retry(room, now);
+      }
+    }
+    // Keep the watchdog armed while D1 runs, including when this alarm is retried.
+    let retries = 0;
+    for (const job of this.pendingRewards.values()) {
+      if (job.retryAt > now) continue;
+      if (retries >= 4) {
+        job.retryAt = now + 1000;
+        continue;
+      }
+      job.retryAt = now + 30000;
+      this.ctx.waitUntil(this.settle(job));
+      retries++;
+    }
+    await Promise.all(ticks);
   }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-
-    if (
-      url.pathname === "/internal/consume-nonce" &&
-      request.method === "POST"
-    ) {
-      const { nonce, exp } = (await request.json()) as {
-        nonce: string;
-        exp: number;
-      };
-      const now = Date.now();
-      for (const [k, v] of this.usedTicketNonces.entries()) {
-        if (now > v) this.usedTicketNonces.delete(k);
-      }
-      if (this.usedTicketNonces.has(nonce)) {
-        return Response.json({ consumed: false });
-      }
-      this.usedTicketNonces.set(nonce, exp);
-      return Response.json({ consumed: true });
-    }
+    this.report();
+    if (this.metrics && url.pathname !== "/ws") this.metrics.count.rpc++;
 
     if (url.pathname === "/internal/sync-name" && request.method === "POST") {
       const { userId, name } = (await request.json()) as {
         userId: string;
         name: string;
       };
-      const now = Date.now();
-      const last = this.nameChangeBuckets.get(userId) ?? 0;
-      if (now - last < 5_000) {
+      if (!this.nameLimiter.allow(userId)) {
         return Response.json({ allowed: false });
       }
-      this.nameChangeBuckets.set(userId, now);
 
       for (const ws of this.ctx.getWebSockets(userId)) {
         const att = ws.deserializeAttachment() as SocketAttachment | null;
@@ -602,9 +697,9 @@ export class RealtimeHub extends DurableObject<Env> {
         }
       }
 
-      this.matchmaking.disconnect(userId);
+      const queued = this.matchmaking.disconnect(userId);
       this.roomManager.leaveRoom(userId);
-      await this.persistAndSchedule();
+      await this.persistAndSchedule(queued);
 
       if (evictedUser) {
         this.ctx.waitUntil(
@@ -688,18 +783,20 @@ export class RealtimeHub extends DurableObject<Env> {
       url.pathname === "/ws" &&
       request.headers.get("Upgrade")?.toLowerCase() === "websocket"
     ) {
-      const userHeader = request.headers.get("X-Socket-User");
-      if (!userHeader) {
-        return new Response("Missing authenticated user", { status: 401 });
-      }
+      const header = request.headers.get("X-Socket-Upgrade");
+      if (!header)
+        return new Response("Authentication required", { status: 401 });
+      const { user, ticket, sessionExpiresAt } = JSON.parse(
+        decodeURIComponent(header),
+      ) as SocketUpgrade;
+      if (
+        !user?.id ||
+        !(sessionExpiresAt > Date.now()) ||
+        (ticket && !consumeTicket(this.ctx.storage.kv, ticket, Date.now()))
+      )
+        return new Response("Authentication failed", { status: 401 });
 
-      let user: SocketUser;
-      try {
-        user = JSON.parse(userHeader) as SocketUser;
-      } catch {
-        return new Response("Invalid user payload", { status: 400 });
-      }
-
+      if (this.metrics) this.metrics.count.handshakes++;
       // Check existing active sockets BEFORE accepting so multi-tab connects don't duplicate fanout
       const wasOnline = this.getActiveSockets(user.id).length > 0;
 
@@ -710,9 +807,14 @@ export class RealtimeHub extends DurableObject<Env> {
       const attachment: SocketAttachment = {
         user,
         connectedAt: Date.now(),
+        sessionExpiresAt,
       };
 
+      // Existing tabs receive presence changes. Only the new tab needs the
+      // explicit restore below, including its masked game projection.
+      const rejoinedRoom = this.roomManager.onUserConnected(user);
       this.ctx.acceptWebSocket(server, [user.id]);
+      this.sessionExpiries.set(server, sessionExpiresAt);
       server.serializeAttachment(attachment);
 
       this.sendEventToSocket(
@@ -720,8 +822,8 @@ export class RealtimeHub extends DurableObject<Env> {
         "matchmaking:state",
         this.matchmaking.snapshot(user.id),
       );
-      const rejoinedRoom = this.roomManager.onUserConnected(user);
       if (rejoinedRoom) {
+        if (this.metrics) this.metrics.count.restores++;
         this.sendEventToSocket(
           server,
           "room:state",
@@ -757,11 +859,17 @@ export class RealtimeHub extends DurableObject<Env> {
     message: string | ArrayBuffer,
   ): Promise<void> {
     const attachment = ws.deserializeAttachment() as SocketAttachment | null;
-    if (!attachment?.user) {
+    if (
+      !attachment?.user ||
+      (attachment.sessionExpiresAt ?? Infinity) <= Date.now()
+    ) {
       ws.close(1008, "Unauthenticated connection");
       return;
     }
 
+    if (!this.isSocketActive(ws)) return;
+    this.report();
+    if (this.metrics) this.metrics.count.events++;
     // --- FAST PATH: Unpersisted Binary Real-Time Frames (@msgpack/msgpack) ---
     if (typeof message !== "string") {
       if (message.byteLength > MAX_WS_FRAME_BYTES) {
@@ -769,9 +877,10 @@ export class RealtimeHub extends DurableObject<Env> {
         return;
       }
       if (!this.rtLimiter.allow(attachment.user.id)) {
+        ws.close(1013, "Input limit reached. Reconnect to resync.");
         return;
       }
-      this.handleBinaryMessage(attachment.user, new Uint8Array(message));
+      await this.handleBinaryMessage(attachment.user, new Uint8Array(message));
       return;
     }
 
@@ -781,7 +890,11 @@ export class RealtimeHub extends DurableObject<Env> {
       return;
     }
 
-    if (message.length > MAX_WS_FRAME_BYTES) {
+    if (
+      message.length > MAX_WS_FRAME_BYTES ||
+      (message.length > MAX_WS_FRAME_BYTES / 3 &&
+        new TextEncoder().encode(message).byteLength > MAX_WS_FRAME_BYTES)
+    ) {
       ws.close(1009, "Message frame exceeds maximum size");
       return;
     }
@@ -813,6 +926,16 @@ export class RealtimeHub extends DurableObject<Env> {
       return;
     }
 
+    if (id !== undefined) {
+      if (id <= (attachment.lastRequestId ?? -1)) {
+        this.sendAck(ws, id, errAck("CONFLICT", "Request already received."));
+        return;
+      }
+      attachment.lastRequestId = id;
+      ws.serializeAttachment(attachment);
+    }
+
+    const started = this.metrics ? Date.now() : 0;
     try {
       const data = await this.dispatchEvent(ws, user, event, payload ?? {});
       if (id !== undefined) {
@@ -827,7 +950,41 @@ export class RealtimeHub extends DurableObject<Env> {
           errAck(errPayload.code, errPayload.message, errPayload.details),
         );
       }
+    } finally {
+      this.metrics?.event(started);
     }
+  }
+
+  private nextRewardAlarm(): number {
+    let next = Infinity;
+    for (const job of this.pendingRewards.values())
+      next = Math.min(next, job.retryAt);
+    return next;
+  }
+
+  private async settle(job: RewardJob) {
+    const { matchId } = job.params;
+    if (this.settling.has(matchId) || this.pendingRewards.get(matchId) !== job)
+      return;
+    this.settling.add(matchId);
+    try {
+      await recordMatchRewards(this.env, job.params);
+      this.ctx.storage.kv.delete("reward:" + matchId);
+      this.pendingRewards.delete(matchId);
+    } catch {
+      job.attempts++;
+      if (this.metrics) this.metrics.count.retries++;
+      job.retryAt =
+        Date.now() + Math.min(300000, 2000 * 2 ** Math.min(job.attempts, 8));
+      this.ctx.storage.kv.put("reward:" + matchId, job);
+      console.error("[RealtimeHub] settlement deferred", {
+        attempt: job.attempts,
+        game: job.params.gameSlug,
+      });
+    } finally {
+      this.settling.delete(matchId);
+    }
+    await this.persistAndSchedule();
   }
 
   private createMatchLifecycle(
@@ -839,34 +996,56 @@ export class RealtimeHub extends DurableObject<Env> {
     restartMatch: (nextState: unknown) => Promise<void>;
     endMatch: () => Promise<void>;
   } {
+    const originalMatch = room.matchId;
+    const current = () =>
+      this.roomManager.rooms.get(room.code) === room &&
+      room.matchId === originalMatch;
     return {
       completeMatch: async (outcome) => {
-        if (room.matchCompleted || !room.matchId) return;
+        if (
+          !current() ||
+          room.status !== "in_progress" ||
+          room.matchCompleted ||
+          !room.matchId
+        )
+          return;
         const matchId = room.matchId;
         const gameSlug = room.gameSlug;
-        const playersSnapshot = [...room.players];
-        room.matchCompleted = true;
-        this.roomManager.markMatchEnded(room, outcome);
+        const game = getServerGameModule(gameSlug);
+        const players = room.players
+          .filter((p) => game.hasForfeited?.(room.gameState, p.userId) !== true)
+          .map(({ userId }) => ({ userId }));
+        const job: RewardJob = {
+          params: structuredClone({ matchId, gameSlug, players, outcome }),
+          attempts: 0,
+          retryAt: Date.now() + 30000,
+        };
+        // Closing a temporary room must never discard the only copy of the outcome.
+        this.ctx.storage.transactionSync(() => {
+          this.ctx.storage.kv.put("reward:" + matchId, job);
+          room.matchCompleted = true;
+          this.roomManager.markMatchEnded(room, outcome);
+          this.flushRooms();
+        });
+        this.pendingRewards.set(matchId, job);
         onMutated?.();
         await this.persistAndSchedule();
-        await recordMatchRewards(this.env, {
-          matchId,
-          gameSlug,
-          players: playersSnapshot,
-          outcome,
-        });
+        this.ctx.waitUntil(this.settle(job));
       },
       markMatchEnded: async () => {
+        if (!current()) return;
         this.roomManager.markMatchEnded(room);
         onMutated?.();
         await this.persistAndSchedule();
       },
       restartMatch: async (nextState) => {
+        if (!current()) return;
         await this.roomManager.restartMatch(room, nextState);
         onMutated?.();
         await this.persistAndSchedule();
       },
       endMatch: async () => {
+        if (!current()) return;
         this.roomManager.endMatch(room);
         onMutated?.();
         await this.persistAndSchedule();
@@ -874,7 +1053,7 @@ export class RealtimeHub extends DurableObject<Env> {
     };
   }
 
-  private handleBinaryMessage(user: SocketUser, bytes: Uint8Array): void {
+  private async handleBinaryMessage(user: SocketUser, bytes: Uint8Array) {
     const code = this.roomManager.userToRoom.get(user.id);
     if (!code) return;
     const room = this.roomManager.rooms.get(code);
@@ -915,13 +1094,20 @@ export class RealtimeHub extends DurableObject<Env> {
         this.broadcastBinaryToRoom(room, frame);
       },
       sendBinaryToPlayer: (targetUserId, frame) => {
-        this.sendBinaryToUser(targetUserId, frame);
+        this.sendEncoded(targetUserId, frame);
       },
       ...this.createMatchLifecycle(room),
     };
 
     gameModule.handleBinaryFrame(ctx, bytes);
-    this.syncRealtimeLoop();
+    if (!this.schedule.active.has(room)) await this.refreshDeadline(room);
+  }
+
+  private async refreshDeadline(room: InternalRoom) {
+    if (this.roomManager.rooms.get(room.code) !== room) return;
+    const previous = this.schedule.next();
+    this.schedule.refresh(room, Date.now());
+    if (this.schedule.next() !== previous) await this.persistAndSchedule();
   }
 
   async webSocketClose(
@@ -951,7 +1137,7 @@ export class RealtimeHub extends DurableObject<Env> {
 
     const wasQueued = this.matchmaking.disconnect(userId);
     if (this.roomManager.onUserLastSocketDisconnected(userId) || wasQueued) {
-      await this.persistAndSchedule();
+      await this.persistAndSchedule(wasQueued);
     }
 
     this.ctx.waitUntil(
@@ -1158,10 +1344,10 @@ export class RealtimeHub extends DurableObject<Env> {
             );
         }
       } catch (err) {
-        if (expired) await this.persistAndSchedule();
+        if (expired) await this.persistAndSchedule(true);
         throw err;
       }
-      await this.persistAndSchedule();
+      await this.persistAndSchedule(true);
       return null;
     }
 
@@ -1256,16 +1442,19 @@ export class RealtimeHub extends DurableObject<Env> {
         this.broadcastBinaryToRoom(room, frame);
       },
       sendBinaryToPlayer: (targetUserId, frame) => {
-        this.sendBinaryToUser(targetUserId, frame);
+        this.sendEncoded(targetUserId, frame);
       },
       ...this.createMatchLifecycle(room, () => {
-        stateMutated = true;
+        stateMutated = false;
       }),
     };
 
     const response = await gameModule.handleAction(ctx, action, rawPayload);
-    if (stateMutated) {
+    if (stateMutated && this.roomManager.rooms.get(room.code) === room) {
+      this.roomManager.dirty.add(room);
       await this.persistAndSchedule();
+    } else if (gameModule.nextWake && !this.schedule.active.has(room)) {
+      await this.refreshDeadline(room);
     }
     return response;
   }
@@ -1363,7 +1552,15 @@ export class RealtimeHub extends DurableObject<Env> {
   }
 
   private isSocketActive(ws: WebSocket): boolean {
-    return ws.readyState === 0 || ws.readyState === WS_OPEN_READY_STATE;
+    if (ws.readyState !== 0 && ws.readyState !== WS_OPEN_READY_STATE)
+      return false;
+    if ((this.sessionExpiries.get(ws) ?? Infinity) > Date.now()) return true;
+    try {
+      ws.close(1008, "Session expired");
+    } catch {
+      /* already closing */
+    }
+    return false;
   }
 
   private getActiveSockets(userId: string, excludeWs?: WebSocket): WebSocket[] {
@@ -1373,7 +1570,21 @@ export class RealtimeHub extends DurableObject<Env> {
   }
 
   private getOpenSockets(userId: string): WebSocket[] {
-    return this.getActiveSockets(userId);
+    return this.getActiveSockets(userId).filter((ws) => {
+      if (this.metrics)
+        this.metrics.count.peakBufferedBytes = Math.max(
+          this.metrics.count.peakBufferedBytes,
+          ws.bufferedAmount ?? 0,
+        );
+      if (!(ws.bufferedAmount > 1024 * 1024)) return true;
+      if (this.metrics) this.metrics.count.slowSockets++;
+      try {
+        ws.close(1013, "Slow connection. Reconnect to resync.");
+      } catch {
+        /* already closing */
+      }
+      return false;
+    });
   }
 
   private broadcastGameState(room: InternalRoom): void {
@@ -1381,6 +1592,7 @@ export class RealtimeHub extends DurableObject<Env> {
     const gameModule = getServerGameModule(room.gameSlug);
     if (gameModule.serializeStateForPlayer) {
       for (const p of room.players) {
+        if (!p.connected) continue;
         const view = gameModule.serializeStateForPlayer(
           room.gameState,
           p.userId,
@@ -1392,8 +1604,13 @@ export class RealtimeHub extends DurableObject<Env> {
           room.gameState,
           SPECTATOR_VIEWER,
         );
+        const encoded = JSON.stringify({
+          type: "event",
+          event: gameModule.stateEvent,
+          data: view,
+        });
         for (const p of room.spectators)
-          this.sendEventToUser(p.userId, gameModule.stateEvent, view);
+          if (p.connected) this.sendEncoded(p.userId, encoded);
       }
     } else {
       this.broadcastToRoom(room, gameModule.stateEvent, room.gameState);
@@ -1424,6 +1641,7 @@ export class RealtimeHub extends DurableObject<Env> {
   ): void {
     const encoded = JSON.stringify({ type: "event", event, data });
     for (const p of roomMembers(room)) {
+      if (!p.connected) continue;
       if (room.watchTargets[p.userId]) {
         if (event === "room:chat") continue;
         if (event === "room:state") {
@@ -1436,45 +1654,26 @@ export class RealtimeHub extends DurableObject<Env> {
         }
       }
       if (event === "ludo:emote" && p.isAnonymous !== false) continue;
-      for (const ws of this.getOpenSockets(p.userId)) {
-        try {
-          ws.send(encoded);
-        } catch {
-          // Cleaned up on close
-        }
-      }
+      this.sendEncoded(p.userId, encoded);
     }
   }
 
   private broadcastBinaryToRoom(room: InternalRoom, bytes: Uint8Array): void {
     for (const p of roomMembers(room)) {
-      for (const ws of this.getOpenSockets(p.userId)) {
-        try {
-          ws.send(bytes);
-        } catch {
-          // Cleaned up on close
-        }
-      }
-    }
-  }
-
-  private sendBinaryToUser(userId: string, bytes: Uint8Array): void {
-    for (const ws of this.getOpenSockets(userId)) {
-      try {
-        ws.send(bytes);
-      } catch {
-        // Ignore closed socket
-      }
+      if (p.connected) this.sendEncoded(p.userId, bytes);
     }
   }
 
   private sendEventToUser(userId: string, event: string, data: unknown): void {
-    const encoded = JSON.stringify({ type: "event", event, data });
+    this.sendEncoded(userId, JSON.stringify({ type: "event", event, data }));
+  }
+
+  private sendEncoded(userId: string, frame: string | Uint8Array) {
     for (const ws of this.getOpenSockets(userId)) {
       try {
-        ws.send(encoded);
+        ws.send(frame);
       } catch {
-        // Ignore closed socket
+        // Cleaned up on close
       }
     }
   }

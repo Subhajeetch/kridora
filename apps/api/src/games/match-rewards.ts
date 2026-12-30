@@ -1,12 +1,4 @@
-import {
-  and,
-  ensureProfile,
-  eq,
-  grantRings,
-  grantXp,
-  schema,
-  sql,
-} from "@kridora/db";
+import { and, settleMatchSeat, eq, grantRings, schema } from "@kridora/db";
 import {
   GAME_DEFINITIONS,
   type GameSlug,
@@ -22,50 +14,40 @@ export async function recordMatchRewards(
   params: {
     matchId: string;
     gameSlug: GameSlug;
-    players: readonly RoomPlayer[];
+    players: readonly Pick<RoomPlayer, "userId">[];
     outcome: MatchCompletionOutcome;
   },
 ): Promise<void> {
   const { matchId, gameSlug, players, outcome } = params;
 
   await withDb(env, async (db) => {
-    await db
-      .update(schema.matches)
-      .set({ status: "completed", endedAt: new Date() })
+    const [match] = await db
+      .select({ status: schema.matches.status })
+      .from(schema.matches)
       .where(eq(schema.matches.id, matchId));
-
-    for (let i = 0; i < players.length; i++) {
-      const player = players[i];
-      if (!player) continue;
-
-      await ensureProfile(db, player.userId);
-
+    if (!match) throw new Error("Missing match");
+    if (match.status !== "in_progress") return;
+    for (const player of players) {
       const custom = outcome.placements?.find(
         (p) => p.userId === player.userId,
       );
       const isWinner =
         outcome.winnerUserId !== null && player.userId === outcome.winnerUserId;
 
-      const placement = custom?.placement ?? (isWinner ? 1 : 2);
       const xpReward = custom?.xpReward ?? (isWinner ? 120 : 40);
-
-      await db
-        .update(schema.playerProfiles)
-        .set({
-          gamesPlayed: sql`${schema.playerProfiles.gamesPlayed} + 1`,
-          ...(isWinner
-            ? { gamesWon: sql`${schema.playerProfiles.gamesWon} + 1` }
-            : {}),
-        })
-        .where(eq(schema.playerProfiles.userId, player.userId));
-
-      const xpRes = await grantXp(db, player.userId, xpReward);
-
-      // The persisted account type governs rewards, including per-game overrides.
-      const ringsReward = xpRes.isAnonymous
-        ? 0
-        : (custom?.ringsReward ?? (isWinner ? 25 : 5));
-      const xpEarned = xpRes.awarded ? xpReward : 0;
+      const receipt = await settleMatchSeat(db, matchId, player.userId, {
+        placement: custom?.placement ?? (isWinner ? 1 : 2),
+        xp: xpReward,
+        rings: custom?.ringsReward ?? (isWinner ? 25 : 5),
+        won: isWinner,
+      });
+      if (!receipt) continue;
+      const {
+        placement,
+        xpEarned,
+        ringsEarned: ringsReward,
+        isAnonymous,
+      } = receipt;
       if (ringsReward > 0) {
         await grantRings(db, {
           userId: player.userId,
@@ -80,20 +62,6 @@ export async function recordMatchRewards(
         });
       }
 
-      await db
-        .update(schema.matchPlayers)
-        .set({
-          placement,
-          xpEarned,
-          ringsEarned: ringsReward,
-        })
-        .where(
-          and(
-            eq(schema.matchPlayers.matchId, matchId),
-            eq(schema.matchPlayers.userId, player.userId),
-          ),
-        );
-
       try {
         const gameName = GAME_DEFINITIONS[gameSlug]?.name ?? gameSlug;
         const rewards = [
@@ -104,13 +72,13 @@ export async function recordMatchRewards(
           .join(" and ");
         const summary = rewards ? `You earned ${rewards}.` : "Match complete.";
         const verification =
-          !xpRes.isAnonymous && !xpRes.awarded && xpReward > 0
+          !isAnonymous && !xpEarned && xpReward > 0
             ? " Verify your email to earn XP."
             : "";
         await notifyUser(db, env, {
           userId: player.userId,
           category: isWinner ? "reward" : "match",
-          icon: isWinner || xpRes.isAnonymous ? "trophy" : "coins",
+          icon: isWinner || isAnonymous ? "trophy" : "coins",
           badgeText: isWinner ? "Victory" : "Match",
           title: isWinner
             ? `You won ${gameName}!`
@@ -129,5 +97,15 @@ export async function recordMatchRewards(
         );
       }
     }
+    // A retry after the final commit is a no-op, including endedAt.
+    await db
+      .update(schema.matches)
+      .set({ status: "completed", endedAt: new Date() })
+      .where(
+        and(
+          eq(schema.matches.id, matchId),
+          eq(schema.matches.status, "in_progress"),
+        ),
+      );
   });
 }

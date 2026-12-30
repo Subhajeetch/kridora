@@ -34,6 +34,10 @@ export class Matchmaking {
 
   constructor(private readonly host: MatchmakingHost) {}
 
+  get size() {
+    return this.waiting.size;
+  }
+
   serialize(): Search[] {
     return [...this.waiting.values()];
   }

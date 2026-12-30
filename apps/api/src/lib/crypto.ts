@@ -60,6 +60,7 @@ export function rollSecureDie(sides = 6): number {
 
 export interface WsTicketClaims {
   sub: string;
+  sid: string;
   numericId?: string | null;
   name: string;
   image: string | null;
@@ -128,6 +129,7 @@ export async function verifyWsTicket(
 
     if (
       !claims ||
+      typeof claims.sid !== "string" ||
       typeof claims.sub !== "string" ||
       typeof claims.nonce !== "string" ||
       typeof claims.exp !== "number" ||

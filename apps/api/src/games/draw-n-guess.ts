@@ -333,7 +333,7 @@ function postMessage(
       turn: s.turn,
       message: messageFor(entry, id),
     });
-  s.dirty = true;
+  ctx.setState(s);
 }
 
 function rejectLinks(text: string) {
@@ -638,6 +638,15 @@ function outcome(s: Game) {
   };
 }
 
+function pendingArtist(s: Game) {
+  return (
+    s.phase === "reveal" &&
+    s.remaining.some((id) =>
+      s.players.some((p) => p.userId === id && !p.skipped),
+    )
+  );
+}
+
 export const drawGameModule: ServerGameModule<Game> = {
   slug: "draw-n-guess",
   eventPrefix: "draw-n-guess",
@@ -729,6 +738,26 @@ export const drawGameModule: ServerGameModule<Game> = {
     return true;
   },
   onRoomPresenceChanged: syncPresence,
+  nextWake(s, players, now) {
+    if (s.players.length < 2) return now;
+    if (s.phase === "setup") return null;
+    if (s.phase === "finished") return s.deadline || null;
+    if (s.artistOfflineAt !== null) return s.artistOfflineAt + ARTIST_GRACE_MS;
+    const online = connected(players);
+    if (s.pausedAt !== null || (online.length < 2 && !pendingArtist(s)))
+      return null;
+    let next = s.deadline;
+    if (s.phase === "play" && s.hints < s.hintLimit) {
+      const duration = s.settings.seconds * 1000;
+      next = Math.min(
+        next,
+        s.deadline -
+          duration +
+          Math.ceil((duration * (s.hints + 1)) / (s.settings.hints + 1)),
+      );
+    }
+    return s.dirty ? Math.min(next, s.checkpointAt || s.startedAt) : next;
+  },
   async onTick(ctx, now) {
     const s = ctx.state;
     if (s.players.length < 2) {
@@ -747,15 +776,10 @@ export const drawGameModule: ServerGameModule<Game> = {
     const changed = syncPresence(s, online, now);
     // A disconnect during the recap must not prevent the next artist's
     // countdown. Keep a solo room from advancing through multiple rounds.
-    const pendingArtist =
-      s.phase === "reveal" &&
-      s.remaining.some((id) =>
-        s.players.some((p) => p.userId === id && !p.skipped),
-      );
     if (
       s.pausedAt !== null ||
       !online.length ||
-      (online.length === 1 && !pendingArtist)
+      (online.length === 1 && !pendingArtist(s))
     ) {
       if (!changed) return;
     } else if (now >= s.deadline) {

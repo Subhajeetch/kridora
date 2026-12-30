@@ -1,3 +1,4 @@
+import { assignRoom, POOL } from "../realtime/routing";
 import { createMatch, findUserByNumericId, getBlockState } from "@kridora/db";
 import {
   computeEffectivePresence,
@@ -29,6 +30,7 @@ import { assertSocialTarget } from "../lib/account";
 import { ApiError } from "../lib/errors";
 import { sanitizePublicImageUrl } from "../lib/rate-limit";
 import type { Env } from "../types";
+import { maintenanceAt } from "../realtime/room-schedule";
 import type { InternalRoom } from "./types";
 
 export function roomMembers(room: InternalRoom) {
@@ -51,6 +53,8 @@ function roomIsFull(room: InternalRoom) {
 }
 
 export interface RoomBroadcaster {
+  loadChat: (roomId: string) => RoomChatMessage[] | undefined;
+  saveChat: (roomId: string, messages: RoomChatMessage[]) => void;
   abandonMatch: (id: string) => void;
   completeMatch: (room: InternalRoom, outcome: MatchCompletionOutcome) => void;
   broadcastToRoom: (room: InternalRoom, event: string, data: unknown) => void;
@@ -60,6 +64,7 @@ export interface RoomBroadcaster {
 }
 
 export class RoomManager {
+  readonly dirty = new Set<InternalRoom>();
   readonly rooms = new Map<string, InternalRoom>();
   readonly userToRoom = new Map<string, string>();
   readonly inviteToRoom = new Map<string, string>();
@@ -79,6 +84,8 @@ export class RoomManager {
     savedRooms: Record<string, InternalRoom> | undefined,
     activeUserIds: ReadonlySet<string>,
   ): void {
+    this.chatMessages.clear();
+    this.dirty.clear();
     this.rooms.clear();
     this.userToRoom.clear();
     this.inviteToRoom.clear();
@@ -88,9 +95,18 @@ export class RoomManager {
       if (!room || room.players.length === 0) {
         continue;
       }
+      room.route ??= assignRoom();
+      if (room.route.owner !== POOL) throw new Error("Unsupported room owner");
       room.spectators ??= [];
       room.watchTargets ??= {};
+      let presenceChanged = false;
       for (const p of roomMembers(room)) {
+        if (p.connected !== activeUserIds.has(p.userId)) {
+          this.dirty.add(room);
+          if (room.players.includes(p)) presenceChanged = true;
+        }
+        if (p.connected && p.presence)
+          this.userPresenceMode.set(p.userId, p.presence);
         p.connected = activeUserIds.has(p.userId);
         p.presence = this.resolvePresence(p.userId, p.connected);
         this.userToRoom.set(p.userId, code);
@@ -99,9 +115,12 @@ export class RoomManager {
           delete room.disconnectDeadlines[p.userId];
           if (room.players.includes(p)) room.emptyCloseAt = null;
           if (p.userId === room.ownerId) room.ownerTransferAt = null;
-        } else if (room.matchmade || room.spectators.includes(p)) {
-          room.disconnectDeadlines[p.userId] ??=
+        } else if (room.disconnectDeadlines[p.userId] === undefined) {
+          room.disconnectDeadlines[p.userId] =
             Date.now() + PLAYER_DISCONNECT_GRACE_MS;
+          if (room.ownerId === p.userId)
+            room.ownerTransferAt ??= Date.now() + OWNER_TRANSFER_DELAY_MS;
+          this.dirty.add(room);
         }
       }
       if (
@@ -109,6 +128,7 @@ export class RoomManager {
         room.emptyCloseAt === null
       ) {
         room.emptyCloseAt = Date.now() + EMPTY_ROOM_CLOSE_DELAY_MS;
+        this.dirty.add(room);
       }
       // A saved deadline may outlive the game's solo wait policy.
       room.soloReturnAt = getServerGameModule(room.gameSlug).soloWaitGraceMs
@@ -135,6 +155,7 @@ export class RoomManager {
         room.status = "lobby";
       }
       this.rooms.set(code, room);
+      if (presenceChanged) this.notifyPresenceChange(room, Date.now());
       if (!room.matchmade) this.inviteToRoom.set(room.inviteToken, code);
     }
   }
@@ -148,28 +169,19 @@ export class RoomManager {
   }
 
   getNextAlarmTimestamp(): number | null {
-    let earliest: number | null = null;
-    const consider = (ts: number | null | undefined) => {
-      if (typeof ts === "number" && (earliest === null || ts < earliest)) {
-        earliest = ts;
-      }
-    };
-
-    for (const room of this.rooms.values()) {
-      consider(room.ownerTransferAt);
-      consider(room.emptyCloseAt);
-      consider(room.soloReturnAt);
-      for (const deadline of Object.values(room.disconnectDeadlines)) {
-        consider(deadline);
-      }
-    }
-    return earliest;
+    let earliest = Infinity;
+    for (const room of this.rooms.values())
+      earliest = Math.min(earliest, maintenanceAt(room));
+    return earliest === Infinity ? null : earliest;
   }
 
-  processAlarms(now: number): boolean {
+  processAlarms(
+    now: number,
+    due: Iterable<InternalRoom> = this.rooms.values(),
+  ): boolean {
     let dirty = false;
 
-    for (const room of Array.from(this.rooms.values())) {
+    for (const room of due) {
       let roomChanged = false;
 
       // 1. Immediately delete empty room or room where empty timer expired
@@ -287,7 +299,7 @@ export class RoomManager {
           room.emptyCloseAt === null
         ) {
           room.emptyCloseAt = now + EMPTY_ROOM_CLOSE_DELAY_MS;
-          dirty = true;
+          roomChanged = true;
         }
         if (roomChanged) {
           this.broadcastRoomState(room);
@@ -315,6 +327,14 @@ export class RoomManager {
       return null;
     }
 
+    if (
+      player.connected &&
+      player.name === user.name &&
+      player.image === user.image &&
+      player.isAnonymous === user.isAnonymous &&
+      (!user.numericId || player.numericId === user.numericId)
+    )
+      return room;
     player.connected = true;
     player.presence = this.resolvePresence(user.id, true);
     player.numericId = user.numericId ?? player.numericId ?? null;
@@ -345,6 +365,7 @@ export class RoomManager {
     if (!player) return false;
 
     const now = Date.now();
+    if (!player.connected) return false;
     player.connected = false;
     player.presence = "offline";
 
@@ -641,7 +662,7 @@ export class RoomManager {
       throw new ApiError("NOT_IN_ROOM", "You are not currently in a room.");
     }
     const room = this.rooms.get(code);
-    if (!room) {
+    if (!room || !roomMembers(room).some((p) => p.userId === userId)) {
       this.userToRoom.delete(userId);
       throw new ApiError("ROOM_NOT_FOUND", "Your room no longer exists.");
     }
@@ -722,6 +743,7 @@ export class RoomManager {
       presence: this.resolvePresence(user.id, true),
     }));
     return {
+      route: assignRoom(),
       code,
       inviteToken: matchmade ? "" : generateSecureToken(18),
       gameSlug: slug,
@@ -979,7 +1001,9 @@ export class RoomManager {
         "SPECTATOR_ONLY",
         "Spectators don’t need to ready up.",
       );
-    player.isReady = room.ownerId === userId ? true : ready;
+    const next = room.ownerId === userId || ready;
+    if (player.isReady === next) return this.toSnapshot(room);
+    player.isReady = next;
 
     this.broadcastRoomState(room);
     return this.toSnapshot(room);
@@ -1324,6 +1348,13 @@ export class RoomManager {
       return { target: found, blockState: block };
     });
 
+    if (
+      this.rooms.get(room.code) !== room ||
+      this.userToRoom.get(sender.id) !== room.code ||
+      room.status !== "lobby" ||
+      room.gameSlug !== def.slug
+    )
+      throw new ApiError("ROOM_BUSY", "Your room changed. Try again.");
     if (!target) {
       throw new ApiError(
         "NOT_FOUND",
@@ -1362,7 +1393,20 @@ export class RoomManager {
     return { ok: true, targetName: target.name };
   }
 
+  private readonly starting = new Set<InternalRoom>();
+
   private async createPrivateMatch(room: InternalRoom) {
+    if (this.starting.has(room))
+      throw new ApiError("ROOM_BUSY", "This room is already starting.");
+    this.starting.add(room);
+    try {
+      return await this.reserveRoster(room);
+    } finally {
+      this.starting.delete(room);
+    }
+  }
+
+  private async reserveRoster(room: InternalRoom) {
     // D1 yields to other socket actions. Never start or pay a different roster
     // from the one recorded for the match.
     const { gameSlug, ownerId, matchId: previousMatchId, status } = room;
@@ -1445,7 +1489,15 @@ export class RoomManager {
 
   getRoomChatHistory(userId: string): RoomChatMessage[] {
     const room = this.getRequiredRoomForUser(userId);
-    return this.chatMessages.get(room.code) ?? [];
+    if (room.watchTargets[userId])
+      throw new ApiError("SPECTATOR_ONLY", "Room chat is private.");
+    const id = room.route.roomId;
+    let history = this.chatMessages.get(id);
+    if (!history) {
+      history = this.broadcaster.loadChat(id) ?? [];
+      this.chatMessages.set(id, history);
+    }
+    return history;
   }
 
   sendRoomChatMessage(user: SocketUser, rawText: string): RoomChatMessage {
@@ -1467,12 +1519,11 @@ export class RoomManager {
       timestamp: Date.now(),
     };
 
-    const existing = this.chatMessages.get(room.code) ?? [];
-    existing.push(message);
-    if (existing.length > ROOM_CHAT_MAX_HISTORY) {
-      existing.splice(0, existing.length - ROOM_CHAT_MAX_HISTORY);
-    }
-    this.chatMessages.set(room.code, existing);
+    const existing = [...this.getRoomChatHistory(user.id), message].slice(
+      -ROOM_CHAT_MAX_HISTORY,
+    );
+    this.broadcaster.saveChat(room.route.roomId, existing);
+    this.chatMessages.set(room.route.roomId, existing);
 
     this.broadcaster.broadcastToRoom(room, "room:chat", message);
     return message;
@@ -1520,8 +1571,9 @@ export class RoomManager {
       }
     }
     this.inviteToRoom.delete(room.inviteToken);
-    this.chatMessages.delete(room.code);
+    this.chatMessages.delete(room.route.roomId);
     this.rooms.delete(room.code);
+    this.dirty.add(room);
   }
 
   toSnapshot(room: InternalRoom, viewerId?: string): RoomSnapshot {
@@ -1552,6 +1604,7 @@ export class RoomManager {
   }
 
   broadcastRoomState(room: InternalRoom): void {
+    this.dirty.add(room);
     for (const [id, target] of Object.entries(room.watchTargets)) {
       if (
         room.status !== "in_progress" ||

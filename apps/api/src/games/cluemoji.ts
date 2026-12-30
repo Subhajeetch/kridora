@@ -1076,6 +1076,11 @@ export const cluemojiGameModule: ServerGameModule<Game> = {
     ctx.broadcastState();
     return input.type === "guess" ? "correct" : "ok";
   },
+  nextWake(s, players, now) {
+    if (s.players.length < 2 || (s.phase === "playing" && solved(s, players)))
+      return now;
+    return s.deadline || null;
+  },
   async onTick(ctx, now) {
     const s = ctx.state;
     if (s.players.length < 2) return ctx.endMatch();
