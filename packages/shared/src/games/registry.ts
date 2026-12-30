@@ -11,6 +11,77 @@ import type { GameDefinition } from "./types";
  * React component in apps/web/src/games/registry.ts.
  */
 export const GAME_DEFINITIONS = {
+  tank: {
+    slug: "tank",
+    name: "Tank",
+    tagline: "Line up a shot. Everyone fires at once.",
+    description:
+      "Pick your tank, read the terrain and lock in a secret move. Leap over a missile, return it with a shield or smash through the bridge beneath your rivals.",
+    accent: "#db5527",
+    playTime: "5–25 min",
+    minPlayers: 2,
+    maxPlayers: 6,
+    isBeta: true,
+    requirements: { allPlayersReady: false, allPlayersConnected: true },
+    genre: ["Artillery", "Strategy", "Turn-based"],
+    difficulty: "Strategic",
+    banner: "/games/banners/tank.webp",
+    overview: [
+      "Two to six pilots fight for the last tank standing. Set one to ten rounds and choose a battlefield in Create room or Play → Advanced. The default is three rounds on Ember Ridge.",
+    ],
+    howToPlay: [
+      {
+        step: 1,
+        title: "Choose a tank",
+        description:
+          "Switch tanks for 30 seconds. Your current pick deploys automatically. Heavy armor trades jump range for health.",
+      },
+      {
+        step: 2,
+        title: "Plan in secret",
+        description:
+          "Choose an ability and tap or drag to aim at full power. Lock in within 20 seconds or sit out this turn. Everyone moves together.",
+      },
+      {
+        step: 3,
+        title: "Use the terrain",
+        description:
+          "Break striped decks with explosives. Jump into supplies for repairs or to poison or freeze a rival. Violet edges connect on Polar Drift.",
+      },
+      {
+        step: 4,
+        title: "Survive the strike",
+        description:
+          "Watch for a warning one turn before an air strike. Mines stay until touched. Timed bombs explode together. Outlast your rivals for the most points.",
+      },
+    ],
+    rulesSummary: [
+      "Jump and Missile have no cooldown. Specials recharge after two or three turns.",
+      "Earn a point per rival outlasted and two extra for surviving alone. Highest total wins. Equal scores tie.",
+    ],
+    controls: [
+      { key: "1–4", action: "Select ability" },
+      { key: "Drag / arrows", action: "Aim at full power" },
+      { key: "Enter", action: "Lock move" },
+    ],
+    screenshots: [
+      {
+        url: "/games/ss/tank/hangar.webp",
+        title: "Choose your tank",
+        caption: "Compare armor, range and special moves before deployment.",
+      },
+      {
+        url: "/games/ss/tank/ridge.webp",
+        title: "Ember Ridge",
+        caption: "Arc a missile across the mountain pass.",
+      },
+      {
+        url: "/games/ss/tank/drift.webp",
+        title: "Polar Drift",
+        caption: "Jump through a violet edge to flank the other side.",
+      },
+    ],
+  },
   cluemoji: {
     slug: "cluemoji",
     name: "Cluemoji",
