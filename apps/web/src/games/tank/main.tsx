@@ -30,15 +30,15 @@ import {
   type TankView,
 } from "@kridora/shared/games/tank";
 import { describeError, request, socket } from "@/lib/socket";
-import { useCountdown } from "@/hooks/useCountdown";
 import { useRealtime } from "@/providers/realtime-context";
 import { useInGameRoom, useRoomChat } from "../hooks";
 import { colors } from "./art";
 import { Selection } from "./Selection";
-import { Ability, HazardIcon } from "./Ability";
+import { Ability } from "./Ability";
 import { Viewport } from "./Viewport";
-import { adjust, drag, type Gesture } from "./aim";
+import { adjust, beginDrag, capturePointer, drag, type Gesture } from "./aim";
 import { renderer } from "./render";
+import { useTap } from "./useTap";
 import { useMixer, type Play } from "./sound";
 import css from "./tank.module.css";
 
@@ -213,9 +213,15 @@ function Field({
   useLayoutEffect(() => {
     const element = canvas.current!;
     function resize() {
-      release();
       const { width, height } = element.getBoundingClientRect();
-      const ratio = Math.min(devicePixelRatio, 2560 / width, 1600 / height);
+      if (!width || !height) return;
+      const ratio = Math.min(devicePixelRatio, 2, 2560 / width, 1600 / height);
+      if (
+        element.width === Math.round(width * ratio) &&
+        element.height === Math.round(height * ratio)
+      )
+        return;
+      release();
       element.width = Math.max(1, Math.round(width * ratio));
       element.height = Math.max(1, Math.round(height * ratio));
     }
@@ -223,20 +229,38 @@ function Field({
     const observer = new ResizeObserver(resize);
     observer.observe(element);
     const cancel = () => release();
+    document.addEventListener("visibilitychange", cancel);
+    element.addEventListener("wheel", wheel, { passive: false });
+    function wheel(e: WheelEvent) {
+      if (
+        !aim ||
+        mirror ||
+        gesture.current ||
+        e.ctrlKey ||
+        e.metaKey ||
+        document.querySelector('dialog[open], [aria-modal="true"]')
+      )
+        return;
+      e.preventDefault();
+      const units = e.deltaMode === 0 ? e.deltaY / 100 : Math.sign(e.deltaY);
+      aim(adjust(moveRef.current, 0, -units * (e.shiftKey ? 0.005 : 0.04)));
+    }
     window.addEventListener("blur", cancel);
     document.addEventListener("fullscreenchange", resize);
     return () => {
       window.removeEventListener("blur", cancel);
+      document.removeEventListener("visibilitychange", cancel);
+      element.removeEventListener("wheel", wheel);
       document.removeEventListener("fullscreenchange", resize);
       observer.disconnect();
     };
-  }, [release]);
+  }, [release, aim, mirror, moveRef]);
   useEffect(() => {
     const ctx = canvas.current!.getContext("2d")!;
     const draw = renderer(ctx, s, userId, play, cursor.current);
     let id = 0;
     function frame(ms: number) {
-      draw(moveRef.current, ms, offset.current);
+      draw(moveRef.current, ms, offset.current, !!gesture.current);
       id = requestAnimationFrame(frame);
     }
     id = requestAnimationFrame(frame);
@@ -252,12 +276,21 @@ function Field({
       !e.currentTarget.hasPointerCapture(g.id)
     )
       return;
-    if (document.querySelector('dialog[open], [aria-modal="true"]'))
+    if (
+      document.querySelector('dialog[open], [aria-modal="true"]') ||
+      moveRef.current !== g.latest
+    )
       return release();
-    const next = drag(g, e.clientX, mirror ? g.y : e.clientY);
+    // Preserve the direction of a quick reversal at full power even
+    // when the browser batches several samples into one frame.
+    const samples = e.nativeEvent.getCoalescedEvents?.();
+    if (samples) {
+      for (const sample of samples) drag(g, sample.clientX, sample.clientY);
+    }
+    const next = drag(g, e.clientX, e.clientY);
     const current = moveRef.current;
     if (next.angle === current.angle && next.power === current.power) return;
-    moveRef.current = next;
+    g.latest = next;
     aim(next);
   }
   return (
@@ -269,7 +302,7 @@ function Field({
         enabled && mirror
           ? "Battlefield. Drag left or right to rotate Mirror. Lock to guard this side during the action."
           : enabled
-            ? "Battlefield. Drag left or right to aim, up for more power or down for less. Lift to keep your aim. Use the crosshair or Enter to lock."
+            ? "Battlefield. Drag anywhere in the direction of your shot. Drag farther for more power, or use the mouse wheel. Lift to keep your aim. Use the crosshair or Enter to lock."
             : "Battlefield"
       }
       onPointerDown={(e) => {
@@ -283,15 +316,17 @@ function Field({
           return;
         const { width, height } = e.currentTarget.getBoundingClientRect();
         if (!width || !height) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        gesture.current = {
-          id: e.pointerId,
-          x: e.clientX,
-          y: e.clientY,
+        if (!capturePointer(e.currentTarget, e.pointerId)) return;
+        gesture.current = beginDrag(
+          e.pointerId,
+          e.clientX,
+          e.clientY,
           width,
           height,
-          start: moveRef.current,
-        };
+          moveRef.current,
+          e.pointerType !== "mouse",
+          mirror,
+        );
       }}
       onPointerMove={pointer}
       onContextMenu={(e) => e.preventDefault()}
@@ -374,6 +409,7 @@ function Battle({
     if (active && current.slot >= 0)
       void send({ type: "lock", turn: s.turn, ...current });
   }, [active, send, s.turn]);
+  const fireTap = useTap(lock);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
@@ -423,15 +459,14 @@ function Battle({
       />
       {(s.phase === "plan" || s.phase === "play") && (
         <div className={css.timer}>
-          {s.phase === "plan" && <b data-low={seconds <= 5}>{seconds}</b>}
+          {s.phase === "plan" && (
+            <b key={seconds} data-low={seconds <= 10}>
+              {seconds}
+            </b>
+          )}
           <span>
             Round {s.round}/{s.settings.rounds}
           </span>
-          {s.replay?.strike && (
-            <i role="img" aria-label={s.replay.strike + " air strike"}>
-              <HazardIcon kind={s.replay.strike} />
-            </i>
-          )}
         </div>
       )}
       {s.warning && (
@@ -471,8 +506,20 @@ function Battle({
                       ? ", " + me.cool[i] + " turns left"
                       : "")
                 }
+                onPointerDown={(e) => {
+                  // Select on contact. A browser can suppress the synthetic
+                  // click when a tap follows a fast aim swipe.
+                  if (
+                    e.pointerType !== "mouse" &&
+                    e.isPrimary &&
+                    e.button === 0
+                  ) {
+                    e.preventDefault();
+                    choose(i);
+                  }
+                }}
                 onClick={(e) => {
-                  choose(i);
+                  if (i !== moveRef.current.slot) choose(i);
                   if (e.detail) e.currentTarget.blur();
                 }}
                 disabled={!active || !usable(i)}
@@ -487,7 +534,7 @@ function Battle({
           <button
             className={css.fire}
             aria-label={s.own ? "Move locked" : "Lock in"}
-            onClick={lock}
+            {...fireTap}
             disabled={!active || move.slot < 0}
           >
             {s.own ? <Check /> : <Crosshair />}
@@ -577,10 +624,46 @@ export default function Tank() {
   useEffect(() => {
     if (phase && map && session !== undefined) scene({ phase, map, session });
   }, [scene, phase, map, session]);
-  const seconds = Math.min(
-    s?.phase === "select" ? 30 : s?.phase === "recap" ? 7 : 20,
-    useCountdown(s?.deadline || null, clockOffset) ?? 0,
+  // Align the digits, input cutoff and final ten audio cues to the same
+  // server-clock boundaries, including after the tab resumes.
+  const [now, setNow] = useState(Date.now);
+  const seconds = Math.max(
+    0,
+    Math.min(
+      phase === "recap" ? 7 : 30,
+      Math.ceil(((s?.deadline ?? 0) - clockOffset - now) / 1000),
+    ),
   );
+  const deadline = s?.deadline;
+  useEffect(() => {
+    if (!deadline || phase === "finished") return;
+    let id: number;
+    const tick = () => {
+      const time = Date.now();
+      setNow(time);
+      const remaining = deadline - clockOffset - time;
+      const left = Math.ceil(remaining / 1000);
+      if (
+        (phase === "plan" || phase === "select") &&
+        left >= 0 &&
+        left <= 10 &&
+        remaining > left * 1000 - 175
+      )
+        play("countdown", left);
+      if (left > 0)
+        id = window.setTimeout(tick, remaining - (left - 1) * 1000 + 2);
+    };
+    function restart() {
+      window.clearTimeout(id);
+      id = window.setTimeout(tick, 0);
+    }
+    restart();
+    document.addEventListener("visibilitychange", restart);
+    return () => {
+      window.clearTimeout(id);
+      document.removeEventListener("visibilitychange", restart);
+    };
+  }, [phase, deadline, clockOffset, play]);
   const me = isSpectator
     ? undefined
     : s?.arena.players.find((p) => p.id === userId);

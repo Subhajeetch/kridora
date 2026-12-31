@@ -22,8 +22,8 @@ export default defineSettings(
       />
       <p className="text-xs text-muted-foreground">
         {s.map === "ridge"
-          ? "Sheltered ledges and a breakable high bridge."
-          : "Open ice fields. Cross either violet edge to emerge on the other side."}
+          ? "Solid borders and a high bridge. Blast through the ground to expose lava."
+          : "Thin ice over freezing water. Cross either violet edge to emerge on the other side."}
       </p>
     </div>
   ),

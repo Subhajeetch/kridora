@@ -131,6 +131,21 @@ test("Tank uses shared room permissions, durable picks, public spectator views a
     (await other.send("room:settings", edit)).error.code,
     "MATCH_RESTRICTED",
   );
+  for (const client of [host, other])
+    assert.ok(
+      (
+        await client.send("tank:action", {
+          type: "pick",
+          turn: matched.turn,
+          kind: "ranger",
+          confirmed: true,
+        })
+      ).ok,
+    );
+  const deployed = await read(host);
+  assert.equal(deployed.phase, "plan");
+  assert.notEqual(deployed.turn, matched.turn);
+  assert.ok(deployed.deadline - deployed.serverTime > 28000);
   await other.send("room:leave");
   assert.equal((await host.send("tank:get-state")).error.code, "NOT_IN_ROOM");
 });

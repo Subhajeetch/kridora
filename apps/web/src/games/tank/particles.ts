@@ -1,4 +1,5 @@
-import { clamp, type Effect } from "@kridora/shared/games/tank";
+import { puff } from "./plume";
+import { areaRadius, clamp, type Effect } from "@kridora/shared/games/tank";
 import { dot, glow, line, poly, type Brush } from "./art";
 
 // Seed each contact once in world coordinates. Scrubbing, late joins and
@@ -54,12 +55,14 @@ export function sparks(
     for (let i = 0; i < (reduced ? 2 : 6); i++) {
       c.globalAlpha = (1 - f) ** 2 * 0.36;
       const d = (i - (reduced ? 0.5 : 2.5)) * 14 * (1 + f);
-      dot(
+      puff(
         c,
+        ice ? "steam" : "dust",
         d,
         -age * (14 + ((i * 19) % 27)),
-        6 + f * 24 + (i % 3) * 3,
-        ice ? "#bdefff" : "#c18c73",
+        16 + f * 42 + (i % 3) * 4,
+        1,
+        i + age,
       );
     }
   }
@@ -186,117 +189,163 @@ export function sparks(
   return Math.min(count, budget);
 }
 
-// Keep the initial pressure wave local to the crater. Jets follow the
-// rocket back up, pressure mines flare sideways and fuses throw a brass ring.
-function wave(c: Brush, kind: Effect["hazard"], radius: number, t: number) {
-  const u = t / 0.36;
-  if (!kind || u >= 1) return;
+export function explosion(c: Brush, e: Effect, t: number, reduced: boolean) {
+  if (e.skill === "pulse" || e.skill === "quake") return;
+  const r = (e.type === "destroy" ? 123 : e.amount * 0.9) * (reduced ? 0.7 : 1);
+  const spread = r * (1 - Math.exp(-t * 13));
+  const count = reduced ? 4 : e.hazard ? 8 : 12;
   c.save();
-  c.globalAlpha = (1 - u) ** 1.5;
-  const r = radius * (0.36 + Math.sqrt(u));
-  if (kind === "bomb") {
-    c.strokeStyle = "#ffe980";
-    c.lineWidth = 6 * (1 - u);
-    for (let i = 0; i < 8; i++) {
-      c.beginPath();
-      c.arc(0, 0, r, (Math.PI * i) / 4 + 0.07, (Math.PI * (i + 1)) / 4 - 0.07);
-      c.stroke();
+  c.translate(e.x, e.y);
+  if (!reduced && t < 0.34) {
+    c.save();
+    const f = t / 0.34;
+    c.globalAlpha = (1 - f) ** 2;
+    c.strokeStyle = "#fff7ce";
+    c.lineWidth = 5 * (1 - f);
+    c.beginPath();
+    c.arc(0, 0, r * (0.12 + Math.sqrt(f)), 0, Math.PI * 2);
+    c.stroke();
+    for (let i = 0; i < 13; i++) {
+      const a = e.x + i * 2.4;
+      const reach = r * (0.35 + Math.sqrt(f)) * (0.84 + (i % 3) * 0.19);
+      const dx = Math.cos(a),
+        dy = Math.sin(a);
+      const w = (1 - f) * 5;
+      poly(
+        c,
+        [
+          dx * reach * 0.43 + dy * w,
+          dy * reach * 0.43 - dx * w,
+          dx * reach,
+          dy * reach,
+          dx * reach * 0.43 - dy * w,
+          dy * reach * 0.43 + dx * w,
+        ],
+        "#fffacc",
+      );
     }
-  } else {
-    if (kind === "mine") c.scale(1.25, 0.42);
-    for (const side of [-1, 1]) {
-      c.save();
-      c.scale(side, 1);
-      if (kind === "rocket") {
-        poly(
-          c,
-          [
-            0,
-            0,
-            0,
-            -1.68 * r,
-            0.2 * r,
-            -0.65 * r,
-            0.72 * r,
-            -1.36 * r,
-            0.5 * r,
-            0,
-          ],
-          "#ff801a",
-        );
-        poly(c, [0, 0, 0, -1.49 * r, 0.34 * r, 0], "#fffbb5");
-      } else {
-        poly(
-          c,
-          [0, 0, 1.3 * r, -0.82 * r, 0.82 * r, -0.14 * r, 1.46 * r, 0, 0, r],
-          "#ff4233",
-        );
-        poly(c, [0, 0, 1.35 * r, 0, 0, 0.62 * r], "#fff496");
-      }
-      c.restore();
+    c.restore();
+  }
+  for (let i = 0; i < count; i++) {
+    const a = i * 2.4 + e.x;
+    const x = Math.cos(a) * spread * (e.hazard === "mine" ? 0.78 : 0.55);
+    const y =
+      Math.sin(a) * spread * 0.38 -
+      t * (50 + i * 6) -
+      (e.hazard === "rocket" ? spread * 0.36 : 0);
+    const size = spread * (0.52 + 0.1 * (i % 4));
+    puff(
+      c,
+      "soot",
+      x + t * 24,
+      y,
+      size,
+      0.9 * (1 - t * 0.55),
+      a + t * (i % 2 ? 1 : -1),
+    );
+  }
+  if (t < 0.75) {
+    const heat = 1 - t / 0.75;
+    glow(c, 0, 0, r * heat * 1.6, "#ff5300c9");
+    for (let i = 0; i < count; i++) {
+      const a = i * 2.4 + e.x;
+      const f = heat ** (1 + (i % 3) * 0.42);
+      const x = Math.cos(a) * spread * (0.15 + i * 0.034);
+      const y = Math.sin(a) * spread * 0.34 - t * (40 + i * 5);
+      puff(
+        c,
+        "flame",
+        x,
+        y,
+        spread * (0.51 + 0.11 * (i % 4)) * f,
+        Math.min(1, heat * 3),
+        a - t * 3,
+      );
     }
+    c.globalCompositeOperation = "lighter";
+    glow(c, 0, 0, r * heat ** 3 * 1.3, "#fff4ba");
   }
   c.restore();
 }
 
-export function explosion(c: Brush, e: Effect, t: number, reduced: boolean) {
-  const { x, y } = e;
-  const radius =
-    (e.type === "destroy"
-      ? 104
-      : Math.min(130, e.amount * (e.hazard ? 0.65 : 0.8))) *
-    (reduced ? 0.75 : 1);
-  const lobes = reduced ? 4 : e.hazard ? 7 : 10;
-  const r = radius * (1 - Math.exp(-t * 14));
+export function abilityBurst(
+  c: Brush,
+  e: Effect,
+  t: number,
+  ice: boolean,
+  reduced: boolean,
+) {
+  const { type, x, y } = e;
   c.save();
   c.translate(x, y);
-  c.save();
-  if (e.hazard) c.globalAlpha *= 0.66;
-  for (let i = 0; i < lobes; i++) {
-    const a = i * 2.4;
-    const dx = Math.sin(a) * r * (0.25 + i * 0.034);
-    const dy = Math.cos(a) * r * 0.48 - t * t * (66 + i * 7);
-    const size = r * (0.25 + (i % 4) * 0.069) * (1 - t * 0.58);
-    glow(c, dx, dy, size * 1.7, "#231923d9");
-    dot(c, dx, dy, size * 0.77, i % 2 ? "#261d2e88" : "#39222b99");
-  }
-  c.restore();
-  if (!reduced) wave(c, e.hazard, radius, t);
-  if (!reduced && t < 0.32) {
-    const f = t / 0.32;
-    c.save();
-    c.globalAlpha = (1 - f) ** 2;
-    c.strokeStyle = "#fff4b9";
-    c.lineWidth = 7 * (1 - f);
-    c.beginPath();
-    c.arc(0, 0, radius * (0.26 + 0.98 * Math.sqrt(f)), 0, 2 * Math.PI);
-    c.stroke();
-    const rays: number[] = [];
-    for (let i = 0; i < 26; i++) {
-      const angle = (i * Math.PI) / 13;
-      const length = (i % 2 ? 1 + (i % 5) * 0.115 : 0.44) * r;
-      rays.push(Math.cos(angle) * length, Math.sin(angle) * length);
+  if (type === "splash") {
+    for (let i = 0; i < (reduced ? 5 : 20); i++) {
+      const f = t * (1 + (i % 5) * 0.16);
+      const dx = Math.sin(i * 4) * f * e.amount * 4;
+      const dy = f * (420 * f - 170 - e.amount * 4 - (i % 3) * 35);
+      if (dy > 0) continue;
+      line(
+        c,
+        [dx, dy, dx * 0.94, dy + 9],
+        ice ? "#b7f7ff" : "#ffab19",
+        2 + (i % 4),
+      );
+      glow(c, dx, dy, 9, ice ? "#ddffff" : "#ff6612");
     }
-    poly(c, rays, "#ffac21", 3);
-    c.scale(0.74, 0.74);
-    poly(c, rays, "#fff6a4");
-    c.restore();
-  }
-  if (t < 0.68) {
-    const fuel = 1 - t / 0.68;
-    glow(c, 0, 0, r * 1.65, "#ff610b" + (e.hazard ? "aa" : "d6"));
-    for (let i = 0; i < lobes; i++) {
-      const a = i * 2.4;
-      const dx = Math.sin(a) * r * (0.2 + i * 0.034);
-      const dy = Math.cos(a) * r * 0.48 - t * t * (66 + i * 7);
-      const size = r * (0.47 + (i % 4) * 0.07) * fuel;
-      dot(c, dx, dy, size, "#f14614");
-      dot(c, dx * 0.88, dy * 0.88, size * 0.78, "#ffac17");
-      dot(c, dx * 0.8, dy * 0.8, size * 0.46, "#ffe474");
+    puff(c, "steam", 0, -t * 74, 20 + t * 74, 0.85 * (1 - t));
+  } else if (type === "portal" || type === "pickup") {
+    for (const offset of type === "portal"
+      ? [0, x < 720 ? 1440 : -1440]
+      : [0]) {
+      glow(
+        c,
+        offset,
+        0,
+        72 * (1 - t),
+        type === "portal" ? "#bd70ff" : "#59ffb1",
+      );
     }
-    glow(c, 0, 0, r * fuel * 1.4, "#fffdda");
-    if (!reduced && t < 0.23)
-      dot(c, 0, 0, r * (1 - t / 0.23) * 0.85, "#fff7ca");
+  } else if (type === "jump" || type === "ball") {
+    for (const side of [-1, 1])
+      puff(
+        c,
+        ice ? "steam" : "dust",
+        side * (16 + t * 75),
+        18 - t * 18,
+        24 + t * 43,
+        1 - t * 1.3,
+        side * t * 2,
+      );
+  } else if (type === "pulse" || type === "quake") {
+    const quake = type === "quake";
+    const radius = areaRadius[type];
+    if (reduced) {
+      c.globalAlpha = 1 - t;
+      dot(c, 0, 0, radius, quake ? "#ff891a3b" : "#32ffec3b");
+      c.restore();
+      return;
+    }
+    for (let j = 0; j < 3; j++) {
+      const f = (t - j * 0.095) / 0.58;
+      if (f < 0 || f >= 1) continue;
+      const r = radius * (1 - (1 - f) ** 2);
+      c.globalAlpha = (1 - f) ** 0.72;
+      const color = quake ? "#ff891a" : "#32ffec";
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, r);
+      g.addColorStop(0, color + "00");
+      g.addColorStop(0.8, color + "0a");
+      g.addColorStop(1, color + "80");
+      dot(c, 0, 0, r, g);
+      c.strokeStyle = color;
+      c.lineWidth = 4 - j;
+      c.stroke();
+      if (quake && !reduced) {
+        for (const side of [-1, 1]) {
+          puff(c, "dust", side * r, 18 - 30 * f, 34 + f * 31, 1, j + f * 2);
+          puff(c, "flame", side * r, 25 - 12 * f, 34, 1, j);
+        }
+      }
+    }
   }
   c.restore();
 }

@@ -147,7 +147,7 @@ test("selection lasts 30s, private locks survive restore, missing pilots idle", 
   });
   delete saved.orders[0].power;
   assert.equal(game.serializeStateForPlayer(saved, "A").own.power, 1);
-  await tick(19999);
+  await tick(29999);
   assert.equal(s.phase, "plan");
   await tick(1);
   assert.equal(s.phase, "play");
@@ -184,7 +184,7 @@ test("two intervening turns for a special, lock checks freeze, death and deadlin
   assert.throws(() => lock("A", 2), { code: "CONFLICT" });
   a.hp = 0;
   assert.throws(() => lock("A"), { code: "FORBIDDEN" });
-  t.mock.timers.tick(20000);
+  t.mock.timers.tick(30000);
   assert.throws(() => lock("B"), { code: "CONFLICT" });
 });
 test("rankings, rotating rounds, terminal broadcast before settlement and departures", async (t) => {
@@ -287,7 +287,7 @@ test("breakable cover, harmless elimination, jump pickups and contact mine", () 
     const c = level();
     c.players[0].hp = 50;
     c.supplies = [{ type, x: 300, y: 430 }];
-    assert.equal(run(c, [order("A", 1, 90)]).arena.supplies.length, 1);
+    assert.equal(run(c).arena.supplies.length, 0);
     const pickup = run(c, [order("A", 0, 90)]).arena;
     assert.equal(pickup.supplies.length, 0);
     if (type === "repair") assert.equal(pickup.players[0].hp, 100);
@@ -455,7 +455,7 @@ test("a completed replay stays deterministic through every loadout, map and stri
         );
         for (const p of result.arena.players) {
           assert.equal(p.cool[slot], [0, 0, 2, 3][slot]);
-          assert.ok(p.x >= 0 && p.x <= 1440 && p.y <= 616.001);
+          assert.ok(p.x >= 0 && p.x <= 1440 && p.y <= 650);
         }
         assert.deepEqual(
           result.arena.ground.filter((t) => t.solid && t.y !== 590),
@@ -506,21 +506,35 @@ test("a pilot who leaves after locking cannot shoot, place or earn a reward", as
   );
 });
 
-test("confirm is visible during selection and never changes the automatic deadline", async (t) => {
+test("last confirmation deploys immediately with fresh private 30s planning clock", async (t) => {
   const { s, act, tick } = setup(t);
-  const deadline = s.deadline;
+  const deadline = s.deadline,
+    turn = s.turn;
   act("A", { type: "pick", kind: "skip", confirmed: true });
-  act("B", { type: "pick", kind: "ranger", confirmed: true });
-  assert.deepEqual(game.serializeStateForPlayer(s, "B").ready, ["A", "B"]);
-  assert.equal(s.phase, "select");
+  assert.deepEqual(game.serializeStateForPlayer(s, "B").ready, ["A"]);
   await tick(200);
   act("A", { type: "pick", kind: "forge" });
-  assert.deepEqual(game.serializeStateForPlayer(s, "B").ready, ["B"]);
+  assert.deepEqual(game.serializeStateForPlayer(s, "B").ready, []);
+  act("B", { type: "pick", kind: "ranger", confirmed: true });
   assert.equal(s.deadline, deadline);
-  await tick();
+  act("A", { type: "pick", kind: "forge", confirmed: true });
   assert.equal(s.phase, "plan");
+  assert.equal(s.deadline, Date.now() + 30000);
+  assert.notEqual(s.turn, turn);
   assert.equal(s.arena.players[0].kind, "forge");
   assert.deepEqual(game.serializeStateForPlayer(s, "A").ready, []);
+  await tick(1);
+  assert.equal(s.session, 1);
+});
+
+test("departing unconfirmed pilot wakes a confirmed roster", async (t) => {
+  const { s, act, tick } = setup(t, 3);
+  for (const id of ["A", "B"])
+    act(id, { type: "pick", kind: "skip", confirmed: true });
+  game.onPlayerLeft(s, "C");
+  assert.equal(game.nextWake(s, [], Date.now()), Date.now());
+  await tick(0);
+  assert.equal(s.phase, "plan");
 });
 
 test("power changes the preview and simulated launch, old orders use maximum speed", () => {
@@ -605,43 +619,88 @@ test("Skip expands a cage before travelling, makes contact and shrinks back cont
   assert.ok(effects.some((e) => e.type === "damage" && e.amount === 24));
 });
 
-test("relative gestures ignore taps and jitter, restart anywhere and scale with the viewport", async () => {
-  const { drag, adjust, angleSensitivity, powerSensitivity } =
-    await vite.ssrLoadModule("/apps/web/src/games/tank/aim.ts");
-  assert.ok(Math.abs(angleSensitivity / 450 - 1.08) < 0.001);
-  assert.ok(Math.abs(powerSensitivity / 2.2 - 1.08) < 0.001);
-  const g = {
-    id: 1,
-    start: { slot: 1, angle: 32, power: 0.62 },
-    x: 222,
-    y: 110,
-    width: 800,
-    height: 400,
-  };
-  assert.deepEqual(drag(g, 222, 110), g.start);
-  assert.deepEqual(drag(g, 225, 106), g.start);
-  const next = drag(g, 306, 66);
-  assert.deepEqual(next, { slot: 1, angle: -16.6, power: 0.858 });
-  assert.deepEqual(
-    drag({ ...g, x: 30, y: 200, width: 1600, height: 800 }, 194, 116),
-    next,
+test("a queued touch that expired during rotation cannot leave a stale capture", async () => {
+  const { capturePointer } = await vite.ssrLoadModule(
+    "/apps/web/src/games/tank/aim.ts",
   );
-  const again = { ...g, start: next, x: 680, y: 30 };
-  assert.deepEqual(drag(again, 680, 30), next);
-  assert.deepEqual(drag(again, 596, 74), g.start);
-  const nudge = Math.abs(drag(g, 232, 110).angle - g.start.angle);
-  assert.ok(nudge > 1.5 && nudge < 4);
-  assert.equal(drag(g, 224, 450).power, 0);
-  assert.equal(drag(g, 224, -200).power, 1);
-  // Up increases power and down decreases power across both facing directions.
-  for (const angle of [18, 90, 162, -15]) {
-    const start = { slot: 1, angle, power: 0.5 };
-    const up = drag({ ...g, start }, g.x, g.y - 40);
-    const down = drag({ ...g, start }, g.x, g.y + 40);
-    assert.ok(up.power > 0.5 && up.angle === angle);
-    assert.ok(down.power < 0.5 && down.angle === angle);
+  for (const name of ["NotFoundError", "InvalidStateError"]) {
+    assert.equal(
+      capturePointer(
+        {
+          setPointerCapture() {
+            throw new DOMException("Cancelled", name);
+          },
+        },
+        7,
+      ),
+      false,
+    );
   }
-  assert.equal(adjust(g.start, 150, 0).angle, -178);
+  const captured = new Set();
+  const surface = {
+    setPointerCapture: (id) => captured.add(id),
+    hasPointerCapture: (id) => captured.has(id),
+  };
+  assert.equal(capturePointer(surface, 8), true);
+  assert.deepEqual([...captured], [8]);
+});
+
+test("drag follows screen axes on either side, across the angle seam and below horizontal", async () => {
+  const { beginDrag, drag, adjust } = await vite.ssrLoadModule(
+    "/apps/web/src/games/tank/aim.ts",
+  );
+  const vertical = (m) =>
+    Math.sin((m.angle * Math.PI) / 180) * (0.16 + 0.84 * m.power);
+  const horizontal = (m) =>
+    Math.cos((m.angle * Math.PI) / 180) * (0.16 + 0.84 * m.power);
+  for (const touch of [true, false])
+    for (const angle of [-179, -140, -40, 0, 34, 90, 148, 179]) {
+      const start = { angle, slot: 1, power: 0.55 };
+      const gesture = () =>
+        beginDrag(1, 190, 110, 844, 390, start, touch, false);
+      assert.deepEqual(drag(gesture(), 191, 109), start);
+      const up = drag(gesture(), 190, 78),
+        down = drag(gesture(), 190, 142);
+      assert.ok(
+        vertical(up) > vertical(start) && vertical(start) > vertical(down),
+      );
+      assert.ok(Math.abs(horizontal(up) - horizontal(start)) < 1e-9);
+      const g = gesture();
+      assert.ok(horizontal(drag(g, 220, 110)) > horizontal(start));
+      assert.ok(horizontal(drag(g, 160, 110)) < horizontal(start));
+      const reset = drag(g, 190, 110);
+      assert.ok(Math.abs(reset.angle - start.angle) < 1e-9);
+      assert.ok(Math.abs(reset.power - start.power) < 1e-9);
+      assert.deepEqual(
+        drag(beginDrag(2, 70, 80, 844, 390, up, touch, false), 70, 80),
+        up,
+      );
+    }
+  const g = beginDrag(
+    1,
+    20,
+    90,
+    844,
+    390,
+    { angle: 0, slot: 1, power: 0.75 },
+    true,
+    false,
+  );
+  assert.equal(drag(g, 600, 90).power, 1);
+  assert.ok(drag(g, 595, 90).power < 1);
+  assert.equal(adjust(g.start, 182, 0).angle, -178);
+  const mirror = beginDrag(
+    1,
+    20,
+    90,
+    844,
+    390,
+    { angle: 0, slot: 2, power: 0.75 },
+    true,
+    true,
+  );
+  assert.ok(drag(mirror, 150, 240).angle < 0);
+  assert.equal(drag(mirror, 150, 240).power, 0.75);
 });
 
 test("visual guides stay continuous across power levels and compress dot spacing smoothly", async () => {
@@ -770,20 +829,13 @@ test("visual guides pass over obstacles, players and mines while physics still c
   assert.deepEqual(markerPosition(near), near.end);
 });
 
-test("the barrel eases through the angle seam and the first attack dot follows its tip", async () => {
-  const { turnBarrel } = await vite.ssrLoadModule(
-    "/apps/web/src/games/tank/aim.ts",
-  );
+test("the first attack dot follows its tip", async () => {
   const { aimGuide } = await vite.ssrLoadModule(
     "/apps/web/src/games/tank/guide.ts",
   );
   const { muzzle } = await vite.ssrLoadModule(
     "/apps/web/src/games/tank/art.ts",
   );
-  const mid = turnBarrel(174, -170, 16);
-  assert.ok(Math.abs(mid) > 174);
-  assert.equal(turnBarrel(10, 76, 0), 10);
-  assert.ok(Math.abs(turnBarrel(10, 76, 210) - 76) < 0.1);
   for (const kind of Object.keys(fleet)) {
     const arena = level([kind]);
     const p = arena.players[0];
@@ -934,8 +986,8 @@ test("zero HP is immediate but simultaneous exits share one post-settle cue, inc
   );
 });
 
-test("floor contours deepen and overlap, stop at bedrock and match preview and playback", async () => {
-  const { carve, contact, BEDROCK, contours } = await vite.ssrLoadModule(
+test("floor contours deepen and overlap, open into liquid and match preview and playback", async () => {
+  const { carve, contact, LIQUID, contours } = await vite.ssrLoadModule(
     "/packages/shared/src/games/tank/index.ts",
   );
   for (const map of ["ridge", "drift"]) {
@@ -948,16 +1000,29 @@ test("floor contours deepen and overlap, stop at bedrock and match preview and p
     const y = (ground, x) => contours(ground[0])[0][x / 4].y;
     assert.equal(y(before, 300), 590);
     assert.equal(y(shallow, 300), 620);
-    assert.equal(y(deep, 300), BEDROCK);
+    assert.equal(y(deep, 300), LIQUID);
     assert.ok(y(wide, 360) > y(deep, 360));
     assert.equal(y(wide, 420), 590);
     assert.equal(contact({ x: 300, y: 590 }, wide[0], 7), null);
-    a.ground = deep;
-    const sunk = run(a).arena;
-    assert.ok(sunk.players[0].y > 595 && sunk.players[0].y <= BEDROCK - 26);
+    a.ground = wide;
+    const sunk = run(a);
+    assert.equal(sunk.arena.players[0].y, LIQUID);
+    assert.equal(sunk.arena.players[0].hp, 0);
+    assert.equal(sunk.effects.filter((e) => e.type === "destroy").length, 1);
+    assert.ok(
+      sunk.effects.some((e) => e.type === "splash" && e.target === "A"),
+    );
+    assert.ok(run({ ...a, ground: shallow }).arena.players[0].hp > 0);
+    a.mines = [{ x: 300, y: 580 }];
+    a.supplies = [{ x: 300, y: 432, type: "repair" }];
+    const cleared = run({ ...a, players: [] });
+    assert.deepEqual(cleared.arena.mines, []);
+    assert.deepEqual(cleared.arena.supplies, []);
+    a.mines = [];
+    a.supplies = [];
     const m = { ...order("A", 1, -90), power: 0.35 };
     const end = trajectory(a, p, m).at(-1);
-    const impact = run(a, [m]).effects.find((e) => e.type === "blast");
+    const impact = run(a, [m]).effects.find((e) => e.type === "splash");
     assert.equal(end.x, impact.x);
     assert.equal(end.y, impact.y);
     assert.ok(end.y > 620);
@@ -967,6 +1032,18 @@ test("floor contours deepen and overlap, stop at bedrock and match preview and p
     deploy(fresh, 0);
     assert.deepEqual(fresh.ground, terrain(map));
   }
+});
+
+test("a tower cannot float when its last support is excavated from below", async () => {
+  const { carve } = await vite.ssrLoadModule(
+    "/packages/shared/src/games/tank/index.ts",
+  );
+  const floor = terrain("ridge")[0];
+  const tower = { x: 300, y: 490, w: 24, h: 100, solid: false };
+  const undercut = carve([tower, floor], { x: 312, y: 604 }, 19);
+  assert.equal(undercut.length, 1);
+  assert.equal(undercut[0].y, 590);
+  assert.equal(floor.cuts, undefined);
 });
 
 test("rounded cuts preserve either end of a deck, including through replay and a fall", async () => {
@@ -1182,8 +1259,8 @@ test("a lethal action holds for one announcement, prevents orders and settles on
 
 test("a short missile can knock an air-strike mine off a platform into a distant rival", () => {
   for (const [map, seed, power, target] of [
-    ["ridge", 10, 0.05, "D"],
-    ["drift", 72, 0.43, "C"],
+    ["ridge", 10, 0.03, "C"],
+    ["drift", 10, 0.1, "C"],
   ]) {
     const field = level(Array(6).fill("ranger"), map);
     deploy(field, 0);
@@ -1291,42 +1368,47 @@ test("round one has no supplies, then private draws are spaced 3–5 turns apart
       await advance();
     }
     assert.equal(s.arena.supplies.length, 1);
+    const incoming = structuredClone(s.arena.supplies[0]);
+    await advance();
     const unclaimed = structuredClone(s.arena.supplies);
+    assert.equal(unclaimed[0].type, incoming.type);
+    assert.ok(unclaimed[0].y > incoming.y);
     const third = s.nextSupply;
     while (s.session < third) await advance();
     assert.deepEqual(s.arena.supplies, unclaimed);
   }
 });
 
-test("fine drag eases into a full swipe and visual power settles at the same rate across refresh rates", async () => {
-  const { drag, easePower } = await vite.ssrLoadModule(
+test("finger precision and fast swipes are independent of display refresh rate", async () => {
+  const { beginDrag, drag } = await vite.ssrLoadModule(
     "/apps/web/src/games/tank/aim.ts",
   );
   for (const width of [680, 844, 1440]) {
-    const g = {
-      start: { slot: 1, angle: 0, power: 0.5 },
-      id: 1,
-      x: 0,
-      y: 0,
-      width,
-      height: width / 2,
-    };
-    const aim = (d) => drag(g, -4 - d * width, 0).angle;
-    assert.equal(aim(0), 0);
-    assert.ok(aim(0.005) > 1 && aim(0.005) < 2);
-    assert.ok(
-      Math.abs(aim(0.04) - aim(0.039) - (aim(0.041) - aim(0.04))) < 0.03,
-    );
-    assert.equal(aim(0.2), 97.2);
+    const create = () =>
+      beginDrag(
+        1,
+        0,
+        0,
+        width,
+        width / 2,
+        { slot: 1, angle: 0, power: 0.5 },
+        true,
+        false,
+      );
+    const g = create();
+    assert.equal(drag(g, 2, 3).angle, 0);
+    const fine = drag(g, 0, -6);
+    assert.ok(fine.angle > 0 && fine.angle < 1.6);
+    for (let i = 7; i <= 70; i++) drag(g, 0, -i);
+    const fast = drag(create(), 0, -70),
+      slow = drag(g, 0, -70);
+    assert.ok(fast.angle > 20 && Math.abs(fast.angle - slow.angle) < 1e-8);
+    assert.ok(Math.abs(fast.power - slow.power) < 1e-8);
   }
-  const one = easePower(0.2, 0.85, 32);
-  const two = easePower(easePower(0.2, 0.85, 16), 0.85, 16);
-  assert.ok(one > 0.2 && one < 0.85 && Math.abs(one - two) < 1e-8);
-  assert.equal(easePower(0.8499, 0.85, 16), 0.85);
 });
 
 test("camera pans upward without zooming, keeps the bottom platform visible, and returns smoothly", async () => {
-  const { FLOOR, HEIGHT, BEDROCK, WIDTH } = await vite.ssrLoadModule(
+  const { FLOOR, HEIGHT, LIQUID, WIDTH } = await vite.ssrLoadModule(
     "/packages/shared/src/games/tank/index.ts",
   );
   const { aimGuide, hudInset } = await vite.ssrLoadModule(
@@ -1351,6 +1433,9 @@ test("camera pans upward without zooming, keeps the bottom platform visible, and
     const base = projection(w, h);
     const limit = maxLift(w, h);
     assert.ok(limit > 0);
+    const flight = maxLift(w, h, true);
+    assert.ok(flight > limit);
+    assert.ok(framing(w, h, flight, true).sky <= -719.99);
     const rest = framing(w, h, 0);
     assert.equal(rest.scale, w / WIDTH);
     assert.equal(rest.left, 0);
@@ -1364,7 +1449,7 @@ test("camera pans upward without zooming, keeps the bottom platform visible, and
       assert.ok(floorScreen <= MAX_FLOOR_RATIO * h + 1e-6);
       if (requested >= limit) {
         assert.ok(Math.abs(floorScreen - MAX_FLOOR_RATIO * h) < 1e-6);
-        assert.ok((BEDROCK - view.sky) * view.scale < h);
+        assert.ok((LIQUID - view.sky) * view.scale < h);
         assert.ok((HEIGHT - view.sky) * view.scale < h);
       }
     }
@@ -1426,7 +1511,7 @@ test("aim guides continue past the viewport top edge and re-enter without fake e
       const curve = aimGuide(arena, p, {
         slot: w < 1000 ? 0 : 1,
         angle: w < 1000 ? 68 : map === "ridge" ? 84 : 86,
-        power: w < 1000 ? 1 : 0.75,
+        power: w < 1000 ? 1 : 0.76,
       });
       assert.ok(curve.dots[0].y > view.sky);
       assert.ok(curve.dots.some((d) => d.y < view.sky));
@@ -1514,4 +1599,55 @@ test("presence toast transitions detect remote disconnect and reconnect only", a
     presenceChanges(previous, [{ ...players[1], connected: true }], "A"),
     [],
   );
+});
+
+test("fuse bombs rebound off a hull and transfer momentum before detonating", () => {
+  const field = level(["forge", "ranger"]);
+  const frames = [];
+  const orders = [order("A", 2, 6)];
+  const result = simulate(
+    { initial: field, orders, turn: 1, seed: 3 },
+    (frame) => frames.push(frame),
+  );
+  const strike = result.effects.find(
+    (e) => e.type === "bounce" && e.target === "B",
+  );
+  assert.ok(strike && strike.normal.x < -0.9);
+  const before = frames.findLast((f) => f.time < strike.time);
+  const after = frames.find((f) => f.time > strike.time);
+  assert.ok(before.shots[0].vx > 0 && after.shots[0].vx < 0);
+  assert.ok(after.tanks[1].x > before.tanks[1].x);
+  assert.ok(after.shots[0].rotation !== before.shots[0].rotation);
+  assert.equal(result.effects.find((e) => e.type === "blast").time, 2);
+});
+
+test("supply falls, bounces, and stays on the floor until support is removed", async () => {
+  const { carve } = await vite.ssrLoadModule(
+    "/packages/shared/src/games/tank/index.ts",
+  );
+  const initial = level(["ranger"]);
+  initial.supplies = [{ x: 640, y: 250, type: "repair" }];
+  const frames = [];
+  const { arena } = simulate({ initial, orders: [], turn: 1, seed: 3 }, (f) =>
+    frames.push(f),
+  );
+  assert.equal(frames[0].supplies[0].y, 250);
+  assert.ok(
+    frames.some((f, i) => i && f.supplies[0].y < frames[i - 1].supplies[0].y),
+  );
+  assert.equal(arena.supplies[0].y, 572);
+  assert.deepEqual(run(arena).arena.supplies, arena.supplies);
+  arena.ground = carve(arena.ground, { x: 640, y: 582 }, 78);
+  assert.equal(run(arena).arena.supplies.length, 0);
+});
+test("projectile hits and shield normals use the short distance across Polar Drift", () => {
+  const field = level(["ranger", "aegis"], "drift");
+  field.players[0].x = 1380;
+  field.players[1].x = 20;
+  const shot = order("A", 1, 0);
+  const shield = run(field, [shot, order("B", 2, 180)]);
+  const hit = shield.effects.find((e) => e.type === "reflect");
+  assert.ok(hit && hit.normal.x < -0.99);
+  assert.equal(shield.arena.players[1].hp, 165);
+  assert.equal(run(field, [shot]).arena.players[1].hp, 123);
 });

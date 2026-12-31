@@ -9,6 +9,7 @@ import {
 } from "@kridora/shared/games/tank";
 type Cue =
   | Effect["type"]
+  | "countdown"
   | "choose"
   | "aim"
   | "ready"
@@ -287,6 +288,12 @@ export function useMixer() {
         source.start(now);
       }
     }
+    if (cue === "countdown") {
+      const freq = amount === 0 ? 400 : amount <= 3 ? 1120 : 760;
+      sweep(freq, freq * 0.86, amount === 0 ? 0.32 : 0.1, 0.105, 0, "triangle");
+      sweep(210, 100, 0.056, 0.08);
+    }
+    if (cue === "splash") sweep(160, 42, 0.4, 0.22);
     if (cue === "aim") {
       sweep(940, 540, 0.038, 0.046, 0, "triangle");
       sweep(280, 160, 0.032, 0.04);

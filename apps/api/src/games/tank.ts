@@ -65,11 +65,26 @@ function alive(s: Game) {
 function allReady(s: Game) {
   return alive(s).every((p) => s.orders.some((o) => o.id === p.id));
 }
+function confirmedRoster(s: Game) {
+  return (
+    s.phase === "select" &&
+    s.arena.players.length >= 2 &&
+    s.arena.players.every((p) =>
+      s.picks.some((pick) => pick.id === p.id && pick.confirmed),
+    )
+  );
+}
+function startRound(s: Game, now: number) {
+  deploy(s.arena, s.offset + s.round - 1);
+  s.session = 0;
+  s.eliminated = [];
+  plan(s, now);
+}
 function plan(s: Game, now: number) {
   s.phase = "plan";
   s.session++;
   s.turn = crypto.randomUUID();
-  s.deadline = now + 20000;
+  s.deadline = now + 30000;
   s.orders = [];
   s.replay = null;
   // Round one is supply-free. Store the next draw privately so restoring
@@ -257,6 +272,7 @@ export const tankGameModule: ServerGameModule<Game> = {
       else s.picks.push({ id, at: now, confirmed });
       p.kind = input.kind;
       p.hp = fleet[p.kind].hp;
+      if (confirmedRoster(s)) startRound(s, now);
     } else {
       if (s.orders.some((o) => o.id === id))
         throw new ApiError("CONFLICT", "Your move is already locked.");
@@ -278,6 +294,7 @@ export const tankGameModule: ServerGameModule<Game> = {
     if (s.phase === "finished") return null;
     if (
       s.arena.players.length < 2 ||
+      confirmedRoster(s) ||
       (s.phase === "plan" && (allReady(s) || alive(s).length <= 1))
     )
       return now;
@@ -289,6 +306,7 @@ export const tankGameModule: ServerGameModule<Game> = {
     if (s.arena.players.length < 2) return ctx.endMatch();
     if (
       now < s.deadline &&
+      !confirmedRoster(s) &&
       !(s.phase === "plan" && (allReady(s) || alive(s).length <= 1))
     )
       return;
@@ -304,10 +322,7 @@ export const tankGameModule: ServerGameModule<Game> = {
         s.round++;
         s.nextStrike = 4 + random(7);
       }
-      deploy(s.arena, s.offset + s.round - 1);
-      s.session = 0;
-      s.eliminated = [];
-      plan(s, now);
+      startRound(s, now);
     } else if (alive(s).length <= 1) recap(s, now);
     else if (s.phase === "plan") resolve(s, now);
     else plan(s, now);

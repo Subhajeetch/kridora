@@ -13,8 +13,10 @@ export function projection(width: number, height: number) {
   return { scale, top };
 }
 
-export function maxLift(width: number, height: number) {
+export function maxLift(width: number, height: number, airborne = false) {
   const base = projection(width, height);
+  // Allow enough headroom for a full-power launch from the highest shelf.
+  if (airborne) return Math.max(0, 720 - base.top / base.scale);
   const floorY = base.top + FLOOR * base.scale;
   return Math.max(0, (height * MAX_FLOOR_RATIO - floorY) / base.scale);
 }
@@ -61,9 +63,14 @@ export function followCamera(camera: Camera, target: number, ms: number) {
 
 // Restrained vertical pan only. Scale, horizontal alignment, and label sizes
 // stay fixed at the viewport's responsive base fit regardless of aim or lift.
-export function framing(width: number, height: number, lift: number) {
+export function framing(
+  width: number,
+  height: number,
+  lift: number,
+  airborne = false,
+) {
   const base = projection(width, height);
-  const clamped = clamp(lift, 0, maxLift(width, height));
+  const clamped = clamp(lift, 0, maxLift(width, height, airborne));
   const sky = -base.top / base.scale - clamped;
   const baseSize = clamp(1040 / width, 1, 1.32);
   const size = Math.min(baseSize, 1.22);

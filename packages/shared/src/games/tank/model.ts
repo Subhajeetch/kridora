@@ -51,7 +51,7 @@ export const skills: Record<
   salvo: { name: "Salvo", tip: "Fan out three smaller rockets.", cool: 2 },
   drill: {
     name: "Drill",
-    tip: "Bore through striped decks to hit a tank.",
+    tip: "Bore through breakable cover to hit a tank.",
     cool: 3,
   },
   ball: {
@@ -166,10 +166,41 @@ export const WIDTH = 1440,
   FLOOR = 590,
   RADIUS = 26;
 export const names = { ridge: "Ember Ridge", drift: "Polar Drift" };
+export const materialCodes =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+export const cell = 4;
+export function encodeMask(mask: Uint8Array) {
+  let cuts = "";
+  for (let i = 0; i < mask.length; i += 6) {
+    let bits = 0;
+    for (let j = 0; j < 6; j++) bits |= (mask[i + j] ?? 0) << j;
+    cuts += materialCodes[bits];
+  }
+  return cuts;
+}
+
+// Cut the shelves and spires from the same material the shells excavate.
+// These profiles affect collision, preview and replay alike.
+function profile(w: number, h: number, tower: boolean) {
+  const cols = Math.ceil(w / cell),
+    rows = Math.ceil(h / cell);
+  const mask = new Uint8Array(cols * rows);
+  for (let i = 0; i < mask.length; i++) {
+    const row = Math.floor(i / cols);
+    const side = Math.min(i % cols, cols - 1 - (i % cols));
+    const depth = row / rows;
+    const inset = tower
+      ? 1 + Math.sin(depth * 5) * 1.6 + depth * 2.4
+      : Math.max(0, depth - 0.24) ** 1.6 * cols * 0.74;
+    if (row > 1 && side < inset + Math.sin(row * 0.39) * 0.62) mask[i] = 1;
+  }
+  return encodeMask(mask);
+}
 export function terrain(map: Arena["map"]) {
   const tiles: Terrain[] = [];
   function deck(x: number, y: number, w: number, h: number, solid = true) {
-    tiles.push({ x, y, w, h, solid });
+    const cuts = !solid && h >= 48 ? profile(w, h, y + h === FLOOR) : undefined;
+    tiles.push({ x, y, w, h, solid, ...(cuts ? { cuts } : {}) });
   }
   deck(0, FLOOR, WIDTH, HEIGHT - FLOOR);
   for (const side of [0, 1]) {
@@ -179,20 +210,20 @@ export function terrain(map: Arena["map"]) {
     if (map === "ridge") {
       pair(0, 394, 232, 196);
       pair(232, 394, 120, 36, false);
-      pair(468, 456, 80, 134, false);
-      pair(370, 250, 160, 32, false);
+      pair(468, 398, 80, 192, false);
+      pair(354, 238, 172, 68, false);
     } else {
       pair(246, 400, 156, 48);
       pair(86, 400, 160, 32, false);
       pair(402, 400, 120, 32, false);
-      pair(502, 222, 200, 36, false);
+      pair(454, 214, 198, 64, false);
       pair(175, 542, 120, 48, false);
     }
   }
-  if (map === "ridge") deck(560, 326, 320, 36, false);
+  if (map === "ridge") deck(570, 326, 300, 80, false);
   else {
     deck(622, 456, 196, 134);
-    deck(640, 326, 160, 32, false);
+    deck(640, 326, 160, 56, false);
   }
   return tiles;
 }

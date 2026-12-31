@@ -1,11 +1,20 @@
-import { FLOOR, WIDTH, type Point, type Terrain } from "./model";
+import {
+  materialCodes as alphabet,
+  cell,
+  encodeMask,
+  FLOOR,
+  WIDTH,
+  type Point,
+  type Terrain,
+} from "./model";
 
 // Four world units per sample. Ground carries only modified tiles. A floor
 // column can only lose material from above, a deck can also be undercut.
-const cell = 4;
-export const BEDROCK = FLOOR + 52;
-const alphabet =
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+// The last depth code opens the floor. Adjacent open samples have no
+// collision segment, so a narrow chip still supports a wider body.
+export const LIQUID = FLOOR + 60;
+
 const columns = (t: Terrain) => Math.ceil(t.w / cell);
 const rows = (t: Terrain) => Math.ceil(t.h / cell);
 const depth = (t: Terrain, i: number) =>
@@ -28,7 +37,7 @@ function dig(t: Terrain, b: Point, r: number, ground: Terrain[]) {
     i <= Math.min(n, Math.floor((b.x + r) / cell));
     i++
   ) {
-    // The raised stone foundations continue down to bedrock. Leave
+    // The raised stone foundations continue down to the liquid. Leave
     // their footprint intact so a crater cannot leave floating stone.
     if (
       ground.some(
@@ -43,7 +52,7 @@ function dig(t: Terrain, b: Point, r: number, ground: Terrain[]) {
     const chord = Math.sqrt(Math.max(0, r * r - (i * cell - b.x) ** 2));
     const floor = depth(t, i);
     if (b.y - chord > FLOOR + floor) continue;
-    const next = Math.min(BEDROCK - FLOOR, Math.round(b.y + chord - FLOOR));
+    const next = Math.min(LIQUID - FLOOR, Math.round(b.y + chord - FLOOR));
     if (next <= floor) continue;
     heights[i] = alphabet[next]!;
     changed = true;
@@ -53,7 +62,7 @@ function dig(t: Terrain, b: Point, r: number, ground: Terrain[]) {
 
 // Prune loose chips. A tower has to remain connected to its base, while
 // suspended platforms can retain both ends after a shot through the middle.
-function prune(t: Terrain, mask: Uint8Array) {
+function prune(t: Terrain, mask: Uint8Array, floor?: Terrain) {
   const w = columns(t),
     h = rows(t);
   const seen = new Uint8Array(mask.length);
@@ -71,7 +80,14 @@ function prune(t: Terrain, mask: Uint8Array) {
     let supported = t.y + t.h !== FLOOR;
     for (let j = 0; j < queue.length; j++) {
       const k = queue[j]!;
-      if (k >= (h - 1) * w) supported = true;
+      if (!supported && k >= (h - 1) * w) {
+        // A surviving bottom cell needs at least one end on solid ground.
+        const x = t.x / cell + (k % w);
+        supported =
+          !floor ||
+          !depth(floor, Math.floor(x)) ||
+          !depth(floor, Math.ceil(x + 1));
+      }
       if (k % w) visit(k - 1);
       if (k % w < w - 1) visit(k + 1);
       if (k >= w) visit(k - w);
@@ -81,7 +97,7 @@ function prune(t: Terrain, mask: Uint8Array) {
   }
 }
 
-function cutDeck(t: Terrain, b: Point, r: number) {
+function cutDeck(t: Terrain, b: Point, r: number, floor?: Terrain) {
   const w = columns(t),
     h = rows(t);
   const mask = new Uint8Array(w * h);
@@ -97,16 +113,11 @@ function cutDeck(t: Terrain, b: Point, r: number) {
       changed = true;
     }
   }
-  if (!changed) return t;
-  prune(t, mask);
+  if (!changed && !(floor?.cuts && t.y + t.h === FLOOR)) return t;
+  prune(t, mask, floor);
   if (mask.every(Boolean)) return null;
-  let cuts = "";
-  for (let i = 0; i < mask.length; i += 6) {
-    let bits = 0;
-    for (let j = 0; j < 6; j++) bits |= (mask[i + j] ?? 0) << j;
-    cuts += alphabet[bits];
-  }
-  return { ...t, cuts };
+  const cuts = encodeMask(mask);
+  return cuts === t.cuts ? t : { ...t, cuts };
 }
 
 // Copy on write: replay frames retain the geometry from their own tick.
@@ -119,19 +130,28 @@ export function carve(
 ) {
   const result: Terrain[] = [];
   let changed = false;
+  const base = ground.find((t) => t.y === FLOOR);
+  let floor = base;
+  if (floor && !drill && b.y + r > FLOOR) {
+    floor = dig(floor, b, r, ground);
+    if (wrap && (b.x < r || b.x > WIDTH - r))
+      floor = dig(
+        floor,
+        { x: b.x + (b.x < r ? WIDTH : -WIDTH), y: b.y },
+        r,
+        ground,
+      );
+  }
   for (const t of ground) {
-    let next: Terrain | null = t;
-    if (!t.solid && nearby(b, t, r)) next = cutDeck(t, b, r);
-    if (t.y === FLOOR && !drill && b.y + r > FLOOR) {
-      next = dig(t, b, r, ground);
-      if (wrap && (b.x < r || b.x > WIDTH - r))
-        next = dig(
-          next,
-          { x: b.x + (b.x < r ? WIDTH : -WIDTH), y: b.y },
-          r,
-          ground,
-        );
-    }
+    let next: Terrain | null = t === base ? floor! : t;
+    if (
+      !t.solid &&
+      (nearby(b, t, r) ||
+        (floor !== base &&
+          t.y + t.h === FLOOR &&
+          Math.abs(b.x - t.x - t.w / 2) < r + t.w / 2))
+    )
+      next = cutDeck(t, b, r, floor);
     if (next !== t) changed = true;
     if (next) result.push(next);
   }
@@ -246,6 +266,7 @@ export function contact(b: Point, t: Terrain, r: number): Contact | null {
     for (let i = start; i < end; i++) {
       const a = loop[i]!,
         z = loop[(i + 1) % loop.length]!;
+      if (floor && a.y === LIQUID && z.y === LIQUID) continue;
       const u = z.x - a.x,
         v = z.y - a.y,
         x = b.x - a.x,

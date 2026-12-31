@@ -199,10 +199,11 @@ export function Viewport({
               damage.
             </p>
             <p>
-              The dotted guide shows your selected direction and power across
-              the arena; walls, decks, and tanks can still block or deflect it.
-              Shorter moves draw the dots closer together. Drag sideways to
-              rotate Mirror. Only the covered side blocks hits during this turn.
+              Drag up to raise a shot or down to lower it, even when facing
+              left. The dots draw closer together for shorter shots. Walls,
+              decks and tanks can still block or deflect a shot. Drag sideways
+              to rotate Mirror. Only the covered side blocks hits during this
+              turn.
             </p>
             <p>
               Blast beside a grounded mine to knock it toward a rival. It stays

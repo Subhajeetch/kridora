@@ -34,19 +34,19 @@ export const GAME_DEFINITIONS = {
         step: 1,
         title: "Choose a tank",
         description:
-          "Switch tanks for 30 seconds. Your current pick deploys automatically. Heavy armor trades jump range for health.",
+          "Swipe to compare tanks. Heavy armor trades jump range for health. Battle starts when everyone confirms or after 30 seconds.",
       },
       {
         step: 2,
         title: "Plan in secret",
         description:
-          "Choose an ability. Drag sideways to aim, up for more power or down for less. Lift to keep adjusting. Lock in within 20 seconds or sit out this turn. Everyone moves together.",
+          "Choose an ability and drag anywhere to steer your shot. Lift and drag again to refine it. Drag farther for more power, or pull back for a shorter shot. Lock in within 30 seconds or sit out this turn.",
       },
       {
         step: 3,
         title: "Use the terrain",
         description:
-          "Blast holes in striped decks and carve craters in the floor. Jump into supplies for repairs or to poison or freeze a rival. Violet edges connect on Polar Drift.",
+          "Break the ground under a rival to drop them into lava or freezing water. Collect supplies for repairs, poison or frost. Violet edges connect on Polar Drift.",
       },
       {
         step: 4,
@@ -62,7 +62,12 @@ export const GAME_DEFINITIONS = {
     controls: [
       { key: "1–4", action: "Select ability" },
       {
-        key: "Drag / arrows",
+        key: "Drag",
+        action:
+          "Steer your shot and adjust power. The mouse wheel fine-tunes power.",
+      },
+      {
+        key: "Arrows",
         action:
           "Left/right to aim, up/down for power. Hold Shift for precision.",
       },

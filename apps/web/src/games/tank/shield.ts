@@ -9,12 +9,14 @@ export function canopy(
   active: boolean,
   locked: boolean,
   flash: number,
+  clock: number,
+  equip: number,
 ) {
   c.save();
   c.translate(x, y);
   c.rotate((-angle * Math.PI) / 180);
   const r = shieldRadius;
-  const arc = shieldHalfArc;
+  const arc = shieldHalfArc * (0.45 + 0.55 * equip);
   const tint = active ? "#ad99ff" : "#c7d1dd";
   const rim = active ? "#f5eaff" : locked ? "#baff63" : "#f3f6fd";
   const fill = c.createRadialGradient(0, 0, r - 23, 0, 0, r);
@@ -26,6 +28,32 @@ export function canopy(
   c.arc(0, 0, r - 23, arc, -arc, true);
   c.fillStyle = fill;
   c.fill();
+  c.save();
+  c.clip();
+  c.strokeStyle = active ? "#efd3ffab" : "#dcefff88";
+  c.lineWidth = 0.9;
+  c.beginPath();
+  for (let i = 0; i < 6; i++)
+    for (let j = -6; j <= 6; j++) {
+      const cy = j * 10 + (i % 2) * 5;
+      for (let k = 0; k <= 6; k++) {
+        const a = (k * Math.PI) / 3;
+        const x = i * 9 + 10 + 6 * Math.cos(a),
+          y = cy + 6 * Math.sin(a);
+        if (k) c.lineTo(x, y);
+        else c.moveTo(x, y);
+      }
+    }
+  c.stroke();
+  if (clock)
+    glow(
+      c,
+      r - 7,
+      Math.sin(clock * 3) * 45,
+      26,
+      active ? "#cb87ff" : "#b7eaffb0",
+    );
+  c.restore();
   function band(
     radius: number,
     from: number,

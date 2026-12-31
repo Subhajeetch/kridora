@@ -36,9 +36,9 @@ export function hudInset(x: number, width: number, height: number) {
   const edge = Math.min(x, WIDTH - x) / unit;
   const center = Math.abs(x - WIDTH / 2) / unit;
   const menu = clamp(height * 0.092, 51, 86);
-  const timer = clamp(height * 0.112, 65, 106);
+  const timer = clamp(height * 0.124, 68, 112);
   const gap = Math.min(edge - menu, center - timer);
-  return menu * unit * clamp(1 - gap / (menu * 1.45), 0, 1);
+  return menu * unit * clamp(1 - gap / (menu * 1.15), 0, 1);
 }
 
 export function aimGuide(arena: Arena, p: Pilot, aim: Move): Guide | null {
@@ -57,9 +57,9 @@ export function aimGuide(arena: Arena, p: Pilot, aim: Move): Guide | null {
     start + minGuideTravel + (guideLength - start - minGuideTravel) * power,
   );
   const span = Math.max(1, targetLength - start);
-  const spacing = 12.2 + 13.8 * power;
-  const baseRadius = 3.25 + 2.15 * power;
-  const baseStroke = 1.45 + 0.85 * power;
+  const spacing = 12.8 + 20.2 * power;
+  const baseRadius = 3.55 + 2.75 * power;
+  const baseStroke = 1.6 + 0.95 * power;
   const taper = 0.55 + 0.65 * power;
   const dots: GuideDot[] = [];
   const angle = (aim.angle * Math.PI) / 180;
@@ -130,7 +130,7 @@ export function markerPosition(guide: Guide): Point {
 // Negative space keeps the loadout silhouettes legible in one ink.
 // Parse each path only when that skill is first previewed.
 const silhouettes: Record<Aimed, string> = {
-  jump: "M-9 13Q-15 -10 6 -13L5 -20L21 -10L10 5L9 -3Q-4 -4 -4 13Z M-15 8L-14 13Q-20 16 -7 16Q5 16 0 13L1 8Q11 11 9 16Q6 21 -7 21Q-22 21 -23 15Q-23 10 -15 8Z",
+  jump: "M-21 3L-18 -5H-12L-9 -13H6L10 -8H26V-3H10V2H16L21 5V11L17 15H-17L-22 10Z M-16 7V10H14V7Z",
   missile:
     "M-11 -7L-16 -16L-2 -10Q13 -10 23 0Q13 10 -2 10L-16 16L-11 7Z M0 -4.5A4.5 4.5 0 1 0 0 4.5A4.5 4.5 0 1 0 0 -4.5 M-15 -4L-23 0L-15 4Z",
   drill:
@@ -160,7 +160,10 @@ function icon(c: Brush, { skill, direction }: Guide, color: string) {
     shapes.set(skill, path);
   }
   if (skill === "drill" || skill === "missile") c.rotate(direction);
-  if (skill === "jump" && Math.cos(direction) < 0) c.scale(-1, 1);
+  if (skill === "jump") {
+    c.rotate(direction);
+    if (Math.cos(direction) < 0) c.scale(1, -1);
+  }
   if (skill === "ball") c.rotate(-0.56);
   const px = c.canvas.width / WIDTH;
   c.shadowColor = "#0b1327cc";
@@ -179,13 +182,15 @@ export function paintGuide(
   marker: Point,
   zoom: number,
   locked: boolean,
+  clock: number,
+  equip: number,
 ) {
   const color = locked ? "#baff63" : "#fff";
   const dotScale = Math.min(zoom, 1.4);
   const innerClear = 21 * zoom;
   const outerClear = 34 * zoom;
   c.save();
-  for (const p of guide.dots) {
+  for (const [i, p] of guide.dots.entries()) {
     let dx = p.x - marker.x;
     if (guide.wrap && Math.abs(dx) > WIDTH / 2) dx -= Math.sign(dx) * WIDTH;
     const dist = Math.hypot(dx, p.y - marker.y);
@@ -193,12 +198,26 @@ export function paintGuide(
     // Fade the trailing dot smoothly into the icon clearance instead of popping.
     const fade =
       dist < outerClear ? (dist - innerClear) / (outerClear - innerClear) : 1;
-    c.globalAlpha = p.opacity * fade;
+    const f = i / guide.dots.length;
+    const wave = clock
+      ? Math.max(0, 1 - Math.abs(((clock * 0.86) % 1) - f) * 9)
+      : 0;
+    c.globalAlpha = p.opacity * fade * clamp(equip * 2 - f, 0, 1);
+    if (wave)
+      dot(
+        c,
+        p.x,
+        p.y,
+        (p.radius + wave * 2) * dotScale,
+        locked ? "#83ff6488" : "#ffbf5288",
+        1,
+      );
     dot(c, p.x, p.y, p.radius * dotScale, color, p.stroke * dotScale);
   }
   c.globalAlpha = 1;
   c.translate(marker.x, marker.y);
-  c.scale(zoom, zoom);
+  const factor = zoom * (0.8 + equip * 0.2 + 0.18 * Math.sin(equip * Math.PI));
+  c.scale(factor, factor);
   icon(c, guide, color);
   c.restore();
 }

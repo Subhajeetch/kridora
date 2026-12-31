@@ -1,9 +1,13 @@
 import {
   areaRadius,
+  salvoSpread,
+  contact,
   clamp,
   defeatDelay,
   fleet,
   HEIGHT,
+  HZ,
+  fragmentPath,
   FLOOR,
   simulate,
   skillAt,
@@ -22,18 +26,22 @@ import {
 import {
   colors,
   dot,
+  grad,
   glow,
   ink,
   line,
   machine,
+  wreckage,
   muzzle,
   tankScale,
   poly,
   rect,
   type Brush,
 } from "./art";
-import { landscape, platform, portals, ridgeWalls } from "./scene";
-import { explosion, sparks } from "./particles";
+import { platform, liquid, portals, ridgeWalls } from "./scene";
+import { landscape, atmosphere } from "./landscape";
+import { jet, puff } from "./plume";
+import { abilityBurst, explosion, sparks } from "./particles";
 import { aimGuide, markerPosition, paintGuide, type Guide } from "./guide";
 import {
   cameraLift,
@@ -53,10 +61,11 @@ import type { Play } from "./sound";
 function backdrop(c: Brush, night: boolean) {
   const bg = document.createElement("canvas");
   bg.width = c.canvas.width;
-  bg.height = c.canvas.height;
+  bg.height = c.canvas.height + Math.ceil(c.canvas.height / 4);
   const ctx = bg.getContext("2d")!;
-  ctx.scale(bg.width / WIDTH, bg.height / HEIGHT);
-  landscape(ctx, night);
+  ctx.translate(0, bg.height - c.canvas.height);
+  ctx.scale(bg.width / WIDTH, c.canvas.height / HEIGHT);
+  landscape(ctx, night, c.canvas.height);
   return bg;
 }
 function text(
@@ -84,10 +93,43 @@ function supply(c: Brush, p: Supply, clock: number) {
   const color = { repair: "#4effac", venom: "#bafa41", frost: "#85ebff" }[
     p.type
   ];
-  const y = p.y + Math.sin(clock * 3) * 4;
-  glow(c, p.x, y, 47, color + "c0");
-  rect(c, p.x - 21, y - 21, 42, 42, ink, 11);
-  rect(c, p.x - 18, y - 18, 36, 36, color, 9);
+  const y = p.y;
+  c.save();
+  c.translate(p.x, y);
+  const pulse = 0.5 + 0.5 * Math.sin(clock * 5);
+  glow(c, 0, 0, 42 + pulse * 7, color + "b0");
+  // Metal case with a backlit stencil. Keep its feet on the collider.
+  rect(
+    c,
+    -24,
+    -20,
+    48,
+    38,
+    grad(c, -20, 38, "#cbd6d4", "#566572", "#202730", "#121c22"),
+    5,
+    2,
+  );
+  rect(
+    c,
+    -16,
+    -17,
+    32,
+    32,
+    grad(c, -17, 32, "#f5ffec", color, color + "95"),
+    4,
+    2,
+  );
+  for (const side of [-1, 1]) {
+    const edge = side * 20;
+    rect(c, edge - 2, -19, 4, 36, "#192531");
+    for (const top of [-16, 10]) {
+      rect(c, edge - 3, top, 6, 6, "#8895a1", 1, 1);
+      dot(c, edge, top + 3, 1, ink);
+    }
+  }
+  rect(c, -6, -23, 12, 4, color, 1, 1);
+  glow(c, 0, -23, 6 + pulse * 9, color);
+  c.restore();
   if (p.type === "repair") {
     rect(c, p.x - 4, y - 12, 8, 24, ink, 1);
     rect(c, p.x - 12, y - 4, 24, 8, ink, 1);
@@ -129,6 +171,7 @@ function paintEffect(
   c.save();
   c.globalAlpha = Math.min(1, a * 2);
   if (type === "destroy" || type === "blast") explosion(c, e, age, reduced);
+  if (age < 1) abilityBurst(c, e, age, ice, reduced);
   if (
     [
       "break",
@@ -160,7 +203,8 @@ function basketball(
   c.translate(x, y);
   c.rotate(rotation);
   c.scale(0.78 + 0.22 * f, 0.78 + 0.22 * f);
-  c.globalAlpha = f;
+  c.globalAlpha *= f;
+  glow(c, 0, 0, 48, "#ff661999");
   const shell = c.createRadialGradient(-5, -6, 10, 0, 0, 36);
   shell.addColorStop(0, "#ffc4440c");
   shell.addColorStop(0.64, "#ff772932");
@@ -252,18 +296,17 @@ export function exhaust(
   scale: number,
   clock: number,
 ) {
-  for (let i = 0; i < 6; i++) {
-    const f = (clock * 0.87 + i / 6) % 1;
-    c.save();
-    c.globalAlpha = (1 - f) * 0.39;
-    dot(
+  for (let i = 0; i < 9; i++) {
+    const f = (clock * 0.83 + i / 9) % 1;
+    puff(
       c,
-      x - f * scale * 18,
-      y - f * Math.abs(scale) * 32,
-      (3 + f * 6) * Math.abs(scale),
-      "#d3d7dd",
+      "soot",
+      x - scale * f * (23 + Math.sin(f * 4 + clock) * 6),
+      y - f * f * Math.abs(scale) * 48,
+      (6 + f * 17) * Math.abs(scale),
+      0.65 * (1 - f) ** 1.6,
+      i + f * 2,
     );
-    c.restore();
   }
 }
 function playback(r: Replay) {
@@ -304,11 +347,34 @@ function playback(r: Replay) {
   const heights = frames.map((f) => {
     let high = FLOOR;
     for (const t of f.tanks) if (t.hp) high = Math.min(high, t.y - 92);
-    for (const b of f.shots) if (b.owner) high = Math.min(high, b.y - 40);
+    for (const b of f.shots) if (b.owner) high = Math.min(high, b.y - 123);
     return high;
   });
   return {
     ...result,
+    wrecks: result.effects
+      .filter((e) => e.type === "destroy")
+      .map((e) => {
+        const pilot = r.initial.players.find((p) => p.id === e.target)!;
+        const world = {
+          ...result.arena,
+          ground:
+            frames.find((f) => f.time >= e.time)?.ground ?? result.arena.ground,
+        };
+        return {
+          e,
+          kind: pilot.kind,
+          parts: Array.from({ length: 7 }, (_, i) =>
+            fragmentPath(
+              world,
+              { x: e.x, y: e.y - 12 },
+              (i % 2 ? 1 : -1) * (95 + ((i * 79 + e.x) % 183)),
+              -240 - ((i * 71) % 215),
+              i < 4 ? 10 : 6,
+            ),
+          ),
+        };
+      }),
     frames,
     heights,
     // Hold a raised planning view through takeoff, then hand the camera
@@ -346,6 +412,10 @@ function sample(frames: Frame[], elapsed: number) {
         shell: mix(t.shell, next.shell),
       };
     }),
+    supplies: a.supplies.map((s, j) => {
+      const next = b.supplies[j];
+      return next ? { ...s, x: across(s.x, next.x), y: mix(s.y, next.y) } : s;
+    }),
     shots: a.shots.map((s) => {
       const next = b.shots.find((q) => q.serial === s.serial);
       return next
@@ -356,6 +426,7 @@ function sample(frames: Frame[], elapsed: number) {
             vx: mix(s.vx, next.vx),
             vy: mix(s.vy, next.vy),
             age: mix(s.age, next.age),
+            rotation: mix(s.rotation, next.rotation),
           }
         : s;
     }),
@@ -373,6 +444,9 @@ export function renderer(
     elapsed?: number;
     debris?: Effect[];
     camera?: Camera;
+    slot?: number;
+    selectedAt?: number;
+    background?: { night: boolean; canvas: HTMLCanvasElement };
   },
 ) {
   const night = s.settings.map === "drift";
@@ -380,18 +454,19 @@ export function renderer(
   const replay = s.replay,
     film = replay && playback(replay);
   const arena = replay?.initial ?? s.arena;
-  let bg = backdrop(c, night);
+
   const layer = document.createElement("canvas");
   let painted: Terrain[] | undefined;
   const highest = Math.min(...arena.ground.map((t) => t.y));
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let previousAim: Move | undefined;
   let path: Guide | null = null;
+  let spread: Guide[] = [];
   let plannedLift = 0;
   let previousHeight = 0;
   let previousWidth = 0;
 
-  return (move: Move, ms: number, offset: number) => {
+  return (move: Move, ms: number, offset: number, dragging: boolean) => {
     const clock = ms / 1000;
     // Clock offset corrections and duplicate snapshots must never rewind
     // an elimination, or show the revealed action before its start time.
@@ -406,11 +481,26 @@ export function renderer(
     if (replay) cursor.elapsed = elapsed;
     const frame = film && elapsed >= 0 ? sample(film.frames, elapsed) : null;
     const { width, height } = c.canvas;
-    if (bg.width !== width || bg.height !== height) bg = backdrop(c, night);
+    // A ready notification replaces the snapshot. Keep the painted
+    // landscape so it never has to be re-created mid-swipe.
+    if (
+      cursor.background?.night !== night ||
+      cursor.background.canvas.width !== width ||
+      cursor.background.canvas.height !== height + Math.ceil(height / 4)
+    )
+      cursor.background = { night, canvas: backdrop(c, night) };
+    const bg = cursor.background.canvas;
     const clientWidth = c.canvas.clientWidth || width;
     const clientHeight = c.canvas.clientHeight || height;
     const me = arena.players.find((p) => p.id === user);
     const aim = s.own ?? move;
+    if (cursor.slot !== aim.slot) {
+      cursor.slot = aim.slot;
+      cursor.selectedAt = ms;
+    }
+    const equip = reduced
+      ? 1
+      : clamp((ms - (cursor.selectedAt ?? 0)) / 190, 0, 1);
     const planning =
       !!me?.hp &&
       aim.slot >= 0 &&
@@ -425,6 +515,12 @@ export function renderer(
       if (aimChanged) {
         previousAim = aim;
         path = aimGuide(arena, me, aim);
+        spread =
+          path?.skill === "salvo"
+            ? [-salvoSpread, salvoSpread].map((delta) =>
+                aimGuide(arena, me, { ...aim, angle: aim.angle + delta })!,
+              )
+            : [];
       }
       if (
         aimChanged ||
@@ -434,9 +530,17 @@ export function renderer(
         previousWidth = clientWidth;
         previousHeight = clientHeight;
         plannedLift = path ? guideLift(path, clientWidth, clientHeight) : 0;
+        for (const arc of spread)
+          plannedLift = Math.max(
+            plannedLift,
+            guideLift(arc, clientWidth, clientHeight),
+          );
       }
     }
-    const cap = maxLift(clientWidth, clientHeight);
+    // A committed volley can climb above the fixed planning view. Move
+    // only once the action starts, and ignore incoming strike markers.
+    const airborne = !!film && elapsed >= 0;
+    const cap = maxLift(clientWidth, clientHeight, airborne);
     let target = planning ? plannedLift : 0;
     if (film && elapsed >= 0) {
       const base = projection(clientWidth, clientHeight);
@@ -457,8 +561,14 @@ export function renderer(
       cursor.camera.lift = cap;
       cursor.camera.velocity = 0;
     }
+    // Never pan the board against an active drag. Let the camera catch
+    // up after release, preserving the screen-space direction of every nudge.
+    if (dragging) {
+      cursor.camera.velocity = 0;
+      cursor.camera.ms = ms;
+    }
     const lift = reduced ? 0 : followCamera(cursor.camera, target, ms);
-    const view = framing(clientWidth, clientHeight, lift);
+    const view = framing(clientWidth, clientHeight, lift, airborne);
     const { sky, zoom, size } = view;
     const pixels = width / clientWidth;
     const scale = view.scale * pixels;
@@ -514,9 +624,9 @@ export function renderer(
     const baseScale = width / WIDTH;
     const baseTop = projection(width, height).top;
     const groundTop =
-      (Math.floor(highest * baseScale + baseTop) - baseTop) / baseScale;
+      (Math.floor((highest - 10) * baseScale + baseTop) - baseTop) / baseScale;
     const bottom = Math.max(FLOOR + 350, (height - baseTop) / baseScale + 20);
-    const layerHeight = Math.ceil((bottom - groundTop) * baseScale);
+    const layerHeight = Math.ceil((HEIGHT - groundTop) * baseScale);
     if (
       ground !== painted ||
       layer.width !== width ||
@@ -530,10 +640,16 @@ export function renderer(
       ctx.resetTransform();
       ctx.clearRect(0, 0, width, layerHeight);
       ctx.setTransform(baseScale, 0, 0, baseScale, 0, -groundTop * baseScale);
-      for (const t of ground) platform(ctx, t, night, bottom);
+      for (const t of ground) platform(ctx, t, night);
       painted = ground;
     }
-    c.drawImage(bg, 0, 0);
+    const parallax = Math.min(bg.height - height, lift * scale * 0.16);
+    c.drawImage(bg, 0, parallax - (bg.height - height));
+    c.save();
+    c.translate(0, parallax);
+    c.scale(width / WIDTH, height / HEIGHT);
+    atmosphere(c, night, reduced ? 0 : clock);
+    c.restore();
     c.translate(0, -sky * scale);
     c.scale(scale, scale);
     if (!night) {
@@ -543,6 +659,7 @@ export function renderer(
       c.restore();
     }
     c.drawImage(layer, 0, groundTop, WIDTH, layerHeight / baseScale);
+    liquid(c, night, reduced ? 0 : clock, bottom);
     c.lineJoin = "round";
     c.lineCap = "round";
     if (night) portals(c, reduced ? 0 : clock, sky);
@@ -558,6 +675,20 @@ export function renderer(
     const share = Math.max(1, Math.floor(budget / Math.max(1, effects.length)));
     for (const e of effects) {
       if (e.type === "damage" || e.type === "strike") continue;
+      if (
+        night &&
+        (e.type === "pulse" || e.type === "quake") &&
+        Math.min(e.x, WIDTH - e.x) < areaRadius[e.type]
+      ) {
+        paintEffect(
+          c,
+          { ...e, x: e.x + (e.x < WIDTH / 2 ? WIDTH : -WIDTH) },
+          elapsed - e.time,
+          night,
+          0,
+          reduced,
+        );
+      }
       if (budget > 0 || e.type === "blast" || e.type === "destroy")
         budget -= paintEffect(
           c,
@@ -569,14 +700,36 @@ export function renderer(
         );
     }
     const objectZoom = Math.min(zoom, 1.18);
-    for (const p of frame?.supplies ?? arena.supplies) supply(c, p, clock);
+    for (const p of frame?.supplies ?? arena.supplies)
+      supply(c, p, reduced ? 0 : clock);
     if (!frame)
       for (const m of arena.mines)
         paintMine(c, m, ground, reduced ? 0 : clock, objectZoom);
+    if (film)
+      for (const { e, parts, kind } of film.wrecks) {
+        const t = elapsed - e.time;
+        if (t < 0 || t >= 1.2 || reduced) continue;
+        parts.forEach((path, i) => {
+          const point = path[Math.floor(t * HZ)];
+          if (!point) return;
+          c.save();
+          c.globalAlpha = clamp((1.2 - t) * 4, 0, 1);
+          c.translate(point.x, point.y);
+          c.rotate(point.rotation);
+          wreckage(c, kind, i);
+          c.restore();
+        });
+      }
     const labels = arena.players.flatMap((p) => {
       const pose = frame?.tanks.find((t) => t.id === p.id);
       const hp = pose?.hp ?? p.hp;
-      if (!hp && (!p.hp || !film || elapsed >= film.duration + defeatDelay))
+      if (
+        !hp &&
+        (!p.hp ||
+          !film ||
+          elapsed >= film.duration + defeatDelay ||
+          film.wrecks.some((w) => w.e.target === p.id && elapsed >= w.e.time))
+      )
         return [];
       const { x, y } = pose ?? p;
       const above = y < sky + 24;
@@ -609,15 +762,87 @@ export function renderer(
           : p.turret;
       const shell = hp ? (pose?.shell ?? 0) : 0;
       if (shell) glow(c, x, y, 58, "#ffae29b8");
-      if (hp && !reduced && p.kind !== "skip" && !shell) {
+      const foot = 26 + 6 * Math.sin(rotation) ** 2;
+      if (
+        !shell &&
+        ground.some(
+          (tile) => (contact({ x, y }, tile, foot + 2)?.ny ?? 0) < -0.6,
+        )
+      ) {
+        c.save();
+        c.translate(x, y + foot);
+        c.scale(1, 0.14);
+        glow(c, 0, 0, 50, "#080d14eb");
+        c.restore();
+      }
+      if (hp && !reduced && !shell) {
         const side = p.facesLeft ? 1 : -1;
         exhaust(
           c,
-          x + side * 29 * Math.cos(rotation) + 5 * Math.sin(rotation),
-          y + side * 29 * Math.sin(rotation) - 5 * Math.cos(rotation),
+          x + side * 35 * Math.cos(rotation) - 4 * Math.sin(rotation),
+          y + side * 35 * Math.sin(rotation) + 4 * Math.cos(rotation),
           -side * 0.75,
-          clock,
+          clock + p.color,
         );
+      }
+      const skill = command && skillAt(p, command);
+      const fired =
+        order &&
+        skill &&
+        !stationary(skill) &&
+        skill !== "jump" &&
+        skill !== "ball" &&
+        !reduced &&
+        elapsed >= 0;
+      const recoil = fired
+        ? Math.sin(Math.min(1, elapsed / 0.24) * Math.PI) *
+          Math.exp(-elapsed * 6)
+        : 0;
+      if (!reduced && hp && skill && (skill === "jump" || skill === "ball")) {
+        if (planning && p === me) {
+          for (const side of [-1, 1])
+            glow(
+              c,
+              x + side * 19,
+              y + 20,
+              14 + 4 * Math.sin(clock * 9),
+              skill === "jump" ? "#52faff" : "#ff7712",
+            );
+        } else if (elapsed >= 0 && elapsed < 0.48) {
+          for (const side of [-1, 1])
+            jet(
+              c,
+              x + side * 16,
+              y + 10,
+              Math.PI / 2,
+              1 - elapsed / 0.48,
+              elapsed,
+              skill === "jump",
+            );
+        }
+      }
+      if (shell && !reduced) {
+        const previous = film?.frames[
+          Math.max(0, Math.floor(elapsed * 60) - 3)
+        ]?.tanks.find((t) => t.id === p.id);
+        if (previous && Math.abs(previous.x - x) < 120) {
+          const a = Math.atan2(y - previous.y, x - previous.x);
+          const speed = Math.min(
+            1,
+            Math.hypot(y - previous.y, x - previous.x) / 30,
+          );
+          for (let i = 1; i <= 5; i++) {
+            puff(
+              c,
+              "flame",
+              x - i * Math.cos(a) * 13 * speed,
+              y - i * Math.sin(a) * 13 * speed,
+              32 - i * 3,
+              shell * speed * (1 - i / 6),
+              clock * 4 + i,
+            );
+          }
+        }
       }
       if (!hp) c.globalAlpha = 0.65;
       machine(
@@ -630,28 +855,54 @@ export function renderer(
         reduced || !hp ? 0 : clock,
         rotation,
         p.facesLeft,
+        recoil,
+        pose && !reduced ? ((x - p.x) * (p.facesLeft ? -1 : 1)) / tankScale : 0,
       );
       if (!hp) {
         c.globalAlpha = 1;
-        for (const side of [-1, 1]) {
-          const cross = [x - 12, y - 10 * side, x + 12, y + 10 * side];
-          line(c, cross, ink, 9);
-          line(c, cross, "#ff745d", 5);
-        }
+        puff(c, "soot", x, y - 17, 39, 0.87, reduced ? 0 : clock * 0.8);
+        puff(c, "flame", x, y - 10, 26, 0.9, reduced ? 0 : clock * 3);
+      }
+      if (fired && elapsed < 0.42) {
+        const tip = muzzle(p, order.angle);
+        const f = elapsed / 0.42;
+        const a = (order.angle * Math.PI) / 180;
+        puff(
+          c,
+          "steam",
+          tip.x + Math.cos(a) * f * 43,
+          tip.y - Math.sin(a) * f * 43 - 22 * f,
+          16 + 33 * f,
+          0.7 * (1 - f),
+          a + f,
+        );
+        if (elapsed < 0.12)
+          jet(
+            c,
+            tip.x,
+            tip.y,
+            Math.PI - a,
+            1.42 * (1 - elapsed / 0.12),
+            elapsed,
+          );
       }
       if (
-        !reduced &&
-        order &&
-        elapsed >= 0 &&
-        elapsed < 0.105 &&
-        !stationary(skillAt(p, order)) &&
-        order.slot !== 0 &&
-        skillAt(p, order) !== "ball"
+        planning &&
+        p === me &&
+        command &&
+        skill &&
+        !stationary(skill) &&
+        skill !== "jump" &&
+        skill !== "ball"
       ) {
-        const tip = muzzle(p, order.angle);
-        const f = 1 - elapsed / 0.105;
-        glow(c, tip.x, tip.y, 46 * f, "#ffab36");
-        dot(c, tip.x, tip.y, 13 * f, "#fff7c3");
+        const tip = muzzle(p, command.angle);
+        glow(
+          c,
+          tip.x,
+          tip.y,
+          9 + 10 * (1 - equip) + (reduced ? 0 : 2 * Math.sin(clock * 8)),
+          skill === "drill" ? "#74fff6" : "#ffad32",
+        );
       }
       if (shell) basketball(c, x, y, rotation, shell);
       const preview =
@@ -669,28 +920,17 @@ export function renderer(
           contact && !reduced
             ? Math.max(0, 1 - (elapsed - contact.time) / 0.21)
             : 0;
-        canopy(c, x, y, shield, !preview, preview && !!s.own, flash);
-      }
-    }
-    // Render the visual guide above terrain, walls, decks, supplies, mines,
-    // tanks and shields so it reads cleanly as an intentional planning overlay.
-    if (planning) {
-      const skill = skillAt(me, aim);
-      if (path) {
-        paintGuide(c, path, markerPosition(path), size, !!s.own);
-      } else if (skill === "pulse" || skill === "quake") {
-        const r = areaRadius[skill];
-        c.save();
-        c.setLineDash([10, 9]);
-        dot(c, me.x, me.y, r, skill === "pulse" ? "#39ffde19" : "#ff9d301a");
-        c.strokeStyle = s.own
-          ? "#baff63"
-          : skill === "pulse"
-            ? "#83ffea"
-            : "#ffce62";
-        c.lineWidth = 3;
-        c.stroke();
-        c.restore();
+        canopy(
+          c,
+          x,
+          y,
+          shield,
+          !preview,
+          preview && !!s.own,
+          flash,
+          reduced ? 0 : clock,
+          preview ? equip : 1,
+        );
       }
     }
     for (const { p, hp, x, y, above } of labels) {
@@ -711,6 +951,77 @@ export function renderer(
         above,
         clamp(space / zoom - 6, 34, 90),
       );
+    }
+    // Render the visual guide above terrain, walls, decks, supplies, mines,
+    // tanks and shields so it reads cleanly as an intentional planning overlay.
+    if (planning) {
+      const skill = skillAt(me, aim);
+      if (path) {
+        if (skill === "ball") {
+          c.save();
+          c.globalAlpha = 0.44;
+          basketball(c, me.x, me.y, reduced ? 0 : clock * 0.65, 0.42 * equip);
+          c.restore();
+        }
+        for (const edge of spread) {
+          c.save();
+          c.globalAlpha = 0.62 * equip;
+          for (const mark of edge.dots)
+            dot(
+              c,
+              mark.x,
+              mark.y,
+              mark.radius * 0.54,
+              s.own ? "#afff61" : "#ffcf65",
+              1.5,
+            );
+          c.restore();
+        }
+        paintGuide(
+          c,
+          path,
+          markerPosition(path),
+          size,
+          !!s.own,
+          reduced ? 0 : clock,
+          equip,
+        );
+      } else if (skill === "pulse" || skill === "quake") {
+        const r = areaRadius[skill];
+        // The damage solver measures across both edges of the portal.
+        const centers = [me.x];
+        if (night && me.x < r) centers.push(me.x + WIDTH);
+        if (night && me.x > WIDTH - r) centers.push(me.x - WIDTH);
+        for (const cx of centers) {
+          c.save();
+          const hue = skill === "pulse" ? "#41ffec" : "#ff9722";
+          const grad = c.createRadialGradient(cx, me.y, 0, cx, me.y, r);
+          grad.addColorStop(0, hue + "16");
+          grad.addColorStop(0.8, hue + "08");
+          grad.addColorStop(1, hue + "50");
+          dot(c, cx, me.y, r, grad);
+          if (!reduced) {
+            const f = (clock * 0.7) % 1;
+            c.globalAlpha = 1 - f;
+            dot(c, cx, me.y, f * r, hue + "14");
+            c.strokeStyle = hue;
+            c.lineWidth = 2;
+            c.stroke();
+            c.globalAlpha = 1;
+            c.lineDashOffset = -clock * 30;
+          }
+          c.setLineDash([10, 9]);
+          dot(c, cx, me.y, r, skill === "pulse" ? "#39ffde19" : "#ff9d301a");
+          c.strokeStyle = s.own
+            ? "#baff63"
+            : skill === "pulse"
+              ? "#83ffea"
+              : "#ffce62";
+          c.lineWidth = 3;
+          c.stroke();
+          c.restore();
+        }
+      }
     }
     for (const b of frame?.shots ?? []) {
       if (b.kind === "rocket" || b.kind === "bomb" || b.kind === "mine")
@@ -737,7 +1048,7 @@ export function renderer(
         paintMine(c, b, ground, reduced ? 0 : elapsed, objectZoom);
         continue;
       }
-      if (b.kind === "bomb" || b.kind === "rocket") {
+      if (b.kind === "bomb") {
         paintDrop(c, b, reduced, objectZoom);
         continue;
       }

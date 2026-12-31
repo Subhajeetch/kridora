@@ -1,13 +1,25 @@
-import { clamp, type Move } from "@kridora/shared/games/tank";
+import {
+  clamp,
+  launchFraction,
+  minimumLaunchFraction,
+  type Move,
+} from "@kridora/shared/games/tank";
 
-export type Gesture = {
-  id: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  start: Move;
-};
+// A touch may have already been cancelled by a fullscreen or orientation
+// change by the time the browser delivers the queued pointerdown.
+export function capturePointer(element: HTMLElement, id: number) {
+  try {
+    element.setPointerCapture(id);
+    return element.hasPointerCapture(id);
+  } catch (error) {
+    if (
+      error instanceof DOMException &&
+      (error.name === "NotFoundError" || error.name === "InvalidStateError")
+    )
+      return false;
+    throw error;
+  }
+}
 
 export function adjust(start: Move, degrees: number, power: number): Move {
   const angle = Math.round((start.angle + degrees) * 100) / 100;
@@ -19,39 +31,72 @@ export function adjust(start: Move, degrees: number, power: number): Move {
   };
 }
 
-// Measure displacement in CSS viewport fractions. Independent dead zones
-// reject finger jitter while a gentler knee preserves small-drag control
-// without making initial movement feel sluggish.
-function axis(delta: number, extent: number) {
-  const d = Math.max(0, Math.abs(delta) - 4) / extent;
-  const t = Math.min(1, d / 0.04);
-  // C1-continuous blend from 0.45x fine slope into full linear response.
-  return Math.sign(delta) * d * (0.45 + 0.55 * t * (2 - t));
-}
-
-// ~8% higher sensitivity than the original 450 deg / 2.2 power response.
-export const angleSensitivity = 486;
-export const powerSensitivity = 2.376;
-
-export function drag(g: Gesture, x: number, y: number) {
-  return adjust(
-    g.start,
-    axis(g.x - x, g.width) * angleSensitivity,
-    axis(g.y - y, g.height) * powerSensitivity,
+// Drag a virtual launch vector in screen space. Its origin follows the
+// finger at full extension, so reversing a long swipe responds immediately.
+export function beginDrag(
+  id: number,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  start: Move,
+  touch: boolean,
+  mirror: boolean,
+) {
+  const a = (start.angle * Math.PI) / 180;
+  const radius = clamp(
+    Math.min(height * 0.47, width * 0.24),
+    125,
+    touch ? 240 : 420,
   );
+  const length = mirror ? 1 : launchFraction(start.power);
+  return {
+    id,
+    x,
+    y,
+    start,
+    latest: start,
+    changed: false,
+    bearing: start.angle,
+    mirror,
+    radius,
+    slop: touch ? 3 : 1,
+    vx: Math.cos(a) * length,
+    vy: Math.sin(a) * length,
+    dx: 0,
+    dy: 0,
+  };
 }
+export type Gesture = ReturnType<typeof beginDrag>;
 
-export function easePower(power: number, target: number, ms: number) {
-  return Math.abs(target - power) < 0.0005
-    ? target
-    : target + (power - target) * Math.exp(-ms / 32);
+// Per-axis slop rejects hand tremor. A gentle initial response allows
+// precise corrections without losing large swipes or depending on frame rate.
+function displacement(px: number, g: Gesture) {
+  const d = Math.max(0, Math.abs(px) - g.slop) / g.radius;
+  return Math.sign(px) * d * (1 - 0.52 * Math.exp(-d * 8));
 }
-
-// Follow the short way through ±180°. Only the display eases. Lock sends
-// the exact input even if it arrives between two animation frames.
-export function turnBarrel(angle: number, target: number, ms: number) {
-  const delta = ((target - angle + 540) % 360) - 180;
-  if (Math.abs(delta) < 0.08) return target;
-  const next = angle + delta * (1 - Math.exp(-ms / 32));
-  return ((next + 540) % 360) - 180;
+export function drag(g: Gesture, x: number, y: number): Move {
+  const dx = displacement(x - g.x, g),
+    dy = displacement(g.y - y, g);
+  if (!dx && !dy && !g.dx && !g.dy && !g.changed) return g.start;
+  if (g.mirror) return adjust(g.start, -dx * 130, 0);
+  const vx = g.vx + (dx - g.dx),
+    vy = g.vy + (dy - g.dy);
+  g.changed = true;
+  g.dx = dx;
+  g.dy = dy;
+  const speed = Math.hypot(vx, vy);
+  g.vx = vx / Math.max(1, speed);
+  g.vy = vy / Math.max(1, speed);
+  // Keep a stable bearing when the drag passes through zero.
+  if (speed > 0.055) g.bearing = (Math.atan2(vy, vx) * 180) / Math.PI;
+  return {
+    ...g.start,
+    angle: g.bearing,
+    power: clamp(
+      (speed - minimumLaunchFraction) / (1 - minimumLaunchFraction),
+      0,
+      1,
+    ),
+  };
 }

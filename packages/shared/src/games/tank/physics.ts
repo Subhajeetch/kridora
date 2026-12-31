@@ -14,12 +14,16 @@ import {
   type Strike,
   type Terrain,
 } from "./model";
-import { carve, contact, nearby } from "./terrain";
+import { carve, contact, nearby, LIQUID } from "./terrain";
 
 export const HZ = 120;
 export const defeatDelay = 0.32;
 export const eliminationNoticeMs = 1400;
 export const areaRadius = { pulse: 290, quake: 212 };
+export const salvoSpread = 7;
+export const minimumLaunchFraction = 0.16;
+export const launchFraction = (power: number) =>
+  minimumLaunchFraction + (1 - minimumLaunchFraction) * power;
 export const shieldRadius = 55;
 export const shieldHalfArc = (68 * Math.PI) / 180;
 const shieldThreshold = Math.cos(shieldHalfArc);
@@ -36,7 +40,12 @@ const dt = 1 / HZ,
   gravity = 840;
 export const clamp = (n: number, low: number, high: number) =>
   Math.max(low, Math.min(high, n));
-const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+function deltaX(a: Point, b: Point, wrap: boolean) {
+  const dx = a.x - b.x;
+  return wrap && Math.abs(dx) > WIDTH / 2 ? dx - Math.sign(dx) * WIDTH : dx;
+}
+const distance = (a: Point, b: Point, wrap: boolean) =>
+  Math.hypot(deltaX(a, b, wrap), a.y - b.y);
 type Body = Point & { vx: number; vy: number };
 type Vehicle = Body & {
   p: Pilot;
@@ -55,11 +64,13 @@ export type Projectile = Body & {
   owner: string;
   age: number;
   fuse: number;
+  rotation: number;
 };
 export type Effect = Point & {
   time: number;
   type:
     | Skill
+    | "splash"
     | "break"
     | "hit"
     | "bounce"
@@ -77,6 +88,7 @@ export type Effect = Point & {
   amount: number;
   normal?: Point;
   hazard?: Strike;
+  skill?: Skill;
   target?: string;
 };
 export type Pose = Point & {
@@ -107,7 +119,7 @@ function launch(p: Pilot, move: Move, spread = 0): Body {
           : 1100;
   // Old persisted orders predate power and always launched at full speed.
   // Keep even the shortest toss clear of the breech.
-  const speed = maxSpeed * (0.16 + 0.84 * (move.power ?? 1));
+  const speed = maxSpeed * launchFraction(move.power ?? 1);
   const x = Math.cos(a),
     y = -Math.sin(a);
   const body = skill === "jump" || skill === "ball";
@@ -261,19 +273,19 @@ export function* flightPath(arena: Arena, p: Pilot, m: Move, stride = 2) {
     move(b, wrap);
     const hit =
       (!wrap && (b.x < r || b.x > WIDTH - r)) ||
+      b.y >= LIQUID ||
       touching(arena, b, r, skill === "drill") ||
-      (skill === "bomb"
-        ? i + 1 >= HZ * 2
-        : arena.players.some(
-            (q) =>
-              q.hp &&
-              (q.id !== p.id ||
-                (skill !== "jump" &&
-                  skill !== "ball" &&
-                  i >= (skill === "mine" ? 22 : 8))) &&
-              distance(q, b) <
-                radius(0, q.rotation) + (skill === "mine" ? 11 : r),
-          ));
+      (skill === "bomb" && i + 1 >= HZ * 2) ||
+      arena.players.some(
+        (q) =>
+          q.hp &&
+          (q.id !== p.id ||
+            (skill !== "jump" &&
+              skill !== "ball" &&
+              i >= (skill === "mine" ? 22 : 8))) &&
+          distance(q, b, wrap) <
+            radius(0, q.rotation) + (skill === "mine" ? 11 : r),
+      );
     if (hit || i % stride === 0) yield { x: b.x, y: b.y };
     if (hit) break;
   }
@@ -289,6 +301,9 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       frozen: [],
     })),
   };
+  const wrap = arena.map === "drift";
+  const drops = arena.supplies.map((item) => ({ ...item, vx: 0, vy: 0 }));
+  const submerged = new Set<string>();
   let seed = replay.seed;
   const random = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -316,6 +331,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     vy: 0,
     age: 1000,
     fuse: 0,
+    rotation: 0,
     kind: "mine",
     owner: "",
   }));
@@ -328,7 +344,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     type: Effect["type"],
     b: Point,
     amount = 0,
-    details?: Pick<Effect, "normal" | "hazard" | "target">,
+    details?: Pick<Effect, "normal" | "hazard" | "target" | "skill">,
   ) =>
     effects.push({
       type,
@@ -376,22 +392,29 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     b: Projectile | Vehicle,
     power: number,
     r: number,
-    except?: Vehicle,
+    area?: "pulse" | "quake",
   ) {
     const kind = "kind" in b ? b.kind : undefined;
     const hazard =
       kind === "rocket" || kind === "bomb" || kind === "mine"
         ? kind
         : undefined;
-    emit("blast", b, r, { hazard });
+    const skill = kind === "rocket" ? undefined : (kind ?? area);
+    emit("blast", b, r, { hazard, skill });
+    for (const drop of drops) {
+      const dx = deltaX(drop, b, wrap);
+      const d = distance(drop, b, wrap);
+      if (d >= r) continue;
+      const force = (1 - d / r) * 480;
+      drop.vx += (force * dx) / Math.max(1, d);
+      drop.vy -= force;
+    }
     // Test support before cutting it away. A blast launches an armed mine
     // into normal flight, leaving contact (and only contact) to trigger it.
     for (const mine of shots) {
       if (mine === b || mine.kind !== "mine" || Math.abs(mine.vy) > 10)
         continue;
-      let dx = mine.x - b.x;
-      if (arena.map === "drift" && Math.abs(dx) > WIDTH / 2)
-        dx -= Math.sign(dx) * WIDTH;
+      const dx = deltaX(mine, b, wrap);
       const d = Math.hypot(dx, mine.y - b.y);
       if (d >= r || !touching(arena, mine, 10.5)) continue;
       const impulse = clamp((r - d) / (r - 30), 0, 1);
@@ -399,14 +422,15 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       mine.vx += (440 * impulse * dx) / Math.max(1, d);
       mine.vy -= 260 * impulse;
     }
-    if (!except || power > 30) fracture(b, Math.min(78, r * 0.44));
+    if (skill !== "pulse") fracture(b, Math.min(78, r * 0.44));
     for (const t of tanks) {
-      if (!t.p.hp || t === except) continue;
-      const d = distance(t, b);
-      if (d >= r || guard(t, b.x - t.x, b.y - t.y)) continue;
+      if (!t.p.hp || t === b) continue;
+      const d = distance(t, b, wrap);
+      const dx = deltaX(t, b, wrap);
+      if (d >= r || guard(t, -dx, b.y - t.y)) continue;
       const k = clamp((r - d) / (r - 40), 0, 1);
       const force = (k * 440) / fleet[t.p.kind].mass;
-      const kick = (force * (t.x - b.x)) / Math.max(1, d);
+      const kick = (force * dx) / Math.max(1, d);
       t.vx += kick;
       t.spin += kick / 56;
       t.vy -= force * (0.6 + Math.max(0, b.y - t.y) / Math.max(d, 1));
@@ -421,7 +445,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     const skill = skillAt(t.p, m);
     t.p.cool[m.slot] = skills[skill].cool;
     if (!stationary(skill)) t.p.turret = m.angle + (t.rotation * 180) / Math.PI;
-    emit(skill, t);
+    emit(skill, t, 0, { target: t.p.id });
     t.shield = skill === "mirror" ? m.angle : null;
     if (skill === "jump" || skill === "ball") {
       const start = launch(t.p, m);
@@ -431,13 +455,16 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
         t.spin = travelSpin(start.vx, skill);
       }
     } else if (!stationary(skill)) {
-      for (const offset of skill === "salvo" ? [-7, 0, 7] : [0]) {
+      for (const offset of skill === "salvo"
+        ? [-salvoSpread, 0, salvoSpread]
+        : [0]) {
         shots.push({
           ...launch(t.p, m, offset),
           serial: serial++,
           age: 0,
           owner: t.p.id,
           kind: skill,
+          rotation: 0,
           fuse: skill === "bomb" ? 2 * HZ : 0,
         });
       }
@@ -447,19 +474,59 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     const o = replay.orders.find((v) => v.id === t.p.id);
     if (!o) continue;
     const skill = skillAt(t.p, o);
-    if (skill === "pulse") blast(t, 29, areaRadius.pulse, t);
-    if (skill === "quake") blast(t, 48, areaRadius.quake, t);
+    if (skill === "pulse") blast(t, 29, areaRadius.pulse, skill);
+    if (skill === "quake") blast(t, 48, areaRadius.quake, skill);
+  }
+  // Resolve a glancing fuse bomb against the moving hull. Transfer the
+  // opposite impulse to the chassis, keeping its mass advantage.
+  function rebound(s: Projectile, t: Vehicle) {
+    if (!t.p.hp || (s.owner === t.p.id && s.age <= 8)) return;
+    const dx = deltaX(s, t, wrap),
+      dy = s.y - t.y,
+      d = Math.hypot(dx, dy);
+    const reach = radius(t.shell, t.rotation) + 10;
+    if (d >= reach) return;
+    const nx = d ? dx / d : 0,
+      ny = d ? dy / d : -1;
+    s.x += nx * (reach - d);
+    s.y += ny * (reach - d);
+    const approach = (t.vx - s.vx) * nx + (t.vy - s.vy) * ny;
+    if (wrap) s.x = (s.x + WIDTH) % WIDTH;
+    if (approach <= 0) return;
+    const ratio = 0.14 / fleet[t.p.kind].mass;
+    const impulse = (1.55 * approach) / (1 + ratio);
+    s.vx += nx * impulse;
+    s.vy += ny * impulse;
+    t.vx -= nx * impulse * ratio;
+    t.vy -= ny * impulse * ratio;
+    t.resting = undefined;
+    if (approach > 85)
+      emit("bounce", s, approach, {
+        normal: { x: nx, y: ny },
+        hazard: "bomb",
+        target: t.p.id,
+      });
   }
   // A returning missile retraces a ballistic arc under unchanged gravity.
   function stepShot(s: Projectile) {
     s.age++;
-    const wrap = arena.map === "drift";
-    const settled = restingShots.get(s) === arena.ground;
+    const settled = s.kind === "mine" && restingShots.get(s) === arena.ground;
     if (!settled && move(s, wrap)) emit("portal", s);
+    if (s.y >= LIQUID) {
+      emit("splash", s, 10);
+      return false;
+    }
     if (s.kind === "bomb" || s.kind === "mine") {
       if (!settled) {
+        if (s.kind === "bomb") for (const t of tanks) rebound(s, t);
+        s.rotation += clamp(s.vx / 12, -12, 12) * dt;
         const hit = collide(s, 10, arena, s.kind === "mine" ? 0.18 : 0.59);
-        if (hit.grounded && Math.abs(s.vx) < 0.01 && Math.abs(s.vy) < 0.01)
+        if (
+          s.kind === "mine" &&
+          hit.grounded &&
+          Math.abs(s.vx) < 0.01 &&
+          Math.abs(s.vy) < 0.01
+        )
           restingShots.set(s, arena.ground);
         if (hit.impulse > 100)
           emit(
@@ -475,7 +542,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
           : tanks.some(
               (t) =>
                 t.p.hp &&
-                distance(t, s) < radius(t.shell, t.rotation) + 11 &&
+                distance(t, s, wrap) < radius(t.shell, t.rotation) + 11 &&
                 (t.p.id !== s.owner || s.age > 22),
             )
       ) {
@@ -489,11 +556,11 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
         t.shield === null ||
         !t.p.hp ||
         s.owner === t.p.id ||
-        distance(t, s) > shieldRadius
+        distance(t, s, wrap) > shieldRadius
       )
         continue;
-      if ((s.x - t.x) * s.vx + (s.y - t.y) * s.vy >= 0) continue;
-      if (!guard(t, s.x - t.x, s.y - t.y, "reflect")) continue;
+      if (deltaX(s, t, wrap) * s.vx + (s.y - t.y) * s.vy >= 0) continue;
+      if (!guard(t, deltaX(s, t, wrap), s.y - t.y, "reflect")) continue;
       s.vx = -s.vx;
       s.vy = -s.vy - gravity * dt;
       s.owner = t.p.id;
@@ -512,7 +579,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
         (t) =>
           t.p.hp &&
           (s.owner !== t.p.id || s.age > 8) &&
-          distance(t, s) < radius(t.shell, t.rotation) + 7,
+          distance(t, s, wrap) < radius(t.shell, t.rotation) + 7,
       );
     if (!hit) return s.age < 4 * HZ;
     blast(
@@ -529,13 +596,13 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     return false;
   }
   function collect(t: Vehicle) {
-    for (const item of arena.supplies) {
-      if (distance(item, t) > radius(t.shell, t.rotation) + 19) continue;
-      arena.supplies = arena.supplies.filter((s) => s !== item);
+    for (const item of drops) {
+      if (distance(item, t, wrap) > radius(t.shell, t.rotation) + 19) continue;
+      drops.splice(drops.indexOf(item), 1);
       emit("pickup", item);
       const rivals = tanks
         .filter((q) => q !== t && q.p.hp)
-        .sort((a, b) => distance(t, a) - distance(t, b));
+        .sort((a, b) => distance(t, a, wrap) - distance(t, b, wrap));
       const target = rivals[0]?.p;
       if (item.type === "repair")
         t.p.hp = Math.min(fleet[t.p.kind].hp, t.p.hp + 50);
@@ -550,9 +617,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
   }
   const contacts = new Set<number>();
   function tackle(a: Vehicle, b: Vehicle, key: number) {
-    let dx = b.x - a.x;
-    if (arena.map === "drift" && Math.abs(dx) > WIDTH / 2)
-      dx -= Math.sign(dx) * WIDTH;
+    const dx = deltaX(b, a, wrap);
     const dy = b.y - a.y;
     if (Math.abs(dx) > 77 || Math.abs(dy) > 77) {
       if (contacts.size) contacts.delete(key);
@@ -620,7 +685,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       })),
       shots: shots.map((s) => ({ ...s })),
       ground: arena.ground,
-      supplies: arena.supplies,
+      supplies: drops.map(({ x, y, type }) => ({ x, y, type })),
     });
   }
   function airStrike() {
@@ -637,6 +702,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
         vy: 110,
         owner: "",
         age: 0,
+        rotation: 0,
         fuse: HZ * 4.5,
       });
   }
@@ -644,6 +710,24 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
   let calm = 0;
   for (tick = 1; tick <= 16 * HZ; tick++) {
     let moving = false;
+    for (let i = drops.length - 1; i >= 0; i--) {
+      const drop = drops[i]!;
+      if (move(drop, wrap)) emit("portal", drop);
+      if (drop.y >= LIQUID) {
+        emit("splash", drop, 16);
+        drops.splice(i, 1);
+        continue;
+      }
+      const hit = collide(drop, 18, arena, 0.33);
+      if (hit.impulse > 100)
+        emit(
+          "land",
+          { x: drop.x - hit.nx * 18, y: drop.y - hit.ny * 18 },
+          hit.impulse,
+          { normal: { x: hit.nx, y: hit.ny } },
+        );
+      if (!hit.grounded || Math.hypot(drop.vx, drop.vy) > 4) moving = true;
+    }
     for (const t of tanks) {
       if (!t.p.hp) continue;
       const ball = launches.get(t);
@@ -673,6 +757,14 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       t.spin = clamp(t.spin * Math.exp(-0.36 * dt), -19, 19);
       t.rotation += t.spin * dt;
       if (move(t, arena.map === "drift")) emit("portal", t);
+      if (t.y >= LIQUID) {
+        t.y = LIQUID;
+        damage(t, t.p.hp);
+        submerged.add(t.p.id);
+        emit("splash", t, 42, { target: t.p.id });
+        emit("destroy", t, 0, { target: t.p.id });
+        continue;
+      }
       let r = radius(t.shell, t.rotation);
       const hit = collide(t, r, arena, t.shell ? 0.86 : 0.25);
       t.grounded = hit.grounded;
@@ -738,8 +830,8 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     }
     for (const t of tanks) {
       if (!t.p.hp) continue;
-      if (t.resting) continue;
       collect(t);
+      if (t.resting) continue;
       if (
         t.grounded &&
         !t.shell &&
@@ -812,6 +904,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     t.shell = 0;
     p.rotation = t.rotation;
   }
+  arena.supplies = drops.map(({ x, y, type }) => ({ x, y, type }));
   arena.mines = shots
     .filter((s) => s.kind === "mine")
     .map(({ x, y }) => ({ x, y }));
@@ -820,7 +913,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
   // settling (including strikes, venom and sudden death). No extra steps.
   const duration = tick / HZ;
   for (const t of tanks) {
-    if (t.p.hp) continue;
+    if (t.p.hp || submerged.has(t.p.id)) continue;
     effects.push({
       type: "destroy",
       target: t.p.id,
@@ -831,4 +924,26 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     });
   }
   return { arena, effects, duration };
+}
+
+// Cosmetic wreckage is sampled by the client only, using the same material
+// normals, fixed step, portal seam and gravity as live ordnance.
+export function fragmentPath(
+  world: Arena,
+  origin: Point,
+  vx: number,
+  vy: number,
+  radius: number,
+) {
+  const body = { x: origin.x, y: origin.y, vx, vy };
+  const path = [];
+  let rotation = 0;
+  for (let i = 0; i < 1.2 * HZ; i++) {
+    move(body, world.map === "drift");
+    if (body.y > LIQUID + radius) break;
+    const hit = collide(body, radius, world, 0.38);
+    rotation += (body.vx * dt) / (hit.grounded ? radius : 24);
+    path.push({ x: body.x, y: body.y, rotation });
+  }
+  return path;
 }
