@@ -606,9 +606,10 @@ test("Skip expands a cage before travelling, makes contact and shrinks back cont
 });
 
 test("relative gestures ignore taps and jitter, restart anywhere and scale with the viewport", async () => {
-  const { drag, adjust } = await vite.ssrLoadModule(
-    "/apps/web/src/games/tank/aim.ts",
-  );
+  const { drag, adjust, angleSensitivity, powerSensitivity } =
+    await vite.ssrLoadModule("/apps/web/src/games/tank/aim.ts");
+  assert.ok(Math.abs(angleSensitivity / 450 - 1.08) < 0.001);
+  assert.ok(Math.abs(powerSensitivity / 2.2 - 1.08) < 0.001);
   const g = {
     id: 1,
     start: { slot: 1, angle: 32, power: 0.62 },
@@ -620,7 +621,7 @@ test("relative gestures ignore taps and jitter, restart anywhere and scale with 
   assert.deepEqual(drag(g, 222, 110), g.start);
   assert.deepEqual(drag(g, 225, 106), g.start);
   const next = drag(g, 306, 66);
-  assert.deepEqual(next, { slot: 1, angle: -13, power: 0.84 });
+  assert.deepEqual(next, { slot: 1, angle: -16.6, power: 0.858 });
   assert.deepEqual(
     drag({ ...g, x: 30, y: 200, width: 1600, height: 800 }, 194, 116),
     next,
@@ -628,15 +629,27 @@ test("relative gestures ignore taps and jitter, restart anywhere and scale with 
   const again = { ...g, start: next, x: 680, y: 30 };
   assert.deepEqual(drag(again, 680, 30), next);
   assert.deepEqual(drag(again, 596, 74), g.start);
-  assert.ok(Math.abs(drag(g, 230, 110).angle - g.start.angle) < 1);
+  const nudge = Math.abs(drag(g, 232, 110).angle - g.start.angle);
+  assert.ok(nudge > 1.5 && nudge < 4);
   assert.equal(drag(g, 224, 450).power, 0);
   assert.equal(drag(g, 224, -200).power, 1);
+  // Up increases power and down decreases power across both facing directions.
+  for (const angle of [18, 90, 162, -15]) {
+    const start = { slot: 1, angle, power: 0.5 };
+    const up = drag({ ...g, start }, g.x, g.y - 40);
+    const down = drag({ ...g, start }, g.x, g.y + 40);
+    assert.ok(up.power > 0.5 && up.angle === angle);
+    assert.ok(down.power < 0.5 && down.angle === angle);
+  }
   assert.equal(adjust(g.start, 150, 0).angle, -178);
 });
 
-test("each aimed skill follows first contact or clips by travel, independently of flight", async () => {
-  const { aimGuide, guideLength } = await vite.ssrLoadModule(
+test("visual guides stay continuous across power levels and compress dot spacing smoothly", async () => {
+  const { aimGuide, guideLength, minGuideTravel } = await vite.ssrLoadModule(
     "/apps/web/src/games/tank/guide.ts",
+  );
+  const { ballisticPath } = await vite.ssrLoadModule(
+    "/packages/shared/src/games/tank/index.ts",
   );
   for (const map of ["ridge", "drift"]) {
     for (const [kind, { skills }] of Object.entries(fleet)) {
@@ -647,42 +660,61 @@ test("each aimed skill follows first contact or clips by travel, independently o
         const guide = aimGuide(arena, p, move);
         if (["mirror", "pulse", "quake"].includes(skill)) {
           assert.equal(guide, null);
+          assert.deepEqual(Array.from(ballisticPath(arena, p, move)), []);
           continue;
         }
         assert.equal(guide.skill, skill);
-        const landsNearby =
-          (kind === "forge" || kind === "aegis") && skill === "jump";
-        assert.equal(guide.clipped, !landsNearby);
-        assert.equal(
-          guide.dots.length,
-          landsNearby
-            ? kind === "forge"
-              ? 22
-              : 26
-            : ["jump", "ball"].includes(skill)
-              ? 31
-              : 30,
-        );
-        assert.ok(guide.dots.every((d) => d.opacity > 0.8 && d.radius >= 4.5));
+        assert.ok(guide.dots.length >= 20);
+        assert.ok(guide.dots.every((d) => d.opacity > 0.8 && d.radius >= 3.5));
         assert.ok(
           Math.hypot(guide.end.x - p.x, guide.end.y - p.y) <=
             guideLength + 0.01,
         );
-        for (let i = 1; i < guide.dots.length; i++) {
-          const d = guide.dots[i],
-            last = guide.dots[i - 1];
-          const gap = Math.hypot(d.x - last.x, d.y - last.y);
-          assert.ok(gap > 15 && gap < 28);
-          assert.ok(d.radius < last.radius && d.opacity < last.opacity);
+        const samples = [0, 0.25, 0.5, 0.75, 1].map((power) =>
+          aimGuide(arena, p, { ...move, power }),
+        );
+        for (let i = 0; i < samples.length; i++) {
+          const sample = samples[i];
+          const span = (s) =>
+            s.dots.reduce((sum, d, idx) => {
+              if (!idx) return 0;
+              const prev = s.dots[idx - 1];
+              let dx = d.x - prev.x;
+              if (map === "drift" && Math.abs(dx) > 720)
+                dx -= Math.sign(dx) * 1440;
+              return sum + Math.hypot(dx, d.y - prev.y);
+            }, 0);
+          assert.ok(sample.dots.length >= 10);
+          // Even at mobile dotScale (1.22), adjacent dots never overlap into a blob.
+          for (let j = 1; j < sample.dots.length; j++) {
+            const d = sample.dots[j];
+            const last = sample.dots[j - 1];
+            let dx = d.x - last.x;
+            if (map === "drift" && Math.abs(dx) > 720)
+              dx -= Math.sign(dx) * 1440;
+            const gap = Math.hypot(dx, d.y - last.y);
+            const scaledDiam = (d.radius + last.radius + d.stroke) * 1.22;
+            assert.ok(gap > scaledDiam, `${kind}/${skill} p=${sample.power}`);
+            assert.ok(d.radius <= last.radius && d.opacity <= last.opacity);
+          }
+          if (i > 0) {
+            const prev = samples[i - 1];
+            assert.ok(sample.spacing > prev.spacing);
+            assert.ok(span(sample) > span(prev));
+            assert.ok(sample.dots.length >= prev.dots.length);
+            assert.ok(sample.dots[0].radius > prev.dots[0].radius);
+          }
         }
-        const end = trajectory(arena, p, move).at(-1);
-        if (landsNearby) assert.deepEqual(guide.end, end);
-        else assert.notDeepEqual(guide.end, end);
-        const short = { ...move, power: 0.23 };
-        const close = aimGuide(arena, p, short);
-        assert.equal(close.clipped, false);
-        assert.deepEqual(close.end, trajectory(arena, p, short).at(-1));
+        const short = samples[0];
+        assert.ok(
+          Math.hypot(short.end.x - p.x, short.end.y - p.y) >=
+            minGuideTravel * 0.8 &&
+            Math.hypot(short.end.x - p.x, short.end.y - p.y) <
+              guideLength * 0.5,
+        );
+        // Authoritative gameplay resolution remains unchanged.
         if (skill === "missile") {
+          const end = trajectory(arena, p, move).at(-1);
           const result = run(arena, [{ id: p.id, ...move }]);
           const blast = result.effects.find((e) => e.type === "blast");
           assert.deepEqual({ x: blast.x, y: blast.y }, end);
@@ -693,32 +725,49 @@ test("each aimed skill follows first contact or clips by travel, independently o
   }
 });
 
-test("guides respect deck collisions, Drill, Polar Drift's portal and off-screen endpoints", async () => {
+test("visual guides pass over obstacles, players and mines while physics still collides", async () => {
   const { aimGuide, markerPosition } = await vite.ssrLoadModule(
     "/apps/web/src/games/tank/guide.ts",
   );
-  const arena = level(["ranger"], "drift");
-  const p = arena.players[0];
-  arena.ground.push({ x: 455, y: 408, w: 30, h: 180, solid: false });
+  // Wall/deck collision does not stop the visual guide, while trajectory stops.
+  const drift = level(["ranger"], "drift");
+  const p = drift.players[0];
+  drift.ground.push({ x: 455, y: 408, w: 30, h: 180, solid: false });
+  drift.players.push({ ...p, id: "B", x: 520, y: 564, hp: 100 });
+  drift.mines = [{ x: 490, y: 500 }];
   const move = { slot: 1, angle: 24, power: 1 };
-  const close = aimGuide(arena, p, move);
-  assert.equal(close.clipped, false);
-  assert.ok(close.end.x < 460);
-  const mine = { ...close.end, x: close.end.x + 18 };
-  const marker = markerPosition(close, { ...arena, mines: [mine] }, 1);
-  assert.ok(Math.hypot(marker.x - mine.x, marker.y - mine.y) > 50);
-  assert.ok(aimGuide(arena, p, { ...move, slot: 3 }).end.x > 650);
-  const high = aimGuide(arena, p, { ...move, angle: 90 });
-  assert.equal(high.clipped, true);
+  const missile = aimGuide(drift, p, move);
+  const drill = aimGuide(drift, p, { ...move, slot: 3 });
+  assert.ok(missile.end.x > 650);
+  assert.deepEqual(missile.end, drill.end);
+  assert.ok(trajectory(drift, p, move).at(-1).x < 460);
+  assert.ok(trajectory(drift, p, { ...move, slot: 3 }).at(-1).x < 540);
+  // Marker stays directly at guide.end without shifting off players or mines.
+  assert.deepEqual(markerPosition(missile), missile.end);
+  // High shot stays above the top edge without pinning marker.y.
+  const high = aimGuide(drift, p, { ...move, angle: 90 });
   assert.ok(high.end.y < 0);
-  assert.equal(markerPosition(high, arena, 1).y, high.end.y);
+  assert.equal(markerPosition(high).y, high.end.y);
+  // Polar Drift wraps cleanly through the portal seam.
   p.x = 85;
-  const wrap = aimGuide(arena, p, { ...move, angle: 155 });
-  assert.ok(wrap.clipped && wrap.end.x > 810 && wrap.end.x < 850);
+  const wrap = aimGuide(drift, p, { ...move, angle: 155 });
+  assert.ok(wrap.end.x > 810 && wrap.end.x < 850);
   assert.ok(wrap.dots.every((d) => d.x < 100 || d.x > 820));
-  const near = aimGuide(arena, p, { ...move, angle: -89 });
-  assert.equal(near.clipped, false);
-  assert.notDeepEqual(markerPosition(near, arena, 1), near.end);
+  // Ember Ridge continues past the side wall without teleporting across the map.
+  const ridge = level(["ranger"], "ridge");
+  const rp = ridge.players[0];
+  rp.x = 85;
+  const pastWall = aimGuide(ridge, rp, { slot: 1, angle: 180, power: 1 });
+  assert.ok(pastWall.end.x < 0);
+  assert.ok(pastWall.dots.every((d) => d.x < 85));
+  const wallHit = trajectory(ridge, rp, { slot: 1, angle: 180, power: 1 }).at(
+    -1,
+  );
+  assert.ok(wallHit.x > -10 && wallHit.x < 7);
+  // Low downward shot ignores the floor visually but still collides in flightPath.
+  const near = aimGuide(drift, p, { ...move, angle: -89, power: 0.5 });
+  assert.ok(near.end.y > 600);
+  assert.deepEqual(markerPosition(near), near.end);
 });
 
 test("the barrel eases through the angle seam and the first attack dot follows its tip", async () => {
@@ -1264,11 +1313,11 @@ test("fine drag eases into a full swipe and visual power settles at the same rat
     };
     const aim = (d) => drag(g, -4 - d * width, 0).angle;
     assert.equal(aim(0), 0);
-    assert.ok(aim(0.005) > 0 && aim(0.005) < 0.4);
+    assert.ok(aim(0.005) > 1 && aim(0.005) < 2);
     assert.ok(
-      Math.abs(aim(0.08) - aim(0.079) - (aim(0.081) - aim(0.08))) < 0.03,
+      Math.abs(aim(0.04) - aim(0.039) - (aim(0.041) - aim(0.04))) < 0.03,
     );
-    assert.equal(aim(0.2), 90);
+    assert.equal(aim(0.2), 97.2);
   }
   const one = easePower(0.2, 0.85, 32);
   const two = easePower(easePower(0.2, 0.85, 16), 0.85, 16);
@@ -1371,20 +1420,19 @@ test("aim guides continue past the viewport top edge and re-enter without fake e
       const view = framing(w, h, limit);
       // Steep non-returning shot stays off-screen instead of pinning its icon.
       const steep = aimGuide(arena, p, { slot: 1, angle: 90, power: 1 });
-      assert.equal(steep.clipped, true);
       assert.ok(steep.end.y < view.sky);
-      assert.equal(markerPosition(steep, arena, view.size).y, steep.end.y);
+      assert.equal(markerPosition(steep).y, steep.end.y);
       // Curved shot exits above the top edge and descends back into view.
       const curve = aimGuide(arena, p, {
-        slot: 1,
-        angle: map === "ridge" ? 84 : 86,
-        power: 0.75,
+        slot: w < 1000 ? 0 : 1,
+        angle: w < 1000 ? 68 : map === "ridge" ? 84 : 86,
+        power: w < 1000 ? 1 : 0.75,
       });
       assert.ok(curve.dots[0].y > view.sky);
       assert.ok(curve.dots.some((d) => d.y < view.sky));
       assert.ok(curve.dots.at(-1).y > view.sky);
       assert.ok(curve.end.y > view.sky);
-      assert.equal(markerPosition(curve, arena, view.size).y, curve.end.y);
+      assert.equal(markerPosition(curve).y, curve.end.y);
       // Intermediate aim triggers a partial upward pan below maxLift.
       const mid = aimGuide(arena, p, {
         slot: 1,

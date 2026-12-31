@@ -23,7 +23,7 @@ Choose one of the four buttons on the battlefield or press 1–4. Start with the
 
 Left and right arrows adjust direction by one degree. Up and down adjust power by two percentage points. Hold Shift for one tenth of either step. The red crosshair or Enter locks your move for this turn.
 
-The dots follow the selected move to its first expected contact. Salvo shows its center shot and Drill ignores breakable decks. A white ability icon marks nearby contact. A smaller, lighter version means the move continues beyond the dots. The guide stops after 50% of the map width measured along the arc, and may pass above the top edge of the screen and curve back into view without zooming out. It turns green on lock. Bounces, shifting tanks and collapsing terrain can change where you end up. Pulse and Quake show their area around the hull.
+The dotted guide renders above terrain, walls, decks, supplies, mines, tanks and shields as an intentional visual overlay. It does not stop at obstacles or predict exact hits; it ends at a power-scaled limit (up to 50% of the map width) with the selected ability icon, turns green on lock, and compresses its dots smoothly at lower power. High arcs may pass above the top edge of the screen and curve back into view without zooming out. Actual collisions, damage and movement remain unchanged. Pulse and Quake show their area around the hull.
 
 Jump speed decreases with chassis mass. Missile has the same launch speed for all four tanks. The camera pans smoothly upward a short distance for high aims and launches while keeping the map scale and bottom terrain visible.
 
@@ -80,10 +80,10 @@ To add the missing track, run `ffmpeg -i "EuropaIce Extended.wav" -af volume=-2d
 
 ## Checks
 
-| Visual cue                        | Implementation                                                         | Verification                                                                   |
-| --------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Stable short and long dotted arcs | Relative displacement, per-axis dead zones and a local preview         | Tap, restart, cancel, resize, diagonal drag, keyboard and private lock         |
-| Rolling and wall-side contact     | Damped spin, surface friction and mass-aware impulses                  | Wall hit, glancing tackle, roof rest, shell expansion and retraction           |
-| Falling ordnance and rounded cuts | Local flash, material debris, persistent contours and a lower boundary | Overlapping blasts, deck fall, prediction, replay, hibernation and round reset |
+| Visual cue                        | Implementation                                                                                 | Verification                                                                   |
+| --------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Continuous compressed dotted arcs | Relative displacement, per-axis dead zones, ~8% sensitivity boost and direct ballistic overlay | Tap, restart, cancel, resize, diagonal drag, keyboard and private lock         |
+| Rolling and wall-side contact     | Damped spin, surface friction and mass-aware impulses                                          | Wall hit, glancing tackle, roof rest, shell expansion and retraction           |
+| Falling ordnance and rounded cuts | Local flash, material debris, persistent contours and a lower boundary                         | Overlapping blasts, deck fall, prediction, replay, hibernation and round reset |
 
 - Run `node --test tests/games/tank.test.mjs tests/integration/tank.test.mjs` with Node 24 and localhost access. Verify both room modes in separate browser profiles. Refresh after locking, let a deadline pass without a move, check a returning missile, and dismiss the final results in both modes.

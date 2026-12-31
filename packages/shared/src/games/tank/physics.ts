@@ -205,6 +205,30 @@ export function trajectory(arena: Arena, p: Pilot, m: Move) {
   return Array.from(flightPath(arena, p, m, 7));
 }
 
+// Visual overlay path: shares exact launch velocity, gravity, Skip windup
+// and portal wrapping without stopping on walls, decks, floor, tanks or fuses.
+export function* ballisticPath(arena: Arena, p: Pilot, m: Move, stride = 2) {
+  const skill = skillAt(p, m);
+  if (stationary(skill)) return;
+  const b = launch(p, m),
+    wrap = arena.map === "drift";
+  if (skill === "ball") {
+    const growing = { x: p.x, y: p.y, vx: 0, vy: 0 };
+    for (let i = 1; i <= windup; i++) {
+      move(growing, wrap);
+      collide(growing, radius(cage(i), p.rotation), arena, 0.86);
+    }
+    b.x = growing.x;
+    b.y = growing.y;
+    b.vx += growing.vx;
+    b.vy += growing.vy;
+  }
+  for (let i = 0; i < 360; i++) {
+    move(b, wrap);
+    if (i % stride === 0) yield { x: b.x, y: b.y };
+  }
+}
+
 // A renderer can stop consuming the prediction at its own display limit.
 // This never caps the simulation or allocates samples for hidden flight.
 export function* flightPath(arena: Arena, p: Pilot, m: Move, stride = 2) {

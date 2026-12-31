@@ -199,10 +199,10 @@ export function Viewport({
               damage.
             </p>
             <p>
-              A smaller, softer icon means the path continues past the dots. A
-              full-size icon marks the first expected contact. Tanks can move
-              and cover can break. Drag sideways to rotate Mirror. Only the
-              covered side blocks hits during this turn.
+              The dotted guide shows your selected direction and power across
+              the arena; walls, decks, and tanks can still block or deflect it.
+              Shorter moves draw the dots closer together. Drag sideways to
+              rotate Mirror. Only the covered side blocks hits during this turn.
             </p>
             <p>
               Blast beside a grounded mine to knock it toward a rival. It stays
