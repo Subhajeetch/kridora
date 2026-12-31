@@ -2,7 +2,7 @@ import {
   clamp,
   skillAt,
   stationary,
-  flightPath,
+  ballisticPath,
   WIDTH,
   type Arena,
   type Move,
@@ -12,17 +12,21 @@ import {
 } from "@kridora/shared/games/tank";
 import { muzzle, dot, type Brush } from "./art";
 
-// Roughly 30 full-power dots. Measure travel along the curve, including
-// rise and portal crossings.
+// Purposeful upper bound on the visible guide arc (measured from tank center).
 export const guideLength = WIDTH * 0.5;
+// Minimum visible arc travel past the barrel/hull at zero power so short moves
+// stay readable with compressed dot spacing instead of collapsing to 1–3 dots.
+export const minGuideTravel = 148;
 type Aimed = Exclude<Skill, "pulse" | "quake" | "mirror">;
-type GuideDot = Point & { radius: number; opacity: number };
+type GuideDot = Point & { radius: number; stroke: number; opacity: number };
 export type Guide = {
   dots: GuideDot[];
   skill: Aimed;
   end: Point;
   direction: number;
-  clipped: boolean;
+  power: number;
+  spacing: number;
+  wrap: boolean;
 };
 
 // Reserve the top controls with a short sloping shoulder at each end so the
@@ -41,42 +45,56 @@ export function aimGuide(arena: Arena, p: Pilot, aim: Move): Guide | null {
   const skill = skillAt(p, aim);
   if (stationary(skill)) return null;
   const body = skill === "jump" || skill === "ball";
+  const wrap = arena.map === "drift";
+  const power = clamp(aim.power ?? 1, 0, 1);
   const tip = muzzle(p, aim.angle);
-  const spacing = 16 + 6 * (aim.power ?? 1);
-  const dots: GuideDot[] = [];
   const reach = Math.hypot(tip.x - p.x, tip.y - p.y);
+  const start = body ? 52 : reach + 13;
+  // Scale visible reach, dot spacing, dot radius and stroke smoothly with power
+  // so low-power moves contract cleanly without overlapping into a solid blob.
+  const targetLength = Math.min(
+    guideLength,
+    start + minGuideTravel + (guideLength - start - minGuideTravel) * power,
+  );
+  const span = Math.max(1, targetLength - start);
+  const spacing = 12.2 + 13.8 * power;
+  const baseRadius = 3.25 + 2.15 * power;
+  const baseStroke = 1.45 + 0.85 * power;
+  const taper = 0.55 + 0.65 * power;
+  const dots: GuideDot[] = [];
   const angle = (aim.angle * Math.PI) / 180;
-  let next = body ? 52 : reach + 13;
+  let next = start;
   let length = 0,
     direction = -angle;
   let end: Point = { x: p.x, y: p.y };
-  let clipped = false;
-  for (const point of flightPath(arena, p, aim)) {
+  for (const point of ballisticPath(arena, p, aim)) {
     let dx = point.x - end.x;
     // Measure a portal crossing locally, never across the middle of the map.
-    if (Math.abs(dx) > WIDTH / 2) dx -= Math.sign(dx) * WIDTH;
+    if (wrap && Math.abs(dx) > WIDTH / 2) dx -= Math.sign(dx) * WIDTH;
     const dy = point.y - end.y;
     const step = Math.hypot(dx, dy);
     if (!step) continue;
     direction = Math.atan2(dy, dx);
-    const fraction = Math.min(1, (guideLength - length) / step);
+    const fraction = Math.min(1, (targetLength - length) / step);
     const at = (f: number) => ({
-      x: (end.x + dx * f + WIDTH) % WIDTH,
+      x: wrap ? (end.x + dx * f + WIDTH) % WIDTH : end.x + dx * f,
       y: end.y + dy * f,
     });
     const until = length + step * fraction;
     while (next <= until) {
-      const dot = at((next - length) / step);
+      const pointAt = at((next - length) / step);
       // Blend the first few attack dots from the illustrated barrel onto
-      // the physics path. Never offset the predicted contact itself.
+      // the ballistic path without teleporting across non-wrap edges.
       if (!body) {
         const lead = clamp((145 - next) / 85, 0, 1);
         const d = next - reach;
-        const x = (tip.x + d * Math.cos(angle) + WIDTH) % WIDTH;
-        if (Math.abs(x - dot.x) < WIDTH / 2) dot.x += (x - dot.x) * lead;
-        dot.y += (tip.y - d * Math.sin(angle) - dot.y) * lead;
+        const bx = tip.x + d * Math.cos(angle);
+        const x = wrap ? (bx + WIDTH) % WIDTH : bx;
+        if (!wrap || Math.abs(x - pointAt.x) < WIDTH / 2)
+          pointAt.x += (x - pointAt.x) * lead;
+        pointAt.y += (tip.y - d * Math.sin(angle) - pointAt.y) * lead;
       }
-      const f = next / guideLength;
+      const f = clamp((next - start) / span, 0, 1);
       next += spacing;
       // A nearly vertical shot may retrace its ascent. Keep a single row
       // of dots wherever the falling leg overlaps the rising one.
@@ -84,53 +102,29 @@ export function aimGuide(arena: Arena, p: Pilot, aim: Move): Guide | null {
         dy > 0 &&
         dots.some(
           (d) =>
-            Math.abs(d.x - dot.x) < spacing &&
-            Math.hypot(d.x - dot.x, d.y - dot.y) < 0.84 * spacing,
+            Math.abs(d.x - pointAt.x) < spacing &&
+            Math.hypot(d.x - pointAt.x, d.y - pointAt.y) < 0.84 * spacing,
         )
       )
         continue;
       dots.push({
-        ...dot,
-        radius: 5.9 - 1.4 * f * f,
-        opacity: 1 - 0.18 * f * f,
+        ...pointAt,
+        radius: baseRadius - taper * f * f,
+        stroke: baseStroke,
+        opacity: 1 - 0.16 * f * f,
       });
     }
     end = fraction === 1 ? point : at(fraction);
     length = until;
-    if (fraction < 1) {
-      clipped = true;
-      break;
-    }
+    if (fraction < 1) break;
   }
-  return { dots, end, direction, clipped, skill };
+  return { dots, end, direction, power, spacing, wrap, skill };
 }
 
-export function markerPosition(guide: Guide, arena: Arena, zoom: number) {
-  const { end } = guide;
-  const margin = 27 * zoom;
-  // A point-blank contact can be inside the hull. Leave a pip at the
-  // contact and offset just the symbol so it doesn't cover the pilot.
-  // Never clamp y to the viewport top edge so off-screen endpoints clip
-  // naturally instead of pinning a false icon at the screen boundary.
-  let x = clamp(end.x, margin, WIDTH - margin);
-  let y = end.y;
-  const near = arena.players.find(
-    (p) => p.hp && Math.hypot(x - p.x, y - p.y) < 40 + margin,
-  );
-  if (near) {
-    const offset = (x < near.x ? -1 : 1) * (46 + margin);
-    x = near.x + offset;
-    if (x < margin || x > WIDTH - margin) x = near.x - offset;
-    y = Math.min(y, near.y);
-  }
-  // Leave the mine visible when lining up a close blast. The pip still
-  // shows which side of it the shot will hit.
-  const clearance = margin + 24 * zoom;
-  for (const mine of arena.mines) {
-    if (Math.hypot(mine.x - x, mine.y - y) >= clearance) continue;
-    y = mine.y - Math.sqrt(clearance ** 2 - (mine.x - x) ** 2);
-  }
-  return { x, y };
+// Keep the ability symbol at the logical end of the visual guide. Do not push
+// it away from tanks, mines or scenery, and do not pin it to viewport edges.
+export function markerPosition(guide: Guide): Point {
+  return { x: guide.end.x, y: guide.end.y };
 }
 
 // Negative space keeps the loadout silhouettes legible in one ink.
@@ -149,7 +143,17 @@ const silhouettes: Record<Aimed, string> = {
 };
 const shapes = new Map<Aimed, Path2D>();
 
-function icon(c: Brush, { skill, direction, clipped }: Guide, color: string) {
+function drawSilhouette(c: Brush, path: Path2D, color: string) {
+  c.strokeStyle = "#0b1327e6";
+  c.lineWidth = 3;
+  c.lineJoin = "round";
+  c.lineCap = "round";
+  c.stroke(path);
+  c.fillStyle = color;
+  c.fill(path, "evenodd");
+}
+
+function icon(c: Brush, { skill, direction }: Guide, color: string) {
   let path = shapes.get(skill);
   if (!path) {
     path = new Path2D(silhouettes[skill]);
@@ -158,19 +162,14 @@ function icon(c: Brush, { skill, direction, clipped }: Guide, color: string) {
   if (skill === "drill" || skill === "missile") c.rotate(direction);
   if (skill === "jump" && Math.cos(direction) < 0) c.scale(-1, 1);
   if (skill === "ball") c.rotate(-0.56);
-  if (clipped) {
-    c.scale(0.86, 0.86);
-    c.globalAlpha = 0.88;
-  }
   const px = c.canvas.width / WIDTH;
   c.shadowColor = "#0b1327cc";
   c.shadowBlur = 4 * px;
   c.shadowOffsetY = 2 * px;
-  c.fillStyle = color;
-  c.fill(path, "evenodd");
+  drawSilhouette(c, path, color);
   if (skill === "ball") {
     c.scale(1, -1);
-    c.fill(path, "evenodd");
+    drawSilhouette(c, path, color);
   }
 }
 
@@ -180,37 +179,24 @@ export function paintGuide(
   marker: Point,
   zoom: number,
   locked: boolean,
-  supplies: Point[],
-  labels: Point[],
 ) {
   const color = locked ? "#baff63" : "#fff";
-  const { end } = guide;
   const dotScale = Math.min(zoom, 1.4);
+  const innerClear = 21 * zoom;
+  const outerClear = 34 * zoom;
   c.save();
   for (const p of guide.dots) {
-    if (
-      supplies.some(
-        (item) =>
-          Math.abs(item.x - p.x) < 27 && Math.abs(item.y + 6 - p.y) < 33,
-      ) ||
-      labels.some(
-        (tag) =>
-          Math.abs(tag.x - p.x) < 54 * zoom &&
-          p.y > tag.y - (locked ? 39 : 22) * zoom &&
-          p.y < tag.y + 20 * zoom,
-      )
-    )
-      continue;
-    if (Math.hypot(p.x - marker.x, p.y - marker.y) < 30 * zoom) continue;
-    c.globalAlpha = p.opacity;
-    dot(c, p.x, p.y, p.radius * dotScale, color, 2.5 * dotScale);
+    let dx = p.x - marker.x;
+    if (guide.wrap && Math.abs(dx) > WIDTH / 2) dx -= Math.sign(dx) * WIDTH;
+    const dist = Math.hypot(dx, p.y - marker.y);
+    if (dist <= innerClear) continue;
+    // Fade the trailing dot smoothly into the icon clearance instead of popping.
+    const fade =
+      dist < outerClear ? (dist - innerClear) / (outerClear - innerClear) : 1;
+    c.globalAlpha = p.opacity * fade;
+    dot(c, p.x, p.y, p.radius * dotScale, color, p.stroke * dotScale);
   }
   c.globalAlpha = 1;
-  if (
-    !guide.clipped &&
-    Math.hypot(marker.x - end.x, marker.y - end.y) > 25 * zoom
-  )
-    dot(c, end.x, end.y, 5 * zoom, color, 2 * zoom);
   c.translate(marker.x, marker.y);
   c.scale(zoom, zoom);
   icon(c, guide, color);

@@ -44,7 +44,6 @@ import {
   projection,
   type Camera,
 } from "./camera";
-import { easePower, turnBarrel } from "./aim";
 import { canopy } from "./shield";
 import { projectile } from "./projectiles";
 import { incoming, paintDrop, paintMine } from "./hazards";
@@ -391,7 +390,6 @@ export function renderer(
   let plannedLift = 0;
   let previousHeight = 0;
   let previousWidth = 0;
-  let previousMs = 0;
 
   return (move: Move, ms: number, offset: number) => {
     const clock = ms / 1000;
@@ -412,27 +410,14 @@ export function renderer(
     const clientWidth = c.canvas.clientWidth || width;
     const clientHeight = c.canvas.clientHeight || height;
     const me = arena.players.find((p) => p.id === user);
-    let aim = s.own ?? move;
+    const aim = s.own ?? move;
     const planning =
       !!me?.hp &&
       aim.slot >= 0 &&
       (s.phase === "plan" || (!!s.own && elapsed < 0));
     if (planning || (film && me?.hp && s.own)) {
-      const skill = skillAt(me, aim);
-      if (
-        !reduced &&
-        !s.own &&
-        previousAim &&
-        previousAim.slot === aim.slot &&
-        (skill === "mirror" || !stationary(skill))
-      ) {
-        aim = {
-          ...aim,
-          angle: turnBarrel(previousAim.angle, aim.angle, ms - previousMs),
-          power: easePower(previousAim.power, aim.power, ms - previousMs),
-        };
-      }
-      previousMs = ms;
+      // Display the exact current selection immediately on the next rendered
+      // frame so dragging has zero easing lag and lock never jumps.
       const aimChanged =
         previousAim?.angle !== aim.angle ||
         previousAim.power !== aim.power ||
@@ -588,7 +573,6 @@ export function renderer(
     if (!frame)
       for (const m of arena.mines)
         paintMine(c, m, ground, reduced ? 0 : clock, objectZoom);
-    // Reserve names above the hull before drawing dots behind them.
     const labels = arena.players.flatMap((p) => {
       const pose = frame?.tanks.find((t) => t.id === p.id);
       const hp = pose?.hp ?? p.hp;
@@ -614,33 +598,6 @@ export function renderer(
         },
       ];
     });
-    if (planning) {
-      const skill = skillAt(me, aim);
-      if (path) {
-        const marker = markerPosition(path, arena, size);
-        for (const tag of labels) {
-          if (
-            Math.abs(tag.x - marker.x) < 70 * zoom &&
-            Math.abs(tag.y - marker.y) < 36 * zoom
-          )
-            marker.y = tag.y - 40 * zoom;
-        }
-        paintGuide(c, path, marker, size, !!s.own, arena.supplies, labels);
-      } else if (skill === "pulse" || skill === "quake") {
-        const r = areaRadius[skill];
-        c.save();
-        c.setLineDash([10, 9]);
-        dot(c, me.x, me.y, r, skill === "pulse" ? "#39ffde19" : "#ff9d301a");
-        c.strokeStyle = s.own
-          ? "#baff63"
-          : skill === "pulse"
-            ? "#83ffea"
-            : "#ffce62";
-        c.lineWidth = 3;
-        c.stroke();
-        c.restore();
-      }
-    }
     for (const { p, pose, hp } of labels) {
       const { x, y } = pose ?? p;
       const order = replay?.orders.find((o) => o.id === p.id);
@@ -713,6 +670,27 @@ export function renderer(
             ? Math.max(0, 1 - (elapsed - contact.time) / 0.21)
             : 0;
         canopy(c, x, y, shield, !preview, preview && !!s.own, flash);
+      }
+    }
+    // Render the visual guide above terrain, walls, decks, supplies, mines,
+    // tanks and shields so it reads cleanly as an intentional planning overlay.
+    if (planning) {
+      const skill = skillAt(me, aim);
+      if (path) {
+        paintGuide(c, path, markerPosition(path), size, !!s.own);
+      } else if (skill === "pulse" || skill === "quake") {
+        const r = areaRadius[skill];
+        c.save();
+        c.setLineDash([10, 9]);
+        dot(c, me.x, me.y, r, skill === "pulse" ? "#39ffde19" : "#ff9d301a");
+        c.strokeStyle = s.own
+          ? "#baff63"
+          : skill === "pulse"
+            ? "#83ffea"
+            : "#ffce62";
+        c.lineWidth = 3;
+        c.stroke();
+        c.restore();
       }
     }
     for (const { p, hp, x, y, above } of labels) {

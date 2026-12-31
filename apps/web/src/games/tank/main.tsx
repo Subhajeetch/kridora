@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type PointerEvent,
+  type RefObject,
 } from "react";
 import {
   ArrowLeft,
@@ -177,13 +178,15 @@ function Chat() {
 }
 function Field({
   s,
-  move,
+  slot,
+  moveRef,
   aim,
   mirror,
   play,
 }: {
   s: TankView;
-  move: Move;
+  slot: number;
+  moveRef: RefObject<Move>;
   aim?: (m: Move) => void;
   mirror: boolean;
   play: Play;
@@ -191,7 +194,6 @@ function Field({
   const { userId } = useInGameRoom();
   const { clockOffset } = useRealtime();
   const canvas = useRef<HTMLCanvasElement>(null);
-  const current = useRef(move);
   const offset = useRef(clockOffset);
   useLayoutEffect(() => {
     offset.current = clockOffset;
@@ -206,11 +208,8 @@ function Field({
     if (el?.hasPointerCapture(g.id)) el.releasePointerCapture(g.id);
   }, []);
   const enabled = !!aim;
-  useLayoutEffect(() => () => release(), [release, enabled, s.turn, move.slot]);
+  useLayoutEffect(() => () => release(), [release, enabled, s.turn, slot]);
 
-  useLayoutEffect(() => {
-    current.current = move;
-  }, [move]);
   useLayoutEffect(() => {
     const element = canvas.current!;
     function resize() {
@@ -237,12 +236,12 @@ function Field({
     const draw = renderer(ctx, s, userId, play, cursor.current);
     let id = 0;
     function frame(ms: number) {
-      draw(current.current, ms, offset.current);
+      draw(moveRef.current, ms, offset.current);
       id = requestAnimationFrame(frame);
     }
     id = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(id);
-  }, [s, userId, play]);
+  }, [s, userId, play, moveRef]);
   function pointer(e: PointerEvent<HTMLCanvasElement>) {
     const g = gesture.current;
     if (
@@ -256,12 +255,9 @@ function Field({
     if (document.querySelector('dialog[open], [aria-modal="true"]'))
       return release();
     const next = drag(g, e.clientX, mirror ? g.y : e.clientY);
-    if (
-      next.angle === current.current.angle &&
-      next.power === current.current.power
-    )
-      return;
-    current.current = next;
+    const current = moveRef.current;
+    if (next.angle === current.angle && next.power === current.power) return;
+    moveRef.current = next;
     aim(next);
   }
   return (
@@ -294,7 +290,7 @@ function Field({
           y: e.clientY,
           width,
           height,
-          start: current.current,
+          start: moveRef.current,
         };
       }}
       onPointerMove={pointer}
@@ -317,42 +313,67 @@ function Battle({
   seconds,
 }: Panel & { seconds: number }) {
   const opening = s.settings.map === "ridge" ? 18 : 24;
-  const [choice, set] = useState<Move>(() => ({
-    angle: (me?.x ?? 0) < 720 ? opening : 180 - opening,
+  const initialAngle = (me?.x ?? 0) < 720 ? opening : 180 - opening;
+  const [selectedSlot, setSlot] = useState(1);
+  // Keep angle and power in a ref so pointer drags never trigger React
+  // re-renders, while lock() always commits the exact displayed selection.
+  const moveRef = useRef<Move>({
+    angle: initialAngle,
     slot: 1,
     power: 0.75,
-  }));
+  });
   const usable = (i: number) => !!me && !me.cool[i] && !me.frozen.includes(i);
-  const move =
-    s.own ??
-    (usable(choice.slot)
-      ? choice
-      : { ...choice, slot: [1, 0, 2, 3].find(usable) ?? -1 });
+  const slot = s.own
+    ? s.own.slot
+    : usable(selectedSlot)
+      ? selectedSlot
+      : ([1, 0, 2, 3].find(usable) ?? -1);
+  const move: Move = s.own ?? {
+    angle: initialAngle,
+    slot,
+    power: 0.75,
+  };
+  useLayoutEffect(() => {
+    moveRef.current = s.own ?? { ...moveRef.current, slot };
+  }, [s.own, slot]);
   const active =
     !!me?.hp && s.phase === "plan" && !s.own && !busy && seconds > 0;
-  const skill = active && move.slot >= 0 ? skillAt(me, move) : null;
+  const skill = active && slot >= 0 ? skillAt(me, move) : null;
   const mirror = skill === "mirror";
-  const directional = skill && (mirror || !stationary(skill));
-  const lastCue = useRef(choice);
-  const aim = (m: Move) => {
-    if (
-      Math.abs(lastCue.current.angle - m.angle) >= 3 ||
-      Math.abs(lastCue.current.power - m.power) >= 0.04
-    ) {
-      play("aim");
-      lastCue.current = m;
-    }
-    set(m);
-  };
-  const choose = (slot: number) => {
-    if (!active || !usable(slot)) return;
-    play("select");
-    set({ ...move, slot });
-  };
-  function lock() {
-    if (active && move.slot >= 0)
-      void send({ type: "lock", turn: s.turn, ...move });
-  }
+  const directional = !!skill && (mirror || !stationary(skill));
+  const lastCue = useRef<Move>({
+    angle: initialAngle,
+    slot: 1,
+    power: 0.75,
+  });
+  const aim = useCallback(
+    (m: Move) => {
+      moveRef.current = m;
+      if (
+        Math.abs(lastCue.current.angle - m.angle) >= 3 ||
+        Math.abs(lastCue.current.power - m.power) >= 0.04
+      ) {
+        play("aim");
+        lastCue.current = m;
+      }
+    },
+    [play],
+  );
+  const choose = useCallback(
+    (nextSlot: number) => {
+      if (!active || !me || me.cool[nextSlot] || me.frozen.includes(nextSlot))
+        return;
+      play("select");
+      moveRef.current = { ...moveRef.current, slot: nextSlot };
+      setSlot(nextSlot);
+    },
+    [active, me, play],
+  );
+  const lock = useCallback(() => {
+    const current = moveRef.current;
+    if (active && current.slot >= 0)
+      void send({ type: "lock", turn: s.turn, ...current });
+  }, [active, send, s.turn]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
@@ -379,18 +400,23 @@ function Battle({
         const vertical =
           e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
         aim(
-          adjust(move, horizontal * step, mirror ? 0 : vertical * step * 0.02),
+          adjust(
+            moveRef.current,
+            horizontal * step,
+            mirror ? 0 : vertical * step * 0.02,
+          ),
         );
       }
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  });
+  }, [active, aim, choose, directional, lock, mirror]);
   return (
     <>
       <Field
         s={s}
-        move={move}
+        slot={slot}
+        moveRef={moveRef}
         aim={directional ? aim : undefined}
         mirror={mirror}
         play={play}

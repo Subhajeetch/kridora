@@ -20,20 +20,24 @@ export function adjust(start: Move, degrees: number, power: number): Move {
 }
 
 // Measure displacement in CSS viewport fractions. Independent dead zones
-// reject finger jitter and a soft knee gives precision near the anchor.
+// reject finger jitter while a gentler knee preserves small-drag control
+// without making initial movement feel sluggish.
 function axis(delta: number, extent: number) {
   const d = Math.max(0, Math.abs(delta) - 4) / extent;
-  // Match both the value and the slope at either end of the fine
-  // adjustment region, so crossing it never changes speed abruptly.
-  const t = Math.min(1, d / 0.08);
-  return Math.sign(delta) * d * t * (2 - t);
+  const t = Math.min(1, d / 0.04);
+  // C1-continuous blend from 0.45x fine slope into full linear response.
+  return Math.sign(delta) * d * (0.45 + 0.55 * t * (2 - t));
 }
+
+// ~8% higher sensitivity than the original 450 deg / 2.2 power response.
+export const angleSensitivity = 486;
+export const powerSensitivity = 2.376;
 
 export function drag(g: Gesture, x: number, y: number) {
   return adjust(
     g.start,
-    axis(g.x - x, g.width) * 450,
-    axis(g.y - y, g.height) * 2.2,
+    axis(g.x - x, g.width) * angleSensitivity,
+    axis(g.y - y, g.height) * powerSensitivity,
   );
 }
 
