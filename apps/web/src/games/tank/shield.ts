@@ -1,0 +1,63 @@
+import { shieldHalfArc, shieldRadius } from "@kridora/shared/games/tank";
+import { dot, glow, ink, line, poly, type Brush } from "./art";
+
+export function canopy(
+  c: Brush,
+  x: number,
+  y: number,
+  angle: number,
+  active: boolean,
+  locked: boolean,
+  flash: number,
+) {
+  c.save();
+  c.translate(x, y);
+  c.rotate((-angle * Math.PI) / 180);
+  const r = shieldRadius;
+  const arc = shieldHalfArc;
+  const tint = active ? "#ad99ff" : "#c7d1dd";
+  const rim = active ? "#f5eaff" : locked ? "#baff63" : "#f3f6fd";
+  const fill = c.createRadialGradient(0, 0, r - 23, 0, 0, r);
+  fill.addColorStop(0, tint + "00");
+  fill.addColorStop(0.7, tint + (active ? "85" : "55"));
+  fill.addColorStop(1, tint + (active ? "ee" : "ad"));
+  c.beginPath();
+  c.arc(0, 0, r, -arc, arc);
+  c.arc(0, 0, r - 23, arc, -arc, true);
+  c.fillStyle = fill;
+  c.fill();
+  function band(
+    radius: number,
+    from: number,
+    to: number,
+    color: string,
+    width: number,
+  ) {
+    c.beginPath();
+    c.arc(0, 0, radius, from, to);
+    c.strokeStyle = color;
+    c.lineWidth = width;
+    c.stroke();
+  }
+  band(r, -arc, arc, ink, 8);
+  band(r, -arc, arc, active ? "#8161fa" : tint, 5);
+  for (let i = -2; i <= 2; i++) {
+    const a = i * arc * 0.4;
+    band(r, a - 0.19, a + 0.19, rim, 2.6);
+    band(r - 7, a - 0.16, a + 0.16, active ? "#ebd6ff" : "#ecf3ffab", 1.8);
+  }
+  for (const sign of [-1, 1]) {
+    const dx = Math.cos(arc),
+      dy = sign * Math.sin(arc);
+    line(c, [(r - 10) * dx, (r - 10) * dy, r * dx, r * dy], ink, 6);
+    dot(c, r * dx, r * dy, 4, rim, 2);
+  }
+  poly(c, [r - 7, 0, r, -9, r + 9, 0, r, 9], rim, 2.5);
+  dot(c, r, 0, 3, active ? "#704af6" : ink);
+  if (flash > 0) {
+    c.globalAlpha = flash;
+    band(r, -arc, arc, "#fff", 9);
+    glow(c, r, 0, 39, "#fff4ff");
+  }
+  c.restore();
+}

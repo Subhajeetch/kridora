@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { bombAudio } from "./bombAudio";
 import { useGameAudio } from "../hooks";
 import {
   clamp,
@@ -137,6 +138,7 @@ export function useMixer() {
     ctx: AudioContext;
     master: GainNode;
     music: ReturnType<typeof soundtrack>;
+    bombs: ReturnType<typeof bombAudio>;
     buffers: Map<string, AudioBuffer>;
     last: Map<string, number>;
   } | null>(null);
@@ -157,7 +159,8 @@ export function useMixer() {
     master.connect(limiter);
     limiter.connect(output).connect(ctx.destination);
     const music = soundtrack(ctx, limiter);
-    mixer.current = { ctx, master, music, buffers, last: new Map() };
+    const bombs = bombAudio(ctx, master);
+    mixer.current = { ctx, master, music, bombs, buffers, last: new Map() };
     function visibility() {
       output.gain.setTargetAtTime(
         document.hidden ? 0 : 1,
@@ -293,8 +296,7 @@ export function useMixer() {
         sweep(1620, 220, 0.97, 0.12, 0, "triangle");
         sweep(1390, 170, 0.86, 0.08, 0.14);
       } else if (hazard === "bomb") {
-        sweep(750, 290, 0.67, 0.13);
-        sweep(1120, 420, 0.64, 0.09, 0.09, "triangle");
+        m.bombs.fall(now, amount);
       } else {
         for (let i = 0; i < 3; i++)
           sweep(980 - i * 170, 280, 0.18, 0.13, i * 0.14, "triangle");
@@ -309,8 +311,7 @@ export function useMixer() {
       sweep(290, 80, 0.12, 0.24 * weight, 0, "triangle");
       sweep(580, 1090, 0.09, 0.085 * weight, 0.048);
     } else if (cue === "bounce" && hazard === "bomb") {
-      sweep(430, 125, 0.18, 0.21 * weight);
-      sweep(1420, 1310, 0.093, 0.075 * weight, 0.006, "triangle");
+      m.bombs.hit(now, amount);
     } else if (cue === "bounce" || cue === "ball") {
       sweep(186, 65, 0.19, 0.34 * weight);
       sweep(910, 320, 0.056, 0.12, 0, "triangle");
@@ -325,7 +326,11 @@ export function useMixer() {
       sweep(720, 180, 0.22, 0.13);
       sweep(190, 910, 0.26, 0.1, 0.09);
     }
-    if (cue === "mirror" || cue === "reflect") {
+    if (cue === "block" || cue === "reflect") {
+      sweep(1450, 430, 0.16, 0.17, 0, "triangle");
+      sweep(630, cue === "reflect" ? 1690 : 860, 0.24, 0.15, 0.025);
+    }
+    if (cue === "mirror") {
       sweep(220, 1040, 0.49, 0.26);
       sweep(545, 1640, 0.38, 0.1, 0.046, "triangle");
     }

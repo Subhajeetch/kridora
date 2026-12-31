@@ -66,7 +66,7 @@ export const skills: Record<
   },
   mirror: {
     name: "Mirror",
-    tip: "Send incoming missiles back to their source.",
+    tip: "Drag sideways to guard one side for this turn. Bounce shots back.",
     cool: 2,
   },
   mine: {
@@ -216,11 +216,7 @@ export function deploy(arena: Arena, offset: number) {
   if (n % 2) spots[n - 1] = [720, 326];
   arena.ground = terrain(arena.map);
   arena.mines = [];
-  arena.supplies = [
-    { x: 720, y: 190, type: "repair" },
-    { x: 348, y: 315, type: "frost" },
-    { x: 1092, y: 315, type: "venom" },
-  ];
+  arena.supplies = [];
   arena.players.forEach((p, i) => {
     const [x, y] = spots[(offset + i) % n]!;
     Object.assign(p, {

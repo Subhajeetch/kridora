@@ -1,4 +1,4 @@
-import type { Chassis } from "@kridora/shared/games/tank";
+import type { Chassis, Pilot } from "@kridora/shared/games/tank";
 export type Brush = CanvasRenderingContext2D;
 type Paint = string | CanvasGradient;
 export const ink = "#101c2b";
@@ -103,6 +103,31 @@ function wheel(c: Brush, x: number, y: number, r: number, hue: string) {
   dot(c, x, y, r * 0.46, hue, 1);
   dot(c, x, y, r * 0.22, ink);
 }
+const barrel = { ranger: 72, skip: 65, aegis: 56, forge: 57 };
+export const tankScale = 0.72;
+
+// World-space counterpart of the mirrored, hull-relative pivot in machine().
+// The sub-pixel idle bob stays cosmetic so it never shakes the guide.
+export function muzzle(p: Pilot, angle: number) {
+  const a = (angle * Math.PI) / 180;
+  const x = p.facesLeft ? -3 : 3;
+  const length = barrel[p.kind] + 7;
+  return {
+    x:
+      p.x +
+      tankScale *
+        (x * Math.cos(p.rotation) +
+          12 * Math.sin(p.rotation) +
+          length * Math.cos(a)),
+    y:
+      p.y +
+      tankScale *
+        (x * Math.sin(p.rotation) -
+          12 * Math.cos(p.rotation) -
+          length * Math.sin(a)),
+  };
+}
+
 export function machine(
   c: Brush,
   kind: Chassis,
@@ -214,7 +239,7 @@ export function machine(
   c.save();
   c.translate(3, -11);
   c.rotate((-(left ? 180 - angle : angle) * Math.PI) / 180);
-  const len = heavy ? 57 : light ? 65 : guard ? 56 : 72,
+  const len = barrel[kind],
     r = heavy ? 9 : guard ? 7 : 5;
   rect(c, 0, -r, len, r * 2, steel, 2, 2.8);
   rect(c, 16, -r - 3, heavy ? 28 : 20, r * 2 + 6, low, 2, 2.4);

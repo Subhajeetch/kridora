@@ -3,7 +3,6 @@ import {
   FLOOR,
   contours,
   type Terrain,
-  type Arena,
 } from "@kridora/shared/games/tank";
 import { dot, glow, grad, ink, line, poly, rect, type Brush } from "./art";
 function pine(c: Brush, x: number, y: number, h: number, color: string) {
@@ -40,13 +39,13 @@ export function landscape(c: Brush, night: boolean) {
     1480,
     710,
     night
-      ? grad(c, 0, 540, "#10153d", "#284179", "#388dab", "#8de8d5")
-      : grad(c, 0, 540, "#cb534d", "#fe8953", "#ffc577", "#ffdea1"),
+      ? grad(c, 0, 540, "#181d40", "#344977", "#4d8ca7", "#9bdcca")
+      : grad(c, 0, 540, "#bf6056", "#f19163", "#fac587", "#ffdfab"),
   );
   const sunX = night ? 990 : 827,
     sunY = night ? 155 : 184;
-  glow(c, sunX, sunY, 310, night ? "#8eeaff65" : "#ffef86ac");
-  dot(c, sunX, sunY, night ? 58 : 99, night ? "#d4fff4" : "#fff3bc");
+  glow(c, sunX, sunY, 310, night ? "#a0eaff49" : "#ffe7a283");
+  dot(c, sunX, sunY, night ? 58 : 99, night ? "#d8f8f0" : "#fff0c4");
   if (night) {
     for (let i = 0; i < 380; i++)
       dot(c, rnd() * 1440, rnd() * 315, rnd() * 1.4, "#ddffffb0");
@@ -73,8 +72,8 @@ export function landscape(c: Brush, night: boolean) {
           y - 165,
           166,
           "#42ffd000",
-          "#43f5c639",
-          i % 14 === 0 ? "#5effbc88" : "#42ffbc70",
+          "#76dbcb2f",
+          i % 14 === 0 ? "#85f6cd68" : "#68eabe57",
         ),
       );
     }
@@ -114,13 +113,13 @@ export function landscape(c: Brush, night: boolean) {
   for (let layer = 0; layer < 3; layer++) {
     const dark = (
       night
-        ? ["#4282a5", "#37567f", "#273660"]
-        : ["#f28258", "#cb5650", "#963f4b"]
+        ? ["#537f9c", "#405c80", "#2e3e61"]
+        : ["#e88767", "#bf6058", "#914855"]
     )[layer]!;
     const light = (
       night
-        ? ["#6cc1ce", "#5188a7", "#375681"]
-        : ["#ffab67", "#f57850", "#bc4f49"]
+        ? ["#7cbac9", "#5c87a2", "#455c81"]
+        : ["#f8ad78", "#e97e60", "#b85b53"]
     )[layer]!;
     for (let x = -180; x < 1580; x += 130 + rnd() * 160) {
       const base = 470 + layer * 72;
@@ -186,7 +185,7 @@ export function landscape(c: Brush, night: boolean) {
           x + 57,
           y + 51,
         ],
-        night ? "#a0dce2" : "#ffc57f",
+        night ? "#a6d1da" : "#f8c68f",
       );
       for (let i = 1; i < 5; i++)
         poly(
@@ -212,7 +211,7 @@ export function landscape(c: Brush, night: boolean) {
         c,
         260 + layer * 90,
         250,
-        ...(night ? ["#61cdda00", "#76f3ee87"] : ["#ffb76d00", "#ffc07b91"]),
+        ...(night ? ["#61cdda00", "#8ce1dd78"] : ["#ffb76d00", "#f7c18a86"]),
       ),
     );
   }
@@ -377,8 +376,24 @@ export function platform(c: Brush, t: Terrain, ice: boolean, bottom = 660) {
   }
   c.restore();
 }
-export function portals(c: Brush, clock: number, map: Arena["map"]) {
-  if (map !== "drift") return;
+// The solid map ends at x = 0 and WIDTH. Reuse the fixed rock faces as
+// narrow vertical rims behind the two ledges, cached with the sky.
+export function ridgeWalls(c: Brush, height: number) {
+  for (const x of [0, WIDTH]) {
+    c.save();
+    c.translate(x, 0);
+    if (x) c.scale(-1, 1);
+    c.translate(21, 0);
+    c.rotate(Math.PI / 2);
+    c.scale(1, 0.52);
+    panel(c, { x: 0, y: 0, w: height, h: 42, solid: true }, false);
+    c.restore();
+  }
+}
+
+export function portals(c: Brush, clock: number, sky: number) {
+  const top = sky - 2;
+  const height = FLOOR - top;
   for (const x of [0, WIDTH]) {
     c.save();
     c.translate(x, 0);
@@ -386,15 +401,15 @@ export function portals(c: Brush, clock: number, map: Arena["map"]) {
     const edge = c.createLinearGradient(0, 0, 78, 0);
     edge.addColorStop(0, "#a547ffef");
     edge.addColorStop(1, "#8a40ff00");
-    rect(c, 0, 0, 78, 590, edge);
-    rect(c, 0, 0, 5, 590, "#ffbbff");
+    rect(c, 0, top, 78, height, edge);
+    rect(c, 0, top, 5, height, "#ffbbff");
     for (let i = 0; i < 84; i++) {
       const f = (clock * 0.6 + i * 0.286) % 1;
       c.globalAlpha = 1 - f;
       dot(
         c,
         4 + f * ((i % 9) + 2) * 7,
-        (i * 67 + 610 - f * 60) % 590,
+        top + (((i * 67 + 610 - f * 60) % FLOOR) / FLOOR) * height,
         1 + (i % 3),
         "#ffd6ff",
       );

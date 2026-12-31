@@ -1,6 +1,8 @@
 import { emptySchema, gameSettings } from "@kridora/shared";
 import {
   deploy,
+  defeatDelay,
+  eliminationNoticeMs,
   fleet,
   simulate,
   tankActionSchema,
@@ -16,6 +18,7 @@ import { ApiError } from "../lib/errors";
 type Game = Omit<TankView, "own" | "ready" | "warning" | "serverTime"> & {
   orders: Order[];
   nextStrike: number;
+  nextSupply?: number;
   offset: number;
   picks: { id: string; at: number; confirmed: boolean }[];
   active: string[];
@@ -69,20 +72,36 @@ function plan(s: Game, now: number) {
   s.deadline = now + 20000;
   s.orders = [];
   s.replay = null;
-  if (s.session % 3 === 0 && s.arena.supplies.length < 3) {
-    const spots = [
-      [720, 190],
-      [348, 315],
-      [1092, 315],
-      [555, 355],
-      [885, 355],
-    ].filter(([x]) => !s.arena.supplies.some((a) => a.x === x));
-    const [x, y] = spots[random(spots.length)]!;
-    const type: Supply["type"] = (["repair", "frost", "venom"] as const)[
-      random(3)
-    ]!;
-    s.arena.supplies.push({ x: x!, y: y!, type });
-  }
+  // Round one is supply-free. Store the next draw privately so restoring
+  // a room never rerolls it or replaces an unclaimed pickup.
+  if (s.round === 1) return;
+  if (s.session === 1 || s.nextSupply === undefined)
+    s.nextSupply = s.session + 2 + random(3);
+  if (s.session < s.nextSupply || s.arena.supplies.length) return;
+
+  const spots = [
+    { x: 720, y: 190 },
+    { x: 348, y: 315 },
+    { x: 1092, y: 315 },
+    ...(s.arena.map === "ridge"
+      ? [
+          { x: 625, y: 438 },
+          { x: 815, y: 438 },
+        ]
+      : [
+          { x: 555, y: 355 },
+          { x: 885, y: 355 },
+        ]),
+  ].filter(
+    ({ x, y }) =>
+      !s.arena.players.some((p) => p.hp && Math.hypot(p.x - x, p.y - y) < 75) &&
+      !s.arena.mines.some((m) => Math.hypot(m.x - x, m.y - y) < 48),
+  );
+  if (!spots.length) return;
+  const spot = spots[random(spots.length)]!;
+  const types: Supply["type"][] = ["repair", "frost", "venom"];
+  s.arena.supplies.push({ ...spot, type: types[random(types.length)]! });
+  s.nextSupply = s.session + 3 + random(3);
 }
 function resolve(s: Game, now: number) {
   const strike: Strike | null =
@@ -102,10 +121,13 @@ function resolve(s: Game, now: number) {
   s.arena = result.arena;
   s.phase = "play";
   s.replay = replay;
-  s.deadline = replay.start + Math.ceil(result.duration * 1000) + 1300;
   s.eliminated = s.arena.players
     .filter((p) => p.out === s.session)
     .map((p) => p.id);
+  const hold = s.eliminated.length
+    ? defeatDelay * 1000 + 180 + eliminationNoticeMs
+    : 1300;
+  s.deadline = replay.start + Math.ceil(result.duration * 1000) + hold;
 }
 function recap(s: Game, now: number) {
   s.phase = "recap";

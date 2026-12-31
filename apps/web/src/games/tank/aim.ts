@@ -23,7 +23,10 @@ export function adjust(start: Move, degrees: number, power: number): Move {
 // reject finger jitter and a soft knee gives precision near the anchor.
 function axis(delta: number, extent: number) {
   const d = Math.max(0, Math.abs(delta) - 4) / extent;
-  return Math.sign(delta) * d * (0.32 + 0.68 * Math.min(1, d / 0.08));
+  // Match both the value and the slope at either end of the fine
+  // adjustment region, so crossing it never changes speed abruptly.
+  const t = Math.min(1, d / 0.08);
+  return Math.sign(delta) * d * t * (2 - t);
 }
 
 export function drag(g: Gesture, x: number, y: number) {
@@ -32,4 +35,19 @@ export function drag(g: Gesture, x: number, y: number) {
     axis(g.x - x, g.width) * 450,
     axis(g.y - y, g.height) * 2.2,
   );
+}
+
+export function easePower(power: number, target: number, ms: number) {
+  return Math.abs(target - power) < 0.0005
+    ? target
+    : target + (power - target) * Math.exp(-ms / 32);
+}
+
+// Follow the short way through ±180°. Only the display eases. Lock sends
+// the exact input even if it arrives between two animation frames.
+export function turnBarrel(angle: number, target: number, ms: number) {
+  const delta = ((target - angle + 540) % 360) - 180;
+  if (Math.abs(delta) < 0.08) return target;
+  const next = angle + delta * (1 - Math.exp(-ms / 32));
+  return ((next + 540) % 360) - 180;
 }

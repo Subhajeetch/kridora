@@ -9,8 +9,21 @@ type Sound = Pick<Effect, "amount" | "hazard" | "time"> & {
 // track and one bass hit even if all six shells explode on the same step.
 export function replayCues(effects: Effect[]) {
   const events: Sound[] = [];
-  let lastBomb = -1;
+  let lastBomb = -1,
+    lastExit = -1;
   for (const e of effects) {
+    if (e.type === "strike" && e.hazard === "bomb") {
+      // Time the rush to the first actual landing, even on a high shelf.
+      const first = effects.find(
+        (b) => b.time > e.time && b.type === "bounce" && b.hazard === "bomb",
+      );
+      events.push({ ...e, amount: first ? first.time - e.time : 1 });
+      continue;
+    }
+    if (e.type === "destroy") {
+      if (lastExit === e.time) continue;
+      lastExit = e.time;
+    }
     if (e.type === "blast" && e.hazard === "bomb") {
       if (lastBomb === e.time) continue;
       lastBomb = e.time;

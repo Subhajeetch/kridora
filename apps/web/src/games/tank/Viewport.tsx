@@ -14,6 +14,7 @@ import {
 import { useFullscreenElement } from "@/hooks/useFullscreenElement";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useGameAudio, useInGameRoom } from "../hooks";
+import { PresenceToasts } from "./PresenceToasts";
 import css from "./tank.module.css";
 
 type MobileElement = HTMLElement & {
@@ -43,9 +44,11 @@ async function exit() {
 export function Viewport({
   children,
   finished,
+  palette,
 }: {
   children: ReactNode;
   finished: boolean;
+  palette?: Record<string, string>;
 }) {
   const { room, game, onBackToRoom } = useInGameRoom();
   const { toggleMute, isMuted, audio, setMusicVolume, setSfxVolume } =
@@ -53,6 +56,7 @@ export function Viewport({
   const root = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDialogElement>(null);
   const info = useRef<HTMLDialogElement>(null);
+  const backdropDown = useRef(false);
   const fullscreen = !!useFullscreenElement();
   const portrait = useMediaQuery("(orientation: portrait)");
   const [touch] = useState(
@@ -115,55 +119,68 @@ export function Viewport({
           >
             <Ellipsis />
           </button>
-          <dialog className={css.menu} ref={menu} aria-label="Game menu">
-            <button onClick={toggleMute}>
-              {isMuted ? <VolumeX /> : <Volume2 />}Sound {!isMuted && <Check />}
-            </button>
-            <label>
-              Effects
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={Math.round(audio.sfxVolume * 100)}
-                onChange={(e) => setSfxVolume(e.target.valueAsNumber / 100)}
-              />
-            </label>
-            <label>
-              Music
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={Math.round(audio.musicVolume * 100)}
-                onChange={(e) => setMusicVolume(e.target.valueAsNumber / 100)}
-              />
-            </label>
-            {!unsupported && (
+          <PresenceToasts palette={palette} />
+          <dialog
+            className={css.menu}
+            ref={menu}
+            aria-label="Game menu"
+            onPointerDown={(e) => {
+              backdropDown.current = e.target === e.currentTarget;
+            }}
+            onClick={(e) => {
+              if (backdropDown.current && e.target === e.currentTarget) {
+                menu.current?.close();
+              }
+              backdropDown.current = false;
+            }}
+          >
+            <div className={css.menuBody}>
+              <button onClick={toggleMute}>
+                {isMuted ? <VolumeX /> : <Volume2 />}Sound{" "}
+                {!isMuted && <Check />}
+              </button>
+              <label>
+                Effects
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={Math.round(audio.sfxVolume * 100)}
+                  onChange={(e) => setSfxVolume(e.target.valueAsNumber / 100)}
+                />
+              </label>
+              <label>
+                Music
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={Math.round(audio.musicVolume * 100)}
+                  onChange={(e) => setMusicVolume(e.target.valueAsNumber / 100)}
+                />
+              </label>
+              {!unsupported && (
+                <button
+                  onClick={() => {
+                    menu.current?.close();
+                    if (fullscreen) void exit();
+                    else void enter();
+                  }}
+                >
+                  {fullscreen ? <Minimize /> : <Maximize />}
+                  {fullscreen ? "Exit fullscreen" : "Fullscreen"}
+                </button>
+              )}
               <button
                 onClick={() => {
                   menu.current?.close();
-                  if (fullscreen) void exit();
-                  else void enter();
+                  info.current?.showModal();
                 }}
               >
-                {fullscreen ? <Minimize /> : <Maximize />}
-                {fullscreen ? "Exit fullscreen" : "Fullscreen"}
+                <CircleHelp />
+                How to play
               </button>
-            )}
-            <button
-              onClick={() => {
-                menu.current?.close();
-                info.current?.showModal();
-              }}
-            >
-              <CircleHelp />
-              How to play
-            </button>
-            <button onClick={() => menu.current?.close()}>
-              <X />
-              Close
-            </button>
+            </div>
           </dialog>
           <dialog ref={info} className={css.help} aria-label="How to play">
             <button aria-label="Close" onClick={() => info.current?.close()}>
@@ -180,6 +197,17 @@ export function Viewport({
               change power. Hold Shift for fine adjustments. Press Enter or the
               crosshair to lock. From turn 16, every tank takes increasing
               damage.
+            </p>
+            <p>
+              A smaller, softer icon means the path continues past the dots. A
+              full-size icon marks the first expected contact. Tanks can move
+              and cover can break. Drag sideways to rotate Mirror. Only the
+              covered side blocks hits during this turn.
+            </p>
+            <p>
+              Blast beside a grounded mine to knock it toward a rival. It stays
+              armed until contact. From round two, one pickup at a time can
+              appear every 3–5 turns.
             </p>
           </dialog>
         </>
