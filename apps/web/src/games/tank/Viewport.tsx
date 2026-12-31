@@ -48,7 +48,8 @@ export function Viewport({
   finished: boolean;
 }) {
   const { room, game, onBackToRoom } = useInGameRoom();
-  const { toggleMute, isMuted } = useGameAudio();
+  const { toggleMute, isMuted, audio, setMusicVolume, setSfxVolume } =
+    useGameAudio();
   const root = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDialogElement>(null);
   const info = useRef<HTMLDialogElement>(null);
@@ -118,6 +119,26 @@ export function Viewport({
             <button onClick={toggleMute}>
               {isMuted ? <VolumeX /> : <Volume2 />}Sound {!isMuted && <Check />}
             </button>
+            <label>
+              Effects
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={Math.round(audio.sfxVolume * 100)}
+                onChange={(e) => setSfxVolume(e.target.valueAsNumber / 100)}
+              />
+            </label>
+            <label>
+              Music
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={Math.round(audio.musicVolume * 100)}
+                onChange={(e) => setMusicVolume(e.target.valueAsNumber / 100)}
+              />
+            </label>
             {!unsupported && (
               <button
                 onClick={() => {
@@ -155,14 +176,21 @@ export function Viewport({
               </p>
             ))}
             <p>
-              Press 1–4 to switch abilities, use arrows to aim and Enter to
-              lock. From turn 16, every tank takes increasing damage.
+              Press 1–4 to switch abilities. Left and right aim, up and down
+              change power. Hold Shift for fine adjustments. Press Enter or the
+              crosshair to lock. From turn 16, every tank takes increasing
+              damage.
             </p>
           </dialog>
         </>
       )}
       {guard && (
-        <div className={css.guard}>
+        <div
+          className={css.guard}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Landscape play"
+        >
           {portrait && (
             <>
               <RotateCw />

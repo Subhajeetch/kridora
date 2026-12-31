@@ -1,6 +1,5 @@
 import {
   fleet,
-  FLOOR,
   RADIUS,
   WIDTH,
   skillAt,
@@ -12,11 +11,13 @@ import {
   type Point,
   type Replay,
   type Skill,
+  type Strike,
   type Terrain,
 } from "./model";
+import { carve, contact, nearby } from "./terrain";
 
-const HZ = 120,
-  dt = 1 / HZ,
+export const HZ = 120;
+const dt = 1 / HZ,
   gravity = 840;
 export const clamp = (n: number, low: number, high: number) =>
   Math.max(low, Math.min(high, n));
@@ -28,6 +29,9 @@ type Vehicle = Body & {
   shield: boolean;
   spin: number;
   grounded: boolean;
+  resting?: Terrain[];
+  quiet: number;
+  displaced: boolean;
   rotation: number;
 };
 export type Projectile = Body & {
@@ -46,6 +50,7 @@ export type Effect = Point & {
     | "bounce"
     | "slide"
     | "land"
+    | "wall"
     | "reflect"
     | "damage"
     | "pickup"
@@ -55,6 +60,8 @@ export type Effect = Point & {
     | "portal";
   amount: number;
   normal?: Point;
+  hazard?: Strike;
+  target?: string;
 };
 export type Pose = Point & {
   id: string;
@@ -74,7 +81,7 @@ export type Frame = {
 function launch(p: Pilot, move: Move, spread = 0): Body {
   const skill = skillAt(p, move);
   const a = ((move.angle + spread) * Math.PI) / 180;
-  const speed =
+  const maxSpeed =
     skill === "jump"
       ? fleet[p.kind].jump
       : skill === "ball"
@@ -82,6 +89,9 @@ function launch(p: Pilot, move: Move, spread = 0): Body {
         : skill === "bomb" || skill === "mine"
           ? 840
           : 1100;
+  // Old persisted orders predate power and always launched at full speed.
+  // Keep even the shortest toss clear of the breech.
+  const speed = maxSpeed * (0.16 + 0.84 * (move.power ?? 1));
   const x = Math.cos(a),
     y = -Math.sin(a);
   const body = skill === "jump" || skill === "ball";
@@ -102,11 +112,13 @@ function move(b: Body, wrap: boolean) {
   }
   return false;
 }
-function overlap(p: Point, t: Terrain, r: number) {
-  const x = p.x - clamp(p.x, t.x, t.x + t.w),
-    y = p.y - clamp(p.y, t.y, t.y + t.h);
-  return x * x + y * y < r * r;
+function touching(arena: Arena, b: Point, r: number, drill = false) {
+  for (const t of arena.ground) {
+    if ((!drill || t.solid) && nearby(b, t, r) && contact(b, t, r)) return true;
+  }
+  return false;
 }
+
 // Project the circle out along the contact normal, then reflect only inward velocity.
 function collide(b: Body, r: number, world: Arena, elasticity: number) {
   let nxHit = 0,
@@ -124,7 +136,8 @@ function collide(b: Body, r: number, world: Arena, elasticity: number) {
       nxHit = nx;
       nyHit = ny;
     }
-    const delta = -v * (1 + (-v < 55 ? 0 : elasticity));
+    // Suppress the last little rebound rather than repeatedly breaking contact.
+    const delta = -v * (1 + elasticity * clamp((-v - 55) / 100, 0, 1));
     b.vx += delta * nx;
     b.vy += delta * ny;
   }
@@ -132,24 +145,32 @@ function collide(b: Body, r: number, world: Arena, elasticity: number) {
     if (b.x < r) push(1, 0, r - b.x);
     if (b.x > WIDTH - r) push(-1, 0, b.x + r - WIDTH);
   }
+  // Most steps are in open air or resting on one flat. Only recheck
+  // non-flat cuts where a second normal can contact the same circle.
+  let verify = false;
   for (const t of world.ground) {
-    if (!overlap(b, t, r)) continue;
-    const x = b.x - clamp(b.x, t.x, t.x + t.w),
-      y = b.y - clamp(b.y, t.y, t.y + t.h);
-    const d = Math.hypot(x, y);
-    if (d) push(x / d, y / d, r - d);
-    else {
-      const sides = [b.y - t.y, t.y + t.h - b.y, b.x - t.x, t.x + t.w - b.x];
-      const depth = Math.min(...sides);
-      const i = sides.indexOf(depth);
-      push([0, 0, -1, 1][i]!, [-1, 1, 0, 0][i]!, r + depth);
+    if (!nearby(b, t, r)) continue;
+    for (let pass = 0; pass < 4; pass++) {
+      const hit = contact(b, t, r);
+      if (!hit) break;
+      push(hit.nx, hit.ny, hit.depth);
+      if (hit.depth > 0.01 && hit.ny !== -1) verify = true;
+      if (!t.cuts || hit.depth <= 0.01 || hit.ny === -1) break;
     }
   }
   if (grounded && Math.abs(b.vy) < 55) {
-    b.vx *= elasticity > 0.7 ? 0.992 : 0.95;
-    if (Math.abs(b.vx) < 5) b.vx = 0;
+    const tangent = b.vy * nxHit - b.vx * nyHit;
+    const grip = elasticity > 0.7 ? 0.008 : 0.046;
+    const loss =
+      Math.sign(tangent) *
+      Math.min(
+        Math.abs(tangent),
+        Math.abs(tangent) * grip + (elasticity > 0.7 ? 0.2 : 1.35),
+      );
+    b.vx += nyHit * loss;
+    b.vy -= nxHit * loss;
   }
-  return { impulse, grounded, nx: nxHit, ny: nyHit };
+  return { impulse, grounded, nx: nxHit, ny: nyHit, verify };
 }
 
 // A rounded chassis has lower resting energy on its roof or tracks. The
@@ -170,24 +191,44 @@ export function trajectory(arena: Arena, p: Pilot, m: Move) {
   if (stationary(skill)) return path;
   const b = launch(p, m),
     wrap = arena.map === "drift";
-  if (skill === "ball") b.y -= 36 - radius(0, p.rotation);
   let angle = p.rotation;
-  const spin = travelSpin(b.vx, skill);
+  let spin = travelSpin(b.vx, skill);
+  if (skill === "ball") {
+    const growing = { x: p.x, y: p.y, vx: 0, vy: 0 };
+    for (let i = 1; i <= windup; i++) {
+      move(growing, wrap);
+      collide(growing, radius(cage(i), angle), arena, 0.86);
+    }
+    b.x = growing.x;
+    b.y = growing.y;
+    b.vx += growing.vx;
+    b.vy += growing.vy;
+  }
   for (let i = 0; i < 360; i++) {
-    angle += spin * dt * Math.exp(-0.36 * i * dt);
+    spin *= Math.exp(-0.36 * dt);
+    angle += spin * dt;
     const r =
       skill === "jump" || skill === "ball"
-        ? radius(skill === "ball" ? cage(windup + i) : 0, angle)
+        ? radius(skill === "ball" ? cage(windup + i + 1) : 0, angle)
         : skill === "bomb" || skill === "mine"
           ? 10
           : 7;
     move(b, wrap);
     const hit =
       (!wrap && (b.x < r || b.x > WIDTH - r)) ||
-      arena.ground.some(
-        (t) => (t.solid || skill !== "drill") && overlap(b, t, r),
-      ) ||
-      arena.players.some((q) => q !== p && q.hp && distance(q, b) < RADIUS + r);
+      touching(arena, b, r, skill === "drill") ||
+      (skill === "bomb"
+        ? i + 1 >= HZ * 2
+        : arena.players.some(
+            (q) =>
+              q.hp &&
+              (q.id !== p.id ||
+                (skill !== "jump" &&
+                  skill !== "ball" &&
+                  i >= (skill === "mine" ? 22 : 8))) &&
+              distance(q, b) <
+                radius(0, q.rotation) + (skill === "mine" ? 11 : r),
+          ));
     if (hit || i % 7 === 0) path.push({ x: b.x, y: b.y });
     if (hit) break;
   }
@@ -219,6 +260,8 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       spin: 0,
       shield: false,
       grounded: false,
+      quiet: 0,
+      displaced: false,
       rotation: p.rotation,
     }));
   let serial = 0;
@@ -236,30 +279,50 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
   const effects: Effect[] = [];
   let tick = 0,
     strikeAt = 0;
-  const emit = (type: Effect["type"], b: Point, amount = 0, normal?: Point) =>
-    effects.push({ type, x: b.x, y: b.y, amount, normal, time: tick / HZ });
+  const emit = (
+    type: Effect["type"],
+    b: Point,
+    amount = 0,
+    details?: Pick<Effect, "normal" | "hazard" | "target">,
+  ) =>
+    effects.push({
+      type,
+      x: b.x,
+      y: b.y,
+      amount,
+      ...details,
+      time: tick / HZ,
+    });
   function damage(t: Vehicle, n: number) {
     if (!t.p.hp) return;
     const loss = Math.min(t.p.hp, Math.round(n));
     if (!loss) return;
     t.p.hp -= loss;
-    emit("damage", t, loss);
+    emit("damage", t, loss, { target: t.p.id });
     if (!t.p.hp) {
       t.p.out = replay.turn;
       emit("destroy", t);
     }
   }
-  function fracture(b: Point, r: number) {
-    const ground = arena.ground.filter((t) => {
-      if (t.solid || !overlap(b, t, r)) return true;
-      emit("break", { x: t.x + t.w / 2, y: t.y + t.h / 2 }, t.h);
-      return false;
-    });
-    if (ground.length !== arena.ground.length) arena.ground = ground;
+  function fracture(b: Point, r: number, drill = false) {
+    const ground = carve(arena.ground, b, r, arena.map === "drift", drill);
+    if (ground === arena.ground) return;
+    arena.ground = ground;
+    emit("break", b, r);
   }
-  function blast(b: Point, power: number, r: number, except?: Vehicle) {
-    emit("blast", b, r);
-    if (!except || power > 30) fracture(b, r * 0.68);
+  function blast(
+    b: Projectile | Vehicle,
+    power: number,
+    r: number,
+    except?: Vehicle,
+  ) {
+    const kind = "kind" in b ? b.kind : undefined;
+    const hazard =
+      kind === "rocket" || kind === "bomb" || kind === "mine"
+        ? kind
+        : undefined;
+    emit("blast", b, r, { hazard });
+    if (!except || power > 30) fracture(b, Math.min(78, r * 0.44));
     for (const t of tanks) {
       if (!t.p.hp || t === except) continue;
       const d = distance(t, b);
@@ -303,21 +366,33 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       }
     }
   }
-  for (const o of replay.orders) {
-    const t = tanks.find((v) => v.p.id === o.id);
-    if (!t) continue;
+  for (const t of tanks) {
+    const o = replay.orders.find((v) => v.id === t.p.id);
+    if (!o) continue;
     const skill = skillAt(t.p, o);
     if (skill === "pulse") blast(t, 29, 290, t);
     if (skill === "quake") blast(t, 48, 212, t);
   }
+  const restingShots = new Map<Projectile, Terrain[]>();
   // A returning missile retraces a ballistic arc under unchanged gravity.
   function stepShot(s: Projectile) {
     s.age++;
     const wrap = arena.map === "drift";
-    if (move(s, wrap)) emit("portal", s);
+    const settled = restingShots.get(s) === arena.ground;
+    if (!settled && move(s, wrap)) emit("portal", s);
     if (s.kind === "bomb" || s.kind === "mine") {
-      const hit = collide(s, 10, arena, s.kind === "mine" ? 0.18 : 0.59);
-      if (hit.impulse > 100) emit("bounce", s);
+      if (!settled) {
+        const hit = collide(s, 10, arena, s.kind === "mine" ? 0.18 : 0.59);
+        if (hit.grounded && Math.abs(s.vx) < 0.01 && Math.abs(s.vy) < 0.01)
+          restingShots.set(s, arena.ground);
+        if (hit.impulse > 100)
+          emit(
+            "bounce",
+            { x: s.x - 10 * hit.nx, y: s.y - 10 * hit.ny },
+            hit.impulse,
+            { normal: { x: hit.nx, y: hit.ny }, hazard: s.kind },
+          );
+      }
       if (
         s.kind === "bomb"
           ? s.age >= s.fuse
@@ -346,12 +421,12 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     }
     if (
       s.kind === "drill" &&
-      arena.ground.some((t) => !t.solid && overlap(s, t, 8))
+      arena.ground.some((t) => !t.solid && contact(s, t, 8))
     )
-      fracture(s, 25);
+      fracture(s, 25, true);
     const hit =
       (!wrap && (s.x < 7 || s.x > WIDTH - 7)) ||
-      arena.ground.some((t) => overlap(s, t, 7)) ||
+      touching(arena, s, 7) ||
       tanks.some(
         (t) =>
           t.p.hp &&
@@ -397,21 +472,26 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     let dx = b.x - a.x;
     if (arena.map === "drift" && Math.abs(dx) > WIDTH / 2)
       dx -= Math.sign(dx) * WIDTH;
-    const dy = b.y - a.y,
-      d = Math.hypot(dx, dy);
+    const dy = b.y - a.y;
+    if (Math.abs(dx) > 77 || Math.abs(dy) > 77) {
+      if (contacts.size) contacts.delete(key);
+      return false;
+    }
+    const d = Math.hypot(dx, dy);
     const ra = radius(a.shell, a.rotation),
       rb = radius(b.shell, b.rotation);
     if (d >= ra + rb) {
-      if (d > ra + rb + 1) contacts.delete(key);
-      return;
+      if (d > ra + rb + 5) contacts.delete(key);
+      return false;
     }
     const nx = d ? dx / d : 1,
       ny = d ? dy / d : 0;
     const ma = 1 / fleet[a.p.kind].mass,
       mb = 1 / fleet[b.p.kind].mass;
     const v = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
-    const impulse =
-      (Math.max(0, v) * (a.shell || b.shell ? 1.94 : 1.38)) / (ma + mb);
+    const restitution =
+      (a.shell || b.shell ? 0.94 : 0.42) * clamp((v - 32) / 100, 0, 1);
+    const impulse = (Math.max(0, v) * (1 + restitution)) / (ma + mb);
     const depth = (ra + rb - d) / (ma + mb);
     // Tangential friction couples linear and angular momentum on a glancing hit.
     const slip =
@@ -433,12 +513,17 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     a.vy -= ny * impulse * ma;
     b.vx += nx * impulse * mb;
     b.vy += ny * impulse * mb;
-    if (contacts.has(key)) return;
+    a.resting = b.resting = undefined;
+    a.displaced = b.displaced = true;
+    if (contacts.has(key)) return depth > 0.04;
     contacts.add(key);
     if (v > 65 || a.shell || b.shell)
-      emit("hit", { x: a.x + nx * ra, y: a.y + ny * ra }, v, { x: nx, y: ny });
+      emit("hit", { x: a.x + nx * ra, y: a.y + ny * ra }, v, {
+        normal: { x: nx, y: ny },
+      });
     if (a.shell) damage(b, 24);
     if (b.shell) damage(a, 24);
+    return true;
   }
   function sample() {
     record?.({
@@ -459,7 +544,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
   }
   function airStrike() {
     strikeAt = tick;
-    emit("strike", { x: WIDTH / 2, y: 95 });
+    emit("strike", { x: WIDTH / 2, y: 95 }, 0, { hazard: replay.strike! });
     const n = replay.strike === "rocket" ? 9 : replay.strike === "bomb" ? 6 : 4;
     for (let i = 0; i < n; i++)
       shots.push({
@@ -481,6 +566,15 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     for (const t of tanks) {
       if (!t.p.hp) continue;
       const ball = launches.get(t);
+      if (t.resting) {
+        if (t.resting === arena.ground && !t.vx && !t.vy && !t.spin) continue;
+        t.resting = undefined;
+        t.quiet = 0;
+      }
+      const oldX = t.x,
+        oldY = t.y,
+        oldRotation = t.rotation,
+        oldShell = t.shell;
       if (ball) {
         t.shell = cage(tick);
         if (tick === windup + 1) {
@@ -498,9 +592,23 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       t.spin = clamp(t.spin * Math.exp(-0.36 * dt), -19, 19);
       t.rotation += t.spin * dt;
       if (move(t, arena.map === "drift")) emit("portal", t);
-      const r = radius(t.shell, t.rotation);
+      let r = radius(t.shell, t.rotation);
       const hit = collide(t, r, arena, t.shell ? 0.86 : 0.25);
       t.grounded = hit.grounded;
+      // In a narrow gap rotation or shell growth can require more space
+      // than is available. Stop that motion at the last admissible pose.
+      if (hit.verify && touching(arena, t, r - 0.08)) {
+        t.x = oldX;
+        t.y = oldY;
+        t.rotation = oldRotation;
+        t.shell = Math.min(oldShell, t.shell);
+        r = radius(t.shell, t.rotation);
+        t.spin = 0;
+        t.grounded = true;
+        if (t.vy > 0) t.vy = 0;
+        t.vx *= 0.65;
+        if (Math.abs(t.vx) < 3) t.vx = 0;
+      }
       const { nx, ny } = hit;
       const point = { x: t.x - nx * r, y: t.y - ny * r };
       if (hit.impulse > 55) {
@@ -514,17 +622,43 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
         t.vy -= nx * delta * 0.45;
       }
       if (hit.impulse > 110)
-        emit(t.shell ? "bounce" : "land", point, hit.impulse, { x: nx, y: ny });
+        emit(
+          t.shell ? "bounce" : Math.abs(nx) > 0.72 ? "wall" : "land",
+          point,
+          hit.impulse,
+          { normal: { x: nx, y: ny } },
+        );
       if (!t.shell && t.grounded && Math.abs(t.vx) > 110 && tick % 8 === 0)
-        emit("slide", point, t.vx, { x: 0, y: -1 });
+        emit("slide", point, t.vx, { normal: { x: nx, y: ny } });
     }
     // Integrate all positions before solving tank pairs so seat order cannot
     // give one pilot a full physics step of extra travel on impact.
-    for (const [i, t] of tanks.entries()) {
+    // Project pairs back against the arena before sampling. A pile-up
+    // against a wall must not push the outside hull through it for a frame.
+    for (let pass = 0; pass < 6; pass++) {
+      let overlap = false;
+      for (let i = 1; i < tanks.length; i++) {
+        const t = tanks[i]!;
+        for (let j = 0; j < i; j++) {
+          const other = tanks[j]!;
+          if (t.p.hp && other.p.hp && tackle(t, other, i * 10 + j))
+            overlap = true;
+        }
+      }
+      if (!overlap) break;
+      for (const t of tanks) {
+        if (!t.p.hp || !t.displaced) continue;
+        t.displaced = false;
+        const contact = collide(t, radius(t.shell, t.rotation), arena, 0);
+        t.grounded ||= contact.grounded;
+        if (arena.map === "drift" && (t.x < 0 || t.x >= WIDTH))
+          t.x = (t.x + WIDTH) % WIDTH;
+      }
+    }
+    for (const t of tanks) {
       if (!t.p.hp) continue;
-      for (let j = 0; j < i; j++)
-        if (tanks[j]!.p.hp) tackle(t, tanks[j]!, i * 10 + j);
-      if (t.p.hp) collect(t);
+      if (t.resting) continue;
+      collect(t);
       if (
         t.grounded &&
         !t.shell &&
@@ -536,7 +670,24 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
         t.spin = 0;
       }
       if (
+        t.grounded &&
+        !t.shell &&
+        Math.abs(t.spin) < 0.035 &&
+        Math.abs(t.vx) < 3 &&
+        Math.abs(t.vy) < 3 &&
+        (!launches.has(t) || tick > HZ * 2.6)
+      ) {
+        if (
+          ++t.quiet === 8 &&
+          touching(arena, t, radius(0, t.rotation) + 0.01)
+        ) {
+          t.spin = t.vx = t.vy = 0;
+          t.resting = arena.ground;
+        }
+      } else t.quiet = 0;
+      if (
         t.shell ||
+        (launches.has(t) && tick < HZ * 2.6) ||
         Math.abs(t.spin) > 0.035 ||
         Math.abs(t.vx) > 4 ||
         Math.abs(t.vy) > 10 ||
@@ -570,7 +721,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
   for (const t of tanks) {
     const p = t.p;
     p.x = clamp(t.x, 0, WIDTH);
-    p.y = Math.min(t.y, FLOOR - RADIUS);
+    p.y = t.y;
     if (p.poison) {
       p.poison--;
       damage(t, 9);

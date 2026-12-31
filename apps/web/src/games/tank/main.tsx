@@ -11,7 +11,6 @@ import {
   Check,
   Crosshair,
   MessagesSquare,
-  Plane,
   Send,
   Snowflake,
   Trophy,
@@ -34,9 +33,10 @@ import { useRealtime } from "@/providers/realtime-context";
 import { useInGameRoom, useRoomChat } from "../hooks";
 import { colors } from "./art";
 import { Selection } from "./Selection";
-import { Ability } from "./Ability";
+import { Ability, HazardIcon } from "./Ability";
 import { Viewport } from "./Viewport";
-import { projection, renderer } from "./render";
+import { adjust, drag, type Gesture } from "./aim";
+import { renderer } from "./render";
 import { useMixer, type Play } from "./sound";
 import css from "./tank.module.css";
 
@@ -49,11 +49,11 @@ function useBattle(play: Play) {
     (s: TankView) => {
       const old = prev.current;
       if (old && old.serverTime > s.serverTime) return;
-      if (s.warning && !old?.warning) play("alarm");
-      if (s.phase === "plan" && old?.phase !== s.phase) play("start");
+      if (old && s.warning && !old.warning) play("alarm");
+      if (s.phase === "plan" && old && old.phase !== s.phase && !s.warning)
+        play("start");
       if (s.phase === "finished" && old?.phase !== s.phase) play("finish");
-      if (old?.turn === s.turn && s.ready.length > old.ready.length)
-        play("ready");
+      if (s.own && !old?.own && old?.turn === s.turn) play("ready");
       prev.current = s;
       setState(s);
       setError("");
@@ -180,12 +180,29 @@ function Field({
   const { clockOffset } = useRealtime();
   const canvas = useRef<HTMLCanvasElement>(null);
   const current = useRef(move);
+  const offset = useRef(clockOffset);
+  useLayoutEffect(() => {
+    offset.current = clockOffset;
+  }, [clockOffset]);
+  const cursor = useRef({ start: 0, time: -1 });
+  const gesture = useRef<Gesture | null>(null);
+  const release = useCallback((id?: number) => {
+    const g = gesture.current;
+    if (!g || (id !== undefined && g.id !== id)) return;
+    gesture.current = null;
+    const el = canvas.current;
+    if (el?.hasPointerCapture(g.id)) el.releasePointerCapture(g.id);
+  }, []);
+  const enabled = !!aim;
+  useLayoutEffect(() => () => release(), [release, enabled, s.turn, move.slot]);
+
   useLayoutEffect(() => {
     current.current = move;
   }, [move]);
   useLayoutEffect(() => {
     const element = canvas.current!;
     function resize() {
+      release();
       const { width, height } = element.getBoundingClientRect();
       const ratio = Math.min(devicePixelRatio, 2560 / width, 1600 / height);
       element.width = Math.max(1, Math.round(width * ratio));
@@ -194,49 +211,83 @@ function Field({
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+    const cancel = () => release();
+    window.addEventListener("blur", cancel);
+    document.addEventListener("fullscreenchange", resize);
+    return () => {
+      window.removeEventListener("blur", cancel);
+      document.removeEventListener("fullscreenchange", resize);
+      observer.disconnect();
+    };
+  }, [release]);
   useEffect(() => {
     const ctx = canvas.current!.getContext("2d")!;
-    const draw = renderer(ctx, s, userId, play, clockOffset);
+    const draw = renderer(ctx, s, userId, play, cursor.current);
     let id = 0;
     function frame(ms: number) {
-      draw(current.current, ms);
+      draw(current.current, ms, offset.current);
       id = requestAnimationFrame(frame);
     }
     id = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(id);
-  }, [s, userId, play, clockOffset]);
+  }, [s, userId, play]);
   function pointer(e: PointerEvent<HTMLCanvasElement>) {
-    const me = s.arena.players.find((p) => p.id === userId);
-    if (!aim || !me || !e.isPrimary || stationary(skillAt(me, move))) return;
-    const b = e.currentTarget.getBoundingClientRect();
-    const { scale, top } = projection(b.width, b.height);
-    const dx = e.clientX - b.left - me.x * scale,
-      dy = me.y * scale + top - e.clientY + b.top;
-    if (Math.hypot(dx, dy) < 4) return;
-    const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
-    if (Math.abs(current.current.angle - angle) < 0.04) return;
-    current.current = { ...move, angle };
-    aim(current.current);
+    const g = gesture.current;
+    if (
+      !g ||
+      !aim ||
+      !e.isPrimary ||
+      g.id !== e.pointerId ||
+      !e.currentTarget.hasPointerCapture(g.id)
+    )
+      return;
+    if (document.querySelector('dialog[open], [aria-modal="true"]'))
+      return release();
+    const next = drag(g, e.clientX, e.clientY);
+    if (
+      next.angle === current.current.angle &&
+      next.power === current.current.power
+    )
+      return;
+    current.current = next;
+    aim(next);
   }
   return (
     <canvas
       ref={canvas}
       className={css.field}
-      data-aiming={!!aim}
-      aria-label="Battlefield. Tap or drag to aim."
+      data-aiming={enabled}
+      aria-label={
+        enabled
+          ? "Battlefield. Drag left or right to aim, up for more power or down for less. Lift to keep your aim. Use the crosshair or Enter to lock."
+          : "Battlefield"
+      }
       onPointerDown={(e) => {
-        if (!e.isPrimary || e.button !== 0 || !aim) return;
+        if (
+          !aim ||
+          gesture.current ||
+          !e.isPrimary ||
+          e.button !== 0 ||
+          document.querySelector('dialog[open], [aria-modal="true"]')
+        )
+          return;
+        const { width, height } = e.currentTarget.getBoundingClientRect();
+        if (!width || !height) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        pointer(e);
+        gesture.current = {
+          id: e.pointerId,
+          x: e.clientX,
+          y: e.clientY,
+          width,
+          height,
+          start: current.current,
+        };
       }}
-      onPointerMove={(e) => {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) pointer(e);
-      }}
-      onPointerUp={(e) => {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) pointer(e);
-      }}
+      onPointerMove={pointer}
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerUp={(e) => release(e.pointerId)}
+      onPointerCancel={(e) => release(e.pointerId)}
+      onLostPointerCapture={(e) => release(e.pointerId)}
     />
   );
 }
@@ -248,9 +299,11 @@ function Battle({
   send,
   seconds,
 }: Panel & { seconds: number }) {
+  const opening = s.settings.map === "ridge" ? 18 : 24;
   const [choice, set] = useState<Move>(() => ({
-    angle: (me?.x ?? 0) < 720 ? 24 : 156,
+    angle: (me?.x ?? 0) < 720 ? opening : 180 - opening,
     slot: 1,
+    power: 0.75,
   }));
   const usable = (i: number) => !!me && !me.cool[i] && !me.frozen.includes(i);
   const move =
@@ -258,9 +311,19 @@ function Battle({
     (usable(choice.slot)
       ? choice
       : { ...choice, slot: [1, 0, 2, 3].find(usable) ?? -1 });
-  const active = !!me?.hp && s.phase === "plan" && !s.own && !busy;
+  const active =
+    !!me?.hp && s.phase === "plan" && !s.own && !busy && seconds > 0;
+  const directional =
+    active && move.slot >= 0 && !stationary(skillAt(me, move));
+  const lastCue = useRef(choice);
   const aim = (m: Move) => {
-    play("aim");
+    if (
+      Math.abs(lastCue.current.angle - m.angle) >= 3 ||
+      Math.abs(lastCue.current.power - m.power) >= 0.04
+    ) {
+      play("aim");
+      lastCue.current = m;
+    }
     set(m);
   };
   const choose = (slot: number) => {
@@ -279,25 +342,25 @@ function Battle({
         e.altKey ||
         e.ctrlKey ||
         e.metaKey ||
-        document.querySelector("dialog[open]") ||
-        e.target instanceof HTMLInputElement
+        document.querySelector('dialog[open], [aria-modal="true"]') ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        (e.target instanceof Element &&
+          e.target.closest(
+            "input, textarea, select, button, [contenteditable], [role=dialog], [role=menu], aside",
+          ))
       )
         return;
-      if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) lock();
+      if (e.key === "Enter" && !e.repeat) lock();
       else if (/^[1-4]$/.test(e.key)) choose(Number(e.key) - 1);
-      else if (
-        e.key.startsWith("Arrow") &&
-        me &&
-        move.slot >= 0 &&
-        !stationary(skillAt(me, move))
-      ) {
+      else if (e.key.startsWith("Arrow") && directional) {
         e.preventDefault();
-        const change = e.key === "ArrowLeft" || e.key === "ArrowUp" ? 1 : -1;
-        aim({
-          ...move,
-          angle:
-            ((move.angle + change * (e.shiftKey ? 0.1 : 1) + 540) % 360) - 180,
-        });
+        const step = e.shiftKey ? 0.1 : 1;
+        const horizontal =
+          e.key === "ArrowLeft" ? 1 : e.key === "ArrowRight" ? -1 : 0;
+        const vertical =
+          e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
+        aim(adjust(move, horizontal * step, vertical * step * 0.02));
       }
     }
     window.addEventListener("keydown", key);
@@ -308,7 +371,7 @@ function Battle({
       <Field
         s={s}
         move={move}
-        aim={active && move.slot >= 0 ? aim : undefined}
+        aim={directional ? aim : undefined}
         play={play}
       />
       {(s.phase === "plan" || s.phase === "play") && (
@@ -317,12 +380,29 @@ function Battle({
           <span>
             Round {s.round}/{s.settings.rounds}
           </span>
+          {s.replay?.strike && (
+            <i role="img" aria-label={s.replay.strike + " air strike"}>
+              <HazardIcon kind={s.replay.strike} />
+            </i>
+          )}
         </div>
       )}
       {s.warning && (
         <div role="alert" className={css.warning}>
-          <Plane />
-          Air Strike Next round
+          <svg aria-hidden viewBox="0 0 48 32" fill="none">
+            <path
+              d="M2 5l16 5L24 1l6 9 16-5-5 13-11 4-6 9-6-9-11-4z"
+              fill="#ffb52d"
+              stroke="#101c2b"
+              strokeWidth="2"
+            />
+            <path
+              d="M5 8l14 5 5-8 5 8 14-5-3 5-11 4-5 10-5-10-11-4z"
+              fill="#fff6c6"
+            />
+            <path d="M21 14l3-5 3 5-3 7z" fill="#b32a21" />
+          </svg>
+          Air strike next turn
         </div>
       )}
       {s.phase === "plan" && !!s.eliminated.length && (
@@ -433,8 +513,14 @@ function Results({ s, seconds }: { s: TankView; seconds: number }) {
 export default function Tank() {
   const { userId, isSpectator, onBackToRoom } = useInGameRoom();
   const { clockOffset } = useRealtime();
-  const play = useMixer();
+  const { play, scene } = useMixer();
   const { state: s, error, refresh, ...actions } = useBattle(play);
+  const phase = s?.phase,
+    map = s?.settings.map,
+    session = s?.session;
+  useEffect(() => {
+    if (phase && map && session !== undefined) scene({ phase, map, session });
+  }, [scene, phase, map, session]);
   const seconds = Math.min(
     s?.phase === "select" ? 30 : s?.phase === "recap" ? 7 : 20,
     useCountdown(s?.deadline || null, clockOffset) ?? 0,

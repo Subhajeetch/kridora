@@ -1,4 +1,6 @@
-import type { Skill } from "@kridora/shared/games/tank";
+import { useCallback } from "react";
+import { hazardIcon } from "./hazards";
+import type { Skill, Strike } from "@kridora/shared/games/tank";
 
 function Rocket({ salvo = false }: { salvo?: boolean }) {
   return (
@@ -22,7 +24,7 @@ function Rocket({ salvo = false }: { salvo?: boolean }) {
     </g>
   );
 }
-function Glyph({ skill }: { skill: Skill }) {
+function Glyph({ skill }: { skill: Exclude<Skill, Strike> }) {
   switch (skill) {
     case "jump":
       return (
@@ -132,54 +134,6 @@ function Glyph({ skill }: { skill: Skill }) {
           <path d="M34 16L17 29l17 10v-7q9 1 11 7 4-13-11-15z" fill="white" />
         </>
       );
-    case "mine":
-      return (
-        <>
-          {Array.from({ length: 8 }, (_, i) => (
-            <path
-              key={i}
-              transform={`rotate(${i * 45} 32 32)`}
-              d="M27 4h10v16H27z"
-              fill="#fa5345"
-            />
-          ))}
-          <circle cx="32" cy="32" r="21" fill="#8593b0" />
-          <circle cx="32" cy="32" r="16" fill="#283651" />
-          <circle cx="32" cy="32" r="10" fill="#ff4129" />
-          <path stroke="#fffaaa" d="M27 30l4-3" />
-        </>
-      );
-    case "bomb":
-      return (
-        <g transform="rotate(24 32 32)">
-          <path
-            d="M32 23Q30 4 44 7"
-            stroke="#fbb83f"
-            strokeWidth="5"
-            fill="none"
-          />
-          <path
-            d="M45 6l2-7 4 6 7-2-4 7 6 4-11-1-6 6 1-8-7-2z"
-            fill="#ffe65c"
-            stroke="#f77d23"
-          />
-          <path d="M23 14h18v14H23z" fill="#f58723" />
-          <circle cx="32" cy="40" r="21" fill="#344467" />
-          <path
-            d="M14 40Q20 19 40 25"
-            stroke="#91b6e1"
-            fill="none"
-            strokeWidth="5"
-          />
-          <path
-            d="M17 35q6-9 11-9M23 42h17"
-            stroke="white"
-            fill="none"
-            strokeWidth="3"
-          />
-          <path d="M12 48q20 7 40-6l-2 7Q32 60 16 54z" fill="#ff683d" />
-        </g>
-      );
     case "quake":
       return (
         <>
@@ -202,7 +156,18 @@ function Glyph({ skill }: { skill: Skill }) {
   }
 }
 
+export function HazardIcon({ kind }: { kind: Strike }) {
+  const paint = useCallback(
+    (canvas: HTMLCanvasElement | null) => {
+      if (canvas) hazardIcon(canvas, kind);
+    },
+    [kind],
+  );
+  return <canvas aria-hidden ref={paint} width={192} height={192} />;
+}
+
 export function Ability({ skill }: { skill: Skill }) {
+  if (skill === "mine" || skill === "bomb") return <HazardIcon kind={skill} />;
   return (
     <svg
       aria-hidden

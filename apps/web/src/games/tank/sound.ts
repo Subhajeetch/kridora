@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useGameAudio } from "../hooks";
-import type { Effect } from "@kridora/shared/games/tank";
+import {
+  clamp,
+  type Effect,
+  type Strike,
+  type TankView,
+} from "@kridora/shared/games/tank";
 type Cue =
   | Effect["type"]
   | "choose"
@@ -8,6 +13,7 @@ type Cue =
   | "ready"
   | "start"
   | "alarm"
+  | "fuse"
   | "select"
   | "finish";
 const files = import.meta.glob<string>("./audio/*.mp3", {
@@ -32,6 +38,7 @@ const samples: Partial<Record<Cue, [string, number, number]>> = {
   pulse: ["respawn", 0.68, 0.32],
   break: ["break_rock", 1.24, 0.32],
   hit: ["melee", 1, 0.56],
+  wall: ["melee", 1.45, 0.32],
   land: ["land", 0.77, 0.33],
   slide: ["land", 1.55, 0.16],
   damage: ["hitmarker", 0.86, 0.22],
@@ -39,25 +46,130 @@ const samples: Partial<Record<Cue, [string, number, number]>> = {
   destroy: ["explosion_barrel", 0.8, 0.7],
   blast: ["explosion_grenade", 1, 0.5],
 };
-export type Play = (cue: Cue, amount?: number) => void;
+const detonations: Record<Strike, [string, number, number]> = {
+  rocket: ["explosion_rocket", 1.2, 0.34],
+  bomb: ["explosion_barrel", 0.78, 0.58],
+  mine: ["explosion_grenade", 1.36, 0.48],
+};
+export type Play = (
+  cue: Cue,
+  amount?: number,
+  delay?: number,
+  hazard?: Strike,
+) => void;
+type Scene = Pick<TankView, "phase" | "session"> & {
+  map: TankView["arena"]["map"];
+};
+
+function soundtrack(ctx: AudioContext, output: AudioNode) {
+  const level = ctx.createGain(),
+    envelope = ctx.createGain(),
+    duck = ctx.createGain();
+  level.gain.value = envelope.gain.value = 0;
+  envelope.connect(duck).connect(level).connect(output);
+  let selected: string | undefined, source: AudioBufferSourceNode | undefined;
+  let pending: AbortController | undefined;
+  function stop() {
+    pending?.abort();
+    source?.stop();
+    source = undefined;
+    selected = undefined;
+  }
+  function scene({ map, phase, session }: Scene) {
+    if (phase === "select") return;
+    const url =
+      files[map === "ridge" ? "./audio/ember.mp3" : "./audio/polar.mp3"];
+    if (selected !== url) {
+      stop();
+      if (!url || phase === "finished") return;
+      selected = url;
+      const controller = new AbortController();
+      pending = controller;
+      void fetch(url, { signal: controller.signal })
+        .then((res) => res.arrayBuffer())
+        .then((data) => ctx.decodeAudioData(data))
+        .then((buffer) => {
+          if (controller.signal.aborted) return;
+          source = ctx.createBufferSource();
+          source.buffer = buffer;
+          source.loop = true;
+          source.connect(envelope);
+          source.start();
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) selected = undefined;
+        });
+    }
+    const now = ctx.currentTime;
+    const gain = envelope.gain;
+    gain.cancelScheduledValues(now);
+    // Keep the playhead moving through quiet turns. Only the phase envelope
+    // changes, independently of preferences and short impact ducking.
+    const planning = phase === "plan";
+    const target =
+      phase === "play" ? 0.16 : planning && session % 2 === 1 ? 0.31 : 0;
+    gain.setTargetAtTime(
+      target,
+      now,
+      planning ? 0.85 : phase === "play" ? 0.18 : 0.45,
+    );
+    if (planning && target) gain.setTargetAtTime(0, now + 9, 1.15);
+    if (phase === "finished") {
+      pending?.abort();
+      source?.stop(now + 2.5);
+    }
+  }
+  let recover = 0;
+  function dip(duration: number) {
+    const now = ctx.currentTime;
+    if (now + duration <= recover) return;
+    recover = now + duration;
+    duck.gain.cancelScheduledValues(now);
+    duck.gain.setTargetAtTime(0.27, now, 0.025);
+    duck.gain.setTargetAtTime(1, now + duration, 0.24);
+  }
+  return { level, scene, dip, stop };
+}
+
 export function useMixer() {
   const { audio } = useGameAudio();
   const mixer = useRef<{
     ctx: AudioContext;
     master: GainNode;
+    music: ReturnType<typeof soundtrack>;
     buffers: Map<string, AudioBuffer>;
-    last: Map<Cue, number>;
+    last: Map<string, number>;
   } | null>(null);
   useEffect(() => {
     if (!window.AudioContext) return;
     const ctx = new AudioContext(),
-      master = ctx.createGain();
+      master = ctx.createGain(),
+      output = ctx.createGain(),
+      limiter = ctx.createDynamicsCompressor();
     const buffers = new Map<string, AudioBuffer>();
     const controller = new AbortController();
-    master.connect(ctx.destination);
-    mixer.current = { ctx, master, buffers, last: new Map() };
+    master.gain.value = 0;
+    limiter.threshold.value = -9;
+    limiter.knee.value = 6;
+    limiter.ratio.value = 12;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.16;
+    master.connect(limiter);
+    limiter.connect(output).connect(ctx.destination);
+    const music = soundtrack(ctx, limiter);
+    mixer.current = { ctx, master, music, buffers, last: new Map() };
+    function visibility() {
+      output.gain.setTargetAtTime(
+        document.hidden ? 0 : 1,
+        ctx.currentTime,
+        0.025,
+      );
+    }
+    visibility();
+    document.addEventListener("visibilitychange", visibility);
     for (const [path, url] of Object.entries(files)) {
       const name = path.slice(8, -4);
+      if (name === "ember" || name === "polar") continue;
       void fetch(url, { signal: controller.signal })
         .then((r) => r.arrayBuffer())
         .then((b) => ctx.decodeAudioData(b))
@@ -65,13 +177,18 @@ export function useMixer() {
         .catch(() => {});
     }
     function unlock() {
-      if (ctx.state === "suspended") void ctx.resume();
+      if (ctx.state !== "running" && ctx.state !== "closed")
+        void ctx.resume().catch(() => {});
     }
     window.addEventListener("pointerdown", unlock);
+    window.addEventListener("pointerup", unlock);
     window.addEventListener("keydown", unlock);
     return () => {
       controller.abort();
+      music.stop();
+      document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("pointerup", unlock);
       window.removeEventListener("keydown", unlock);
       mixer.current = null;
       void ctx.close();
@@ -79,24 +196,54 @@ export function useMixer() {
   }, []);
   useEffect(() => {
     const m = mixer.current;
-    if (m)
+    if (m) {
+      m.music.level.gain.setTargetAtTime(
+        audio.muted ? 0 : audio.musicVolume,
+        m.ctx.currentTime,
+        0.03,
+      );
       m.master.gain.setTargetAtTime(
         audio.muted ? 0 : audio.sfxVolume * 0.72,
         m.ctx.currentTime,
         0.02,
       );
+    }
   }, [audio]);
-  return useCallback<Play>((cue, amount = 0) => {
+  const scene = useCallback((s: Scene) => mixer.current?.music.scene(s), []);
+  const play = useCallback<Play>((cue, amount = 0, lead = 0, hazard) => {
     const m = mixer.current;
     if (!m || document.hidden || m.ctx.state !== "running") return;
     const { ctx, master, buffers, last } = m,
-      now = ctx.currentTime;
-    if (
-      now - (last.get(cue) ?? -1) <
-      (cue === "aim" ? 0.05 : cue === "slide" ? 0.26 : 0.075)
+      now = ctx.currentTime + lead;
+    const key = cue + (hazard ?? "");
+    const cooldown =
+      cue === "aim"
+        ? 0.16
+        : cue === "slide"
+          ? 0.26
+          : cue === "bounce" && hazard
+            ? 0.15
+            : cue === "blast" && hazard
+              ? 0.115
+              : 0.075;
+    if (now - (last.get(key) ?? -1) < cooldown) return;
+    last.set(key, now);
+    if (master.gain.value < 0.0001) return;
+    if (cue === "alarm" || cue === "strike") m.music.dip(1);
+    else if (cue === "fuse" && amount === 1) m.music.dip(1.22);
+    else if (
+      cue === "blast" ||
+      cue === "destroy" ||
+      (cue === "hit" && amount > 350)
     )
-      return;
-    last.set(cue, now);
+      m.music.dip(0.32);
+    const impact =
+      cue === "hit" || cue === "wall" || cue === "land" || cue === "bounce";
+    const weight = impact
+      ? clamp(amount / 560, 0.32, 1.25)
+      : cue === "blast"
+        ? clamp(amount / 110, 0.55, 1.18)
+        : 1;
     function sweep(
       from: number,
       to: number,
@@ -118,42 +265,88 @@ export function useMixer() {
       o.start(start);
       o.stop(start + len);
     }
-    const sample = samples[cue];
+    const sample =
+      cue === "blast" && hazard ? detonations[hazard] : samples[cue];
     if (sample) {
       const [name, speed, vol] = sample,
         buffer = buffers.get(
-          cue === "blast" && amount >= 110 ? "explosion_rocket" : name,
+          cue === "blast" && !hazard && amount >= 110
+            ? "explosion_rocket"
+            : name,
         );
       if (buffer) {
         const source = ctx.createBufferSource(),
           gain = ctx.createGain();
         source.buffer = buffer;
         source.playbackRate.value = speed * (0.965 + Math.random() * 0.07);
-        gain.gain.value = vol;
+        gain.gain.value = vol * weight;
         source.connect(gain).connect(master);
-        source.start();
+        source.start(now);
       }
     }
     if (cue === "aim") {
-      sweep(1330, 430, 0.038, 0.11, 0, "triangle");
-      sweep(280, 160, 0.032, 0.1);
+      sweep(940, 540, 0.038, 0.046, 0, "triangle");
+      sweep(280, 160, 0.032, 0.04);
     }
-    if (cue === "bounce" || cue === "ball") {
-      sweep(186, 65, 0.19, 0.45);
+    if (cue === "strike") {
+      if (hazard === "rocket") {
+        sweep(1620, 220, 0.97, 0.12, 0, "triangle");
+        sweep(1390, 170, 0.86, 0.08, 0.14);
+      } else if (hazard === "bomb") {
+        sweep(750, 290, 0.67, 0.13);
+        sweep(1120, 420, 0.64, 0.09, 0.09, "triangle");
+      } else {
+        for (let i = 0; i < 3; i++)
+          sweep(980 - i * 170, 280, 0.18, 0.13, i * 0.14, "triangle");
+      }
+    }
+    if (cue === "fuse") {
+      const pitch = 1280 - 380 * amount;
+      sweep(pitch, pitch * 0.97, 0.098, 0.12, 0, "triangle");
+      sweep(2800, 700, 0.028, 0.055);
+    }
+    if (cue === "bounce" && hazard === "mine") {
+      sweep(290, 80, 0.12, 0.24 * weight, 0, "triangle");
+      sweep(580, 1090, 0.09, 0.085 * weight, 0.048);
+    } else if (cue === "bounce" && hazard === "bomb") {
+      sweep(430, 125, 0.18, 0.21 * weight);
+      sweep(1420, 1310, 0.093, 0.075 * weight, 0.006, "triangle");
+    } else if (cue === "bounce" || cue === "ball") {
+      sweep(186, 65, 0.19, 0.34 * weight);
       sweep(910, 320, 0.056, 0.12, 0, "triangle");
     }
-    if (cue === "mirror" || cue === "reflect" || cue === "portal") {
+    if (cue === "wall") {
+      sweep(440, 95, 0.13, 0.16 * weight, 0, "triangle");
+      sweep(730, 360, 0.08, 0.07 * weight, 0.02);
+    }
+    if (cue === "hit") sweep(153, 41, 0.24, 0.32 * weight);
+    if (cue === "land") sweep(100, 39, 0.15, 0.21 * weight);
+    if (cue === "portal") {
+      sweep(720, 180, 0.22, 0.13);
+      sweep(190, 910, 0.26, 0.1, 0.09);
+    }
+    if (cue === "mirror" || cue === "reflect") {
       sweep(220, 1040, 0.49, 0.26);
       sweep(545, 1640, 0.38, 0.1, 0.046, "triangle");
     }
-    if (cue === "alarm" || cue === "strike")
+    if (cue === "alarm")
       for (let i = 0; i < 3; i++) {
         sweep(430, 800, 0.39, 0.18, i * 0.33, "triangle");
         sweep(435, 805, 0.39, 0.12, i * 0.33);
       }
-    if (cue === "destroy" || cue === "quake" || cue === "blast")
-      sweep(122, 32, cue === "destroy" ? 1.25 : 0.54, 0.4);
+    if (cue === "blast" && hazard === "mine") {
+      sweep(840, 86, 0.135, 0.18, 0, "triangle");
+      sweep(171, 46, 0.26, 0.27);
+    } else if (cue === "blast" && hazard === "rocket") {
+      sweep(320, 48, 0.2, 0.23, 0, "triangle");
+      sweep(112, 39, 0.36, 0.22);
+    } else if (cue === "blast" && hazard === "bomb") {
+      sweep(228, 32, 0.74, 0.36);
+      sweep(71, 35, 0.58, 0.2, 0.09);
+    } else if (cue === "destroy" || cue === "quake" || cue === "blast")
+      sweep(122, 32, cue === "destroy" ? 1.25 : 0.54, 0.33 * weight);
     if (cue === "jump") sweep(76, 460, 0.35, 0.25);
     if (cue === "pulse") sweep(800, 72, 0.55, 0.32, 0, "triangle");
   }, []);
+  return { play, scene };
 }

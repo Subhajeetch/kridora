@@ -40,13 +40,13 @@ export const GAME_DEFINITIONS = {
         step: 2,
         title: "Plan in secret",
         description:
-          "Choose an ability and tap or drag to aim at full power. Lock in within 20 seconds or sit out this turn. Everyone moves together.",
+          "Choose an ability. Drag sideways to aim, up for more power or down for less. Lift to keep adjusting. Lock in within 20 seconds or sit out this turn. Everyone moves together.",
       },
       {
         step: 3,
         title: "Use the terrain",
         description:
-          "Break striped decks with explosives. Jump into supplies for repairs or to poison or freeze a rival. Violet edges connect on Polar Drift.",
+          "Blast holes in striped decks and carve craters in the floor. Jump into supplies for repairs or to poison or freeze a rival. Violet edges connect on Polar Drift.",
       },
       {
         step: 4,
@@ -61,7 +61,11 @@ export const GAME_DEFINITIONS = {
     ],
     controls: [
       { key: "1–4", action: "Select ability" },
-      { key: "Drag / arrows", action: "Aim at full power" },
+      {
+        key: "Drag / arrows",
+        action:
+          "Left/right to aim, up/down for power. Hold Shift for precision.",
+      },
       { key: "Enter", action: "Lock move" },
     ],
     screenshots: [
