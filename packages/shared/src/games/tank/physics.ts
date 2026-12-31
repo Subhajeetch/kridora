@@ -17,6 +17,21 @@ import {
 import { carve, contact, nearby } from "./terrain";
 
 export const HZ = 120;
+export const defeatDelay = 0.32;
+export const eliminationNoticeMs = 1400;
+export const areaRadius = { pulse: 290, quake: 212 };
+export const shieldRadius = 55;
+export const shieldHalfArc = (68 * Math.PI) / 180;
+const shieldThreshold = Math.cos(shieldHalfArc);
+
+function covered(angle: number | null, dx: number, dy: number) {
+  if (angle === null || (!dx && !dy)) return false;
+  const a = (angle * Math.PI) / 180;
+  return (
+    dx * Math.cos(a) - dy * Math.sin(a) >= Math.hypot(dx, dy) * shieldThreshold
+  );
+}
+
 const dt = 1 / HZ,
   gravity = 840;
 export const clamp = (n: number, low: number, high: number) =>
@@ -26,7 +41,7 @@ type Body = Point & { vx: number; vy: number };
 type Vehicle = Body & {
   p: Pilot;
   shell: number;
-  shield: boolean;
+  shield: number | null;
   spin: number;
   grounded: boolean;
   resting?: Terrain[];
@@ -51,6 +66,7 @@ export type Effect = Point & {
     | "slide"
     | "land"
     | "wall"
+    | "block"
     | "reflect"
     | "damage"
     | "pickup"
@@ -68,7 +84,7 @@ export type Pose = Point & {
   hp: number;
   rotation: number;
   shell: number;
-  shield: boolean;
+  shield: number | null;
 };
 export type Frame = {
   time: number;
@@ -186,9 +202,14 @@ function travelSpin(vx: number, skill: Skill) {
   return vx / (skill === "ball" ? 64 : 128);
 }
 export function trajectory(arena: Arena, p: Pilot, m: Move) {
-  const path: Point[] = [];
+  return Array.from(flightPath(arena, p, m, 7));
+}
+
+// A renderer can stop consuming the prediction at its own display limit.
+// This never caps the simulation or allocates samples for hidden flight.
+export function* flightPath(arena: Arena, p: Pilot, m: Move, stride = 2) {
   const skill = skillAt(p, m);
-  if (stationary(skill)) return path;
+  if (stationary(skill)) return;
   const b = launch(p, m),
     wrap = arena.map === "drift";
   let angle = p.rotation;
@@ -229,10 +250,9 @@ export function trajectory(arena: Arena, p: Pilot, m: Move) {
               distance(q, b) <
                 radius(0, q.rotation) + (skill === "mine" ? 11 : r),
           ));
-    if (hit || i % 7 === 0) path.push({ x: b.x, y: b.y });
+    if (hit || i % stride === 0) yield { x: b.x, y: b.y };
     if (hit) break;
   }
-  return path;
 }
 
 // The server needs only the final arena. Playback samples the same fixed steps on demand.
@@ -258,7 +278,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       vy: 0,
       shell: 0,
       spin: 0,
-      shield: false,
+      shield: null,
       grounded: false,
       quiet: 0,
       displaced: false,
@@ -275,6 +295,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     kind: "mine",
     owner: "",
   }));
+  const restingShots = new Map<Projectile, Terrain[]>();
   arena.mines = [];
   const effects: Effect[] = [];
   let tick = 0,
@@ -301,8 +322,25 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     emit("damage", t, loss, { target: t.p.id });
     if (!t.p.hp) {
       t.p.out = replay.turn;
-      emit("destroy", t);
+      t.shield = null;
     }
+  }
+  function guard(
+    t: Vehicle,
+    dx: number,
+    dy: number,
+    type: "reflect" | "block" = "block",
+  ) {
+    if (!covered(t.shield, dx, dy)) return false;
+    const d = Math.hypot(dx, dy);
+    const normal = { x: dx / d, y: dy / d };
+    emit(
+      type,
+      { x: t.x + normal.x * shieldRadius, y: t.y + normal.y * shieldRadius },
+      0,
+      { normal, target: t.p.id },
+    );
+    return true;
   }
   function fracture(b: Point, r: number, drill = false) {
     const ground = carve(arena.ground, b, r, arena.map === "drift", drill);
@@ -322,11 +360,26 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
         ? kind
         : undefined;
     emit("blast", b, r, { hazard });
+    // Test support before cutting it away. A blast launches an armed mine
+    // into normal flight, leaving contact (and only contact) to trigger it.
+    for (const mine of shots) {
+      if (mine === b || mine.kind !== "mine" || Math.abs(mine.vy) > 10)
+        continue;
+      let dx = mine.x - b.x;
+      if (arena.map === "drift" && Math.abs(dx) > WIDTH / 2)
+        dx -= Math.sign(dx) * WIDTH;
+      const d = Math.hypot(dx, mine.y - b.y);
+      if (d >= r || !touching(arena, mine, 10.5)) continue;
+      const impulse = clamp((r - d) / (r - 30), 0, 1);
+      restingShots.delete(mine);
+      mine.vx += (440 * impulse * dx) / Math.max(1, d);
+      mine.vy -= 260 * impulse;
+    }
     if (!except || power > 30) fracture(b, Math.min(78, r * 0.44));
     for (const t of tanks) {
       if (!t.p.hp || t === except) continue;
       const d = distance(t, b);
-      if (d >= r) continue;
+      if (d >= r || guard(t, b.x - t.x, b.y - t.y)) continue;
       const k = clamp((r - d) / (r - 40), 0, 1);
       const force = (k * 440) / fleet[t.p.kind].mass;
       const kick = (force * (t.x - b.x)) / Math.max(1, d);
@@ -345,7 +398,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     t.p.cool[m.slot] = skills[skill].cool;
     if (!stationary(skill)) t.p.turret = m.angle + (t.rotation * 180) / Math.PI;
     emit(skill, t);
-    t.shield = skill === "mirror";
+    t.shield = skill === "mirror" ? m.angle : null;
     if (skill === "jump" || skill === "ball") {
       const start = launch(t.p, m);
       if (skill === "ball") launches.set(t, start);
@@ -370,10 +423,9 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     const o = replay.orders.find((v) => v.id === t.p.id);
     if (!o) continue;
     const skill = skillAt(t.p, o);
-    if (skill === "pulse") blast(t, 29, 290, t);
-    if (skill === "quake") blast(t, 48, 212, t);
+    if (skill === "pulse") blast(t, 29, areaRadius.pulse, t);
+    if (skill === "quake") blast(t, 48, areaRadius.quake, t);
   }
-  const restingShots = new Map<Projectile, Terrain[]>();
   // A returning missile retraces a ballistic arc under unchanged gravity.
   function stepShot(s: Projectile) {
     s.age++;
@@ -409,14 +461,19 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       return true;
     }
     for (const t of tanks) {
-      if (!t.shield || !t.p.hp || s.owner === t.p.id || distance(t, s) > 55)
+      if (
+        t.shield === null ||
+        !t.p.hp ||
+        s.owner === t.p.id ||
+        distance(t, s) > shieldRadius
+      )
         continue;
       if ((s.x - t.x) * s.vx + (s.y - t.y) * s.vy >= 0) continue;
+      if (!guard(t, s.x - t.x, s.y - t.y, "reflect")) continue;
       s.vx = -s.vx;
       s.vy = -s.vy - gravity * dt;
       s.owner = t.p.id;
       s.age = 0;
-      emit("reflect", s);
       return true;
     }
     if (
@@ -521,8 +578,8 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       emit("hit", { x: a.x + nx * ra, y: a.y + ny * ra }, v, {
         normal: { x: nx, y: ny },
       });
-    if (a.shell) damage(b, 24);
-    if (b.shell) damage(a, 24);
+    if (a.shell && !guard(b, -nx, -ny)) damage(b, 24);
+    if (b.shell && !guard(a, nx, ny)) damage(a, 24);
     return true;
   }
   function sample() {
@@ -727,7 +784,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       damage(t, 9);
     }
     if (replay.turn >= 16) damage(t, 12 * (replay.turn - 15));
-    t.shield = false;
+    t.shield = null;
     t.shell = 0;
     p.rotation = t.rotation;
   }
@@ -735,5 +792,19 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     .filter((s) => s.kind === "mine")
     .map(({ x, y }) => ({ x, y }));
   sample();
-  return { arena, effects, duration: tick / HZ };
+  // Dead hulls leave physics immediately. Group their visual exits after
+  // settling (including strikes, venom and sudden death). No extra steps.
+  const duration = tick / HZ;
+  for (const t of tanks) {
+    if (t.p.hp) continue;
+    effects.push({
+      type: "destroy",
+      target: t.p.id,
+      x: t.x,
+      y: t.y,
+      amount: 0,
+      time: duration + defeatDelay,
+    });
+  }
+  return { arena, effects, duration };
 }

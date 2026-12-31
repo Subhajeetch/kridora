@@ -21,7 +21,11 @@ Open `/tank` in development. On phones, tap Play fullscreen and rotate to landsc
 
 Choose one of the four buttons on the battlefield or press 1–4. Start with the turret aimed inward at 75% power. Drag sideways to turn it. Drag up to increase power or down to decrease it. Move diagonally to change both. A tap leaves your aim alone. Lift and drag again anywhere to refine the same shot.
 
-Left and right arrows adjust direction by one degree. Up and down adjust power by two percentage points. Hold Shift for one tenth of either step. Jump and Missile show seven fading dots near the barrel. Wider spacing means more power. Judge the remaining distance yourself. Directional specials still preview first contact, using the center rocket for Salvo. A moving opponent or collapsing bridge can change the outcome. The red crosshair or Enter locks your move for this turn.
+Left and right arrows adjust direction by one degree. Up and down adjust power by two percentage points. Hold Shift for one tenth of either step. The red crosshair or Enter locks your move for this turn.
+
+The dots follow the selected move to its first expected contact. Salvo shows its center shot and Drill ignores breakable decks. A white ability icon marks nearby contact. A smaller, lighter version means the move continues beyond the dots. The guide stops after 50% of the map width measured along the arc, and may pass above the top edge of the screen and curve back into view without zooming out. It turns green on lock. Bounces, shifting tanks and collapsing terrain can change where you end up. Pulse and Quake show their area around the hull.
+
+Jump speed decreases with chassis mass. Missile has the same launch speed for all four tanks. The camera pans smoothly upward a short distance for high aims and launches while keeping the map scale and bottom terrain visible.
 
 | Tank   |  HP | Mass | Special 1            | Special 2            |
 | ------ | --: | ---: | -------------------- | -------------------- |
@@ -30,7 +34,11 @@ Left and right arrows adjust direction by one degree. Up and down adjust power b
 | Aegis  | 165 | 1.55 | Missile Mirror       | Contact Mine         |
 | Forge  | 180 | 1.82 | Two-second Fuse bomb | Quake                |
 
-The first special skips two planning turns and the second skips three. A mirror deflects rockets and shells. Mines, timed bombs and close attacks can still hurt a defender. Repair restores up to 50 HP. Venom damages the nearest opponent for 9 HP three times, starting immediately. Frost blocks two distinct random slots for the next turn. Special timers keep counting while frozen.
+The first special skips two planning turns and the second skips three. Drag sideways or use left and right to rotate Aegis’s grey Mirror. Locking confirms the angle. The canopy glows violet during the action and covers 136 degrees centered on that world direction, even if the tank rolls. It reflects incoming shells and rockets and blocks blasts and basketball damage from that side. Mines and timed bombs are checked at detonation. The uncovered side, poison and overtime remain dangerous. Mirror expires when this action settles.
+
+Round one has no pickups, including in single-round matches. In later rounds the Worker chooses a random first pickup on turn 3–5 and schedules the next one 3–5 turns after each appearance. An unclaimed pickup stays in place and delays the next drop. The Worker chooses the type and an open location when the drop is due.
+
+Repair restores up to 50 HP. Venom damages the nearest opponent for 9 HP three times, starting immediately. Frost blocks two distinct random slots for the next turn. Special timers keep counting while frozen.
 
 A turn is one simultaneous exchange. A round ends with at most one surviving tank. From turn 16, all survivors lose an additional 12 HP per turn, increasing by 12 each time to bound stalemates. Eliminations in the same exchange share rank. Each rival outlasted is worth one point, with a two-point survival bonus. Highest cumulative score wins. Tied leaders share first. Players who never locked a move receive no match rewards.
 
@@ -41,9 +49,13 @@ A turn is one simultaneous exchange. A round ends with at most one surviving tan
 - A new lock needs a slot, angle and finite power from 0 through 1. Only the final lock travels over the socket. Speed is the ability maximum multiplied by `0.16 + 0.84 * power`. The minimum gives a short toss. Mirror, Pulse and Quake ignore power. Persisted orders missing power use 1, the previous full-speed behavior. Refresh an older client before sending a new lock. A legacy replay uses the current contact solver, so its reconstructed motion can differ from the old version. The saved Worker result governs the next turn.
 - Wall and landing responses use the contact normal. Pair impulses use inverse chassis mass and tangential slip. A continuous basketball contact deals damage once until there is a gap of more than five world units. A settled tank or mine wakes when its supporting terrain changes.
 
+A pilot at zero HP immediately stops colliding, collecting supplies and taking orders. Their disabled hull stays visible until 320 ms after the simulation settles. All exits share a sound cue. One announcement follows during playback, including on the last action of a round. The Worker reserves 1.9 seconds after settling on elimination turns and 1.3 seconds otherwise. Reconnects use the same replay clock and absolute deadline.
+
 ### Air strikes
 
 A winged warning appears one planning turn ahead. The strike type is revealed in playback. Once the exchange settles, look for the entry markers at the top of the field. Nine finned rockets detonate on impact, six bouncing bombs share a 4.5-second fuse, or four mines drop and stay live until contact. The last second lights up the bomb dial. A deployed mine spreads its feet along the surviving surface. Rockets can still reflect and mines can drop again if their support is cut away.
+
+Aim a Missile just beside a grounded mine to knock it away from the blast. Close impacts launch it farther. It can bounce off terrain, tumble off a platform onto a rival or land somewhere new. Both air-strike and Aegis mines remain armed until tank contact.
 
 The simulator tags the local launch, bounce and blast effects with the hazard type. Only the existing replay crosses the socket. The client schedules a single countdown for each detonation time, shares a particle budget across impacts and renders tanks over the bursts. Reduced motion removes shake, pressure waves and pulsing lights while retaining the fuse and active sensor. Smoke clears in 1.2 seconds and terrain dust in 2.45 seconds.
 

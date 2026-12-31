@@ -277,6 +277,11 @@ export function hazardIcon(canvas: HTMLCanvasElement, kind: Strike) {
   c.lineJoin = "round";
   c.lineCap = "round";
   c.scale(canvas.width / 64, canvas.height / 64);
+  hazardGlyph(c, kind);
+  c.restore();
+}
+export function hazardGlyph(c: Brush, kind: Strike) {
+  c.save();
   if (kind === "rocket") {
     c.translate(51, 51);
     c.rotate(-Math.PI / 4);

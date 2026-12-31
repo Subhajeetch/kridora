@@ -116,10 +116,25 @@
 }
 .game .chatToggle {
   bottom: var(--bottom);
-  width: auto;
-  min-width: clamp(40px, 6.4cqh, 58px);
-  border-radius: 2em;
-  padding: 0 0.55em;
+  overflow: visible;
+}
+.unread {
+  position: absolute;
+  top: -0.27em;
+  right: -0.27em;
+  display: grid;
+  place-items: center;
+  min-width: 1.55em;
+  height: 1.55em;
+  padding-inline: 0.32em;
+  border-radius: 1em;
+  background: #da3045;
+  color: white;
+  box-shadow: 0 0 0 2px #101c2b;
+  font-size: clamp(11px, 1.7cqh, 14px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  pointer-events: none;
 }
 .field,
 .select {
@@ -241,10 +256,10 @@
   filter: grayscale(1);
 }
 .controls .fire {
-  margin-left: 0.095em;
-  width: 1.24em;
+  margin-left: 0.3em;
+  width: 1.8em;
   height: 1.24em;
-  border-radius: 50%;
+  border-radius: 0.42em;
   padding: 0.19em;
   border: 0.055em solid #161d2f;
   color: #fffadc;
@@ -256,6 +271,8 @@
     0 0.1em 0.16em #070e2066;
 }
 .controls .fire svg {
+  width: 0.75em;
+  height: 0.75em;
   stroke-width: 2.5;
 }
 .controls[data-locked="true"] .fire {
@@ -726,10 +743,15 @@
 .game .menu {
   margin: auto;
   min-width: 230px;
+  border: 0;
   border-radius: 20px;
   background: #152438;
-  padding: 0.7em;
+  padding: 0;
   color: white;
+  overflow: hidden;
+}
+.menuBody {
+  padding: 0.7em;
 }
 .menu button,
 .guard button:not(.cta) {
@@ -820,8 +842,13 @@
   color: white;
   font-weight: 850;
 }
-.warning,
 .notice {
+  bottom: var(--bottom);
+  pointer-events: none;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.warning {
   pointer-events: none;
   animation: fade 4s forwards;
 }
@@ -852,11 +879,118 @@
   width: 2.45em;
   height: 1.75em;
 }
+.presenceToasts {
+  position: absolute;
+  top: var(--top);
+  right: calc(var(--right) + clamp(40px, 6.4cqh, 58px) + 0.55em);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.45em;
+  pointer-events: none;
+}
+.presenceToast {
+  display: flex;
+  align-items: center;
+  gap: 0.52em;
+  min-height: clamp(40px, 6.4cqh, 58px);
+  max-width: min(300px, 42cqw);
+  padding: 0.3em 0.9em 0.3em 0.34em;
+  border: 0;
+  border-radius: 999px;
+  background: #0b1728e0;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 10px 26px #040a1466;
+  color: #f4f7fb;
+  font-size: clamp(12px, 1.9cqh, 15px);
+  font-weight: 700;
+  line-height: 1.2;
+  animation: presenceToast 2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.toastAvatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: clamp(28px, 4.4cqh, 38px);
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  color: #101c2b;
+  font-size: 0.95em;
+  font-weight: 900;
+}
+.toastAvatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.presenceText {
+  min-width: 0;
+  white-space: nowrap;
+}
+.presenceText b {
+  display: inline-block;
+  max-width: 13ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  color: #ffffff;
+  font-weight: 850;
+}
+.presenceText span {
+  color: #c2d1e5;
+  font-weight: 650;
+}
+.presenceDot {
+  flex-shrink: 0;
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: #ff7a70;
+}
+.presenceDot[data-online="true"] {
+  background: #5ee69c;
+}
+@keyframes presenceToast {
+  0% {
+    opacity: 0;
+    translate: 12px 0;
+    scale: 0.96;
+  }
+  12%,
+  70% {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 8px 0;
+    scale: 0.98;
+  }
+}
+@keyframes presenceFade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  12%,
+  70% {
+    opacity: 1;
+  }
+}
 @container (max-width: 620px) {
   .warning {
     top: calc(var(--top) + 3em);
     left: 50%;
     translate: -50%;
+  }
+  .presenceToasts {
+    top: calc(var(--top) + clamp(40px, 6.4cqh, 58px) + 0.5em);
+    right: var(--right);
   }
 }
 @keyframes fade {
@@ -904,8 +1038,11 @@
     transition: none;
     animation-duration: 0.01s;
   }
-  .game .notice,
   .game .warning {
     animation-duration: 4s;
+  }
+  .game .presenceToast {
+    animation-name: presenceFade;
+    animation-duration: 2s;
   }
 }

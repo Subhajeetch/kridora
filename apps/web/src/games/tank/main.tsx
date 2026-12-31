@@ -19,6 +19,7 @@ import {
 import { ROOM_CHAT_MAX_LENGTH } from "@kridora/shared";
 import {
   fleet,
+  eliminationNoticeMs,
   skillAt,
   skills,
   stationary,
@@ -112,11 +113,20 @@ function Chat() {
     <>
       <button
         className={css.chatToggle}
-        aria-label="Room chat"
+        aria-label={
+          chat.unreadCount
+            ? `Room chat, ${chat.unreadCount} unread`
+            : "Room chat"
+        }
+        aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
         <MessagesSquare />
-        {chat.unreadCount || null}
+        {chat.unreadCount > 0 && (
+          <span aria-hidden className={css.unread}>
+            {chat.unreadCount > 99 ? "99+" : chat.unreadCount}
+          </span>
+        )}
       </button>
       {open && (
         <aside className={css.chat}>
@@ -169,11 +179,13 @@ function Field({
   s,
   move,
   aim,
+  mirror,
   play,
 }: {
   s: TankView;
   move: Move;
   aim?: (m: Move) => void;
+  mirror: boolean;
   play: Play;
 }) {
   const { userId } = useInGameRoom();
@@ -243,7 +255,7 @@ function Field({
       return;
     if (document.querySelector('dialog[open], [aria-modal="true"]'))
       return release();
-    const next = drag(g, e.clientX, e.clientY);
+    const next = drag(g, e.clientX, mirror ? g.y : e.clientY);
     if (
       next.angle === current.current.angle &&
       next.power === current.current.power
@@ -258,9 +270,11 @@ function Field({
       className={css.field}
       data-aiming={enabled}
       aria-label={
-        enabled
-          ? "Battlefield. Drag left or right to aim, up for more power or down for less. Lift to keep your aim. Use the crosshair or Enter to lock."
-          : "Battlefield"
+        enabled && mirror
+          ? "Battlefield. Drag left or right to rotate Mirror. Lock to guard this side during the action."
+          : enabled
+            ? "Battlefield. Drag left or right to aim, up for more power or down for less. Lift to keep your aim. Use the crosshair or Enter to lock."
+            : "Battlefield"
       }
       onPointerDown={(e) => {
         if (
@@ -285,7 +299,10 @@ function Field({
       }}
       onPointerMove={pointer}
       onContextMenu={(e) => e.preventDefault()}
-      onPointerUp={(e) => release(e.pointerId)}
+      onPointerUp={(e) => {
+        pointer(e);
+        release(e.pointerId);
+      }}
       onPointerCancel={(e) => release(e.pointerId)}
       onLostPointerCapture={(e) => release(e.pointerId)}
     />
@@ -313,8 +330,9 @@ function Battle({
       : { ...choice, slot: [1, 0, 2, 3].find(usable) ?? -1 });
   const active =
     !!me?.hp && s.phase === "plan" && !s.own && !busy && seconds > 0;
-  const directional =
-    active && move.slot >= 0 && !stationary(skillAt(me, move));
+  const skill = active && move.slot >= 0 ? skillAt(me, move) : null;
+  const mirror = skill === "mirror";
+  const directional = skill && (mirror || !stationary(skill));
   const lastCue = useRef(choice);
   const aim = (m: Move) => {
     if (
@@ -360,7 +378,9 @@ function Battle({
           e.key === "ArrowLeft" ? 1 : e.key === "ArrowRight" ? -1 : 0;
         const vertical =
           e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
-        aim(adjust(move, horizontal * step, vertical * step * 0.02));
+        aim(
+          adjust(move, horizontal * step, mirror ? 0 : vertical * step * 0.02),
+        );
       }
     }
     window.addEventListener("keydown", key);
@@ -372,6 +392,7 @@ function Battle({
         s={s}
         move={move}
         aim={directional ? aim : undefined}
+        mirror={mirror}
         play={play}
       />
       {(s.phase === "plan" || s.phase === "play") && (
@@ -405,7 +426,7 @@ function Battle({
           Air strike next turn
         </div>
       )}
-      {s.phase === "plan" && !!s.eliminated.length && (
+      {s.phase === "play" && !!s.eliminated.length && (
         <Notice key={s.turn} s={s} />
       )}
       {s.phase === "plan" && !!me?.hp && (
@@ -452,16 +473,26 @@ function Battle({
 }
 function Notice({ s }: { s: TankView }) {
   const { userId } = useInGameRoom();
+  const { clockOffset } = useRealtime();
+  const [visible, show] = useState(false);
+  useEffect(() => {
+    const remaining = s.deadline - (Date.now() + clockOffset);
+    if (remaining <= 0) return;
+    const delay = remaining - eliminationNoticeMs;
+    const timeout = window.setTimeout(() => show(true), Math.max(0, delay));
+    return () => window.clearTimeout(timeout);
+  }, [s.deadline, clockOffset]);
+  if (!visible) return null;
+  const names = s.eliminated.map((id) =>
+    id === userId
+      ? "You"
+      : (s.arena.players.find((p) => p.id === id)?.name ?? "Pilot"),
+  );
   return (
     <div role="status" className={css.notice}>
-      {s.eliminated
-        .map((id) =>
-          id === userId
-            ? "You were eliminated"
-            : (s.arena.players.find((p) => p.id === id)?.name ?? "Pilot") +
-              " was eliminated",
-        )
-        .join(" · ")}
+      {new Intl.ListFormat("en").format(names)}{" "}
+      {names.length > 1 || s.eliminated[0] === userId ? "were" : "was"}{" "}
+      eliminated
     </div>
   );
 }
@@ -506,7 +537,6 @@ function Results({ s, seconds }: { s: TankView; seconds: number }) {
           </p>
         )}
       </section>
-      {!final && !!s.eliminated.length && <Notice s={s} />}
     </div>
   );
 }
@@ -528,8 +558,13 @@ export default function Tank() {
   const me = isSpectator
     ? undefined
     : s?.arena.players.find((p) => p.id === userId);
+  const palette = s
+    ? Object.fromEntries(
+        s.arena.players.map((p) => [p.id, colors[p.color] ?? "#c4d3e6"]),
+      )
+    : undefined;
   return (
-    <Viewport finished={s?.phase === "finished"}>
+    <Viewport finished={s?.phase === "finished"} palette={palette}>
       {s ? (
         <>
           {s.phase !== "finished" && <Chat />}

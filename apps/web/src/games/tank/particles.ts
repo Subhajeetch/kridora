@@ -17,7 +17,7 @@ export function sparks(
     debris = type === "break",
     ground = type === "land" || type === "wall" || type === "bounce";
   if (age > (debris ? 2.45 : 0.63)) return 0;
-  const electric = type === "reflect" || type === "pickup";
+  const electric = type === "reflect" || type === "block" || type === "pickup";
   const heat =
     type === "destroy"
       ? 1.55
@@ -118,7 +118,7 @@ export function sparks(
     if ((slide || ground) && normal && px * normal.x + py * normal.y < 0)
       continue;
     c.globalAlpha = 1 - u * u;
-    if (debris) {
+    if (debris || (type === "destroy" && i % 4 === 0)) {
       c.save();
       c.translate(px, py);
       c.rotate(angle + t * (shade - 0.5) * 19);
@@ -243,7 +243,7 @@ export function explosion(c: Brush, e: Effect, t: number, reduced: boolean) {
   const { x, y } = e;
   const radius =
     (e.type === "destroy"
-      ? 156
+      ? 104
       : Math.min(130, e.amount * (e.hazard ? 0.65 : 0.8))) *
     (reduced ? 0.75 : 1);
   const lobes = reduced ? 4 : e.hazard ? 7 : 10;

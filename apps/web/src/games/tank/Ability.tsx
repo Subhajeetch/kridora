@@ -1,98 +1,10 @@
 import { useCallback } from "react";
+import { abilityGlyph } from "./projectiles";
 import { hazardIcon } from "./hazards";
 import type { Skill, Strike } from "@kridora/shared/games/tank";
 
-function Rocket({ salvo = false }: { salvo?: boolean }) {
-  return (
-    <g>
-      <path fill="#fa5827" d="M25 45l-4 10 6-2 5 12 4-11 6 2-3-12z" />
-      <path fill="#ffe851" stroke="none" d="M29 46l3 12 4-12z" />
-      <path fill="#fa4935" d="M26 30l-10 10v11l14-7h6l12 7V40l-10-10z" />
-      <path
-        fill={salvo ? "#ffab22" : "#d6f4ff"}
-        d="M25 44c-3-14-5-30 7-42 12 12 10 28 7 42z"
-      />
-      <path
-        fill={salvo ? "#e85a1c" : "#70a5c8"}
-        stroke="none"
-        d="M31 6q8 11 2 37l5-1q5-24-7-36z"
-      />
-      <path fill="#ff4734" d="M23.7 17Q25 9 32 2q7 7 8.3 15z" />
-      <path d="M27 20v11" stroke="white" strokeWidth="3" />
-      <path fill="#526a87" d="M24 38h16v7H24z" />
-      <path d="M32 32v15" stroke="#f54725" strokeWidth="4" />
-    </g>
-  );
-}
-function Glyph({ skill }: { skill: Exclude<Skill, Strike> }) {
+function Glyph({ skill }: { skill: "pulse" | "mirror" | "quake" }) {
   switch (skill) {
-    case "jump":
-      return (
-        <>
-          <ellipse cx="26" cy="51" rx="22" ry="9" fill="#ed8124" />
-          <ellipse cx="26" cy="47" rx="22" ry="9" fill="#ffe57e" />
-          <ellipse cx="26" cy="47" rx="15" ry="5" fill="#bc5621" />
-          <path
-            fill="#ffd337"
-            d="M23 47Q16 16 43 12l-2-9 20 12-15 20-1-10Q28 24 28 47z"
-          />
-          <path
-            fill="#fffabd"
-            stroke="none"
-            d="M24 38Q23 17 47 14l-2-6 11 7-8 1Q29 19 24 38z"
-          />
-          <path
-            d="M12 16l6 9M5 29l9 4M27 8l1 6"
-            stroke="#fff9cc"
-            strokeWidth="3.5"
-          />
-        </>
-      );
-    case "missile":
-      return (
-        <g transform="rotate(42 32 32)">
-          <Rocket />
-        </g>
-      );
-    case "salvo":
-      return (
-        <>
-          {[-1, 1].map((side) => (
-            <g
-              key={side}
-              transform={`translate(${side * 15} 5) rotate(${side * 24} 32 32) translate(10 10) scale(.69)`}
-            >
-              <Rocket salvo />
-            </g>
-          ))}
-          <g transform="translate(4 0) scale(.87)">
-            <Rocket />
-          </g>
-        </>
-      );
-    case "drill":
-      return (
-        <g transform="rotate(42 32 32)">
-          <path fill="#fcb32e" d="M21 39h22v16H21z" />
-          <path fill="#fa6b1c" d="M27 52h10l-5 12z" />
-          <path fill="#6381a3" d="M16 39L32 2l16 37z" />
-          <path fill="#e3fcff" d="M23 19l4-7 11 5 3 8zM17 31l4-8 22 8 4 9z" />
-          <path fill="#bacde1" d="M15 38h34v7H15z" />
-          <path stroke="#fff9c3" d="M25 48h8" />
-        </g>
-      );
-    case "ball":
-      return (
-        <g transform="rotate(-32 32 32)">
-          <circle cx="32" cy="32" r="26" fill="#d65215" />
-          <circle cx="29" cy="28" r="22" fill="#ff922a" stroke="none" />
-          <path
-            fill="none"
-            d="M6 32h52M32 6c6 13 6 39 0 52M13 14q20 19 0 36M51 14q-17 18 0 36"
-          />
-          <path stroke="#ffe497" strokeWidth="3.5" d="M25 13l-5 3M16 21l-2 4" />
-        </g>
-      );
     case "pulse":
       return (
         <>
@@ -167,7 +79,18 @@ export function HazardIcon({ kind }: { kind: Strike }) {
 }
 
 export function Ability({ skill }: { skill: Skill }) {
-  if (skill === "mine" || skill === "bomb") return <HazardIcon kind={skill} />;
+  const paint = useCallback(
+    (canvas: HTMLCanvasElement | null) => {
+      if (!canvas) return;
+      const c = canvas.getContext("2d")!;
+      c.setTransform(3, 0, 0, 3, 0, 0);
+      c.clearRect(0, 0, 64, 64);
+      abilityGlyph(c, skill);
+    },
+    [skill],
+  );
+  if (skill !== "pulse" && skill !== "mirror" && skill !== "quake")
+    return <canvas aria-hidden ref={paint} width={192} height={192} />;
   return (
     <svg
       aria-hidden
