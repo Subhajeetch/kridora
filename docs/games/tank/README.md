@@ -6,10 +6,10 @@
 2. Give every seat a default tank and exactly 30 seconds to change it. Then take one private order per living seat each turn. Resolve on all locks or after 20 seconds. A missed order means idle. Preserve damage, seats and absolute deadlines on reconnect within the platform's seat grace. Spectators see readiness only during planning.
 3. Resolve simultaneous orders on the Worker. Use fixed time steps, mass, gravity, friction, bounce, knockback and terrain collision. Share trajectory math with touch, mouse and keyboard previews. Replay the revealed turn locally from the same initial conditions. Persist the authoritative result and resume playback by time.
 4. Build four original machines with different silhouettes, health and jump range. All have unlimited Jump and Missile. Give each two specials with two or three intervening turns of cooldown. Include a bouncing basketball with contact damage and a shield that sends incoming missiles back along their flight path.
-5. Mirror cover, rotate spawn assignments, distinguish breakable decks from permanent foundations. Show violet portals on both edges of the wrap map. Require physical pickup contact for repair, poison and a two-slot freeze. Missiles may ambush a landing.
+5. Mirror cover and rotate spawn assignments. Explosives gouge decks and the floor. Raised stone foundations stay intact. Show violet portals on both edges of the wrap map. Require physical pickup contact for repair, poison and a two-slot freeze. Missiles may ambush a landing.
 6. Warn with “Air Strike Next round” and an alarm one turn ahead. Strike after movement settles on turns 4–10, then at intervals of 5–10 turns. Include rockets, persistent contact mines and bouncing bombs with a shared 4.5 second fuse.
 7. Illustrate both arenas, tanks, logo and banner. Animate turret idle, exhaust, arcs, portals, sparks, crumbling decks, fire, smoke, shake and harmless knockout blasts. Mix distinct ability, aim, ready, warning, landing, slide, collision, break and explosion cues with the shared mute and volume controls. Use room chat.
-8. Show elimination notices after playback, round rankings, cumulative standings and the correct exit for each mode. Test validation, masking, late or duplicate orders, timing, reconnect, departure, rewards, maps, physics, abilities and strikes. Play in Chromium, check small screens, capture actual WebP gallery images and run all repository checks. Leave changes uncommitted on game/tank.
+8. Show elimination notices after playback, round rankings, cumulative standings and the correct exit for each mode. Test validation, masking, late or duplicate orders, timing, reconnect, departure, rewards, maps, physics, abilities and strikes. Play in Chromium, check small screens, capture actual WebP gallery images and run all repository checks.
 
 ## Design references
 
@@ -19,7 +19,9 @@
 
 Open `/tank` in development. On phones, tap Play fullscreen and rotate to landscape if needed. Use the arrows beside the tank to browse and tap either special icon for its description. Confirm shows a check by your avatar. You can still switch until the 30-second deadline.
 
-Choose one of the four buttons on the battlefield or press 1–4. Tap or drag anywhere on the field to point the turret. Arrow keys adjust aim by one degree, or a tenth of a degree with Shift. Every launch uses the full speed of that ability. The dotted line predicts first contact with the current battlefield. A moving opponent or collapsing bridge can change the outcome. The red crosshair or Enter locks your move for this turn.
+Choose one of the four buttons on the battlefield or press 1–4. Start with the turret aimed inward at 75% power. Drag sideways to turn it. Drag up to increase power or down to decrease it. Move diagonally to change both. A tap leaves your aim alone. Lift and drag again anywhere to refine the same shot.
+
+Left and right arrows adjust direction by one degree. Up and down adjust power by two percentage points. Hold Shift for one tenth of either step. Jump and Missile show seven fading dots near the barrel. Wider spacing means more power. Judge the remaining distance yourself. Directional specials still preview first contact, using the center rocket for Salvo. A moving opponent or collapsing bridge can change the outcome. The red crosshair or Enter locks your move for this turn.
 
 | Tank   |  HP | Mass | Special 1            | Special 2            |
 | ------ | --: | ---: | -------------------- | -------------------- |
@@ -32,9 +34,44 @@ The first special skips two planning turns and the second skips three. A mirror 
 
 A turn is one simultaneous exchange. A round ends with at most one surviving tank. From turn 16, all survivors lose an additional 12 HP per turn, increasing by 12 each time to bound stalemates. Eliminations in the same exchange share rank. Each rival outlasted is worth one point, with a two-point survival bonus. Highest cumulative score wins. Tied leaders share first. Players who never locked a move receive no match rewards.
 
-## Runtime and checks
+## Simulation and compatibility
 
 - The Worker stores the turn ID, deadline, orders, next strike and the arena. Only a pilot's own lock and public readiness cross the socket during planning. A disconnected pilot retains their tank during normal seat grace. An explicit departure forfeits the seat. A match abandoned below two seats has no winner.
-- The shared simulator runs at 120 Hz with rounded hulls, static rectangles and a bounded settling window. Impacts transfer spin, and a tank can settle on its roof. Body rotation persists until redeployment. Skip expands its basketball shell over 16 simulation steps before launching. Worker and browser use the same seed and revealed orders. Only the Worker result persists. The browser interpolates between 60 samples per second for playback and uses the server clock to seek on reconnect.
-- Artwork uses the game canvas painters. The lobby gallery contains Chromium captures. The audio folder carries local copies of the project's Pocket War MP3 effects. The mixer layers them with original Web Audio transients, sweeps and alarms. Browser audio may need a tap or keypress to start.
+- The shared simulator runs at 120 Hz with rounded hulls and a bounded settling window. Impacts transfer spin, and a tank can settle on its roof. Body rotation persists until redeployment. Skip expands its basketball shell over 16 simulation steps before launching. Worker and browser use the same seed and revealed orders. The Worker persists the result and a compact replay during playback. The browser generates the frames. The browser interpolates between 60 samples per second for playback and uses the server clock to seek on reconnect.
+- A new lock needs a slot, angle and finite power from 0 through 1. Only the final lock travels over the socket. Speed is the ability maximum multiplied by `0.16 + 0.84 * power`. The minimum gives a short toss. Mirror, Pulse and Quake ignore power. Persisted orders missing power use 1, the previous full-speed behavior. Refresh an older client before sending a new lock. A legacy replay uses the current contact solver, so its reconstructed motion can differ from the old version. The saved Worker result governs the next turn.
+- Wall and landing responses use the contact normal. Pair impulses use inverse chassis mass and tangential slip. A continuous basketball contact deals damage once until there is a gap of more than five world units. A settled tank or mine wakes when its supporting terrain changes.
+
+### Air strikes
+
+A winged warning appears one planning turn ahead. The strike type is revealed in playback. Once the exchange settles, look for the entry markers at the top of the field. Nine finned rockets detonate on impact, six bouncing bombs share a 4.5-second fuse, or four mines drop and stay live until contact. The last second lights up the bomb dial. A deployed mine spreads its feet along the surviving surface. Rockets can still reflect and mines can drop again if their support is cut away.
+
+The simulator tags the local launch, bounce and blast effects with the hazard type. Only the existing replay crosses the socket. The client schedules a single countdown for each detonation time, shares a particle budget across impacts and renders tanks over the bursts. Reduced motion removes shake, pressure waves and pulsing lights while retaining the fuse and active sensor. Smoke clears in 1.2 seconds and terrain dust in 2.45 seconds.
+
+### Terrain
+
+The original map rectangles define the material bounds. `terrain.ts` samples floor height every four world units. A damaged floor needs 361 characters, including both ends. Depth stops at 52, leaving 18 units of bedrock. The two edges of Polar Drift share cuts across the portal. Permanent foundations protect their footprints.
+
+Each damaged striped deck stores a mask of four-unit cells packed six per character. A circular cut can pass through either face. Small chips crumble and severed towers lose unsupported pieces. Surviving spans of suspended decks remain in play. Collision, trajectory prediction and canvas clipping use the same smoothed contours. The simulator replaces affected tiles on impact so earlier replay samples retain their old shape. Undamaged and legacy rectangles require no mask. Redeployment restores the map.
+
+### Sound
+
+The Tank menu has separate effects and music levels plus the shared mute. Browser audio may need a tap or keypress. The mixer combines the existing project effects with Web Audio synthesis. It schedules contacts from the replay clock and drops stale cues after a seek. One local loop continues through turns, fades into silence during planning, ducks under warnings and heavy impacts, and fades out for results.
+
+[CoMiGo's Short Music Loops](https://comigo.itch.io/music-loops) by Cosmo Myzrail Gorynych is dedicated under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). The recordings used for visual reference supply no game audio or art.
+
+| Map         | Original download          | Local file in `apps/web/src/games/tank/audio/`                                               |
+| ----------- | -------------------------- | -------------------------------------------------------------------------------------------- |
+| Ember Ridge | `StaringAtReflections.wav` | `ember.mp3`, stereo 112 kbps with 2 dB attenuation before encoding                           |
+| Polar Drift | `EuropaIce Extended.wav`   | `polar.mp3` is optional. The map keeps effects and plays no music while the asset is absent. |
+
+To add the missing track, run `ffmpeg -i "EuropaIce Extended.wav" -af volume=-2dB -c:a libmp3lame -b:a 112k -map_metadata -1 polar.mp3` in a scratch directory. Copy only the MP3 to the Tank audio folder and rebuild. The mixer discovers the asset at build time.
+
+## Checks
+
+| Visual cue                        | Implementation                                                         | Verification                                                                   |
+| --------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Stable short and long dotted arcs | Relative displacement, per-axis dead zones and a local preview         | Tap, restart, cancel, resize, diagonal drag, keyboard and private lock         |
+| Rolling and wall-side contact     | Damped spin, surface friction and mass-aware impulses                  | Wall hit, glancing tackle, roof rest, shell expansion and retraction           |
+| Falling ordnance and rounded cuts | Local flash, material debris, persistent contours and a lower boundary | Overlapping blasts, deck fall, prediction, replay, hibernation and round reset |
+
 - Run `node --test tests/games/tank.test.mjs tests/integration/tank.test.mjs` with Node 24 and localhost access. Verify both room modes in separate browser profiles. Refresh after locking, let a deadline pass without a move, check a returning missile, and dismiss the final results in both modes.

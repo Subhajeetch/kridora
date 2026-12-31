@@ -49,7 +49,9 @@ function view(s: Game, id: string): TankView {
       s.phase === "select"
         ? s.picks.filter((p) => p.confirmed).map((p) => p.id)
         : s.orders.map((o) => o.id),
-    own: mine ? { slot: mine.slot, angle: mine.angle } : null,
+    own: mine
+      ? { slot: mine.slot, angle: mine.angle, power: mine.power ?? 1 }
+      : null,
     warning: phase === "plan" && session + 1 === s.nextStrike,
     serverTime: Date.now(),
   };
@@ -236,13 +238,13 @@ export const tankGameModule: ServerGameModule<Game> = {
     } else {
       if (s.orders.some((o) => o.id === id))
         throw new ApiError("CONFLICT", "Your move is already locked.");
-      const { slot, angle } = input;
+      const { slot, angle, power } = input;
       if (p.cool[slot] || p.frozen.includes(slot))
         throw new ApiError(
           "CONFLICT",
           "This ability is unavailable this turn.",
         );
-      s.orders.push({ id, slot, angle });
+      s.orders.push({ id, slot, angle, power });
       if (!s.active.includes(id)) s.active.push(id);
       if (allReady(s)) resolve(s, now);
     }

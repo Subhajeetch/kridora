@@ -131,6 +131,7 @@
 }
 .field {
   touch-action: none;
+  -webkit-touch-callout: none;
 }
 .field[data-aiming="true"] {
   cursor: crosshair;
@@ -152,6 +153,15 @@
   border-radius: 1.05em;
   padding: 0.28em;
   font-variant-numeric: tabular-nums;
+}
+.timer i {
+  border-left: 1px solid #ffffff38;
+  padding-inline: 0.35em;
+}
+.timer canvas {
+  display: block;
+  width: 2.25em;
+  height: 2.25em;
 }
 .timer b {
   font-weight: 950;
@@ -201,8 +211,8 @@
     inset 0 -0.055em #10192d80,
     0 0.06em 0.16em #030a155c;
 }
-.controls button > svg,
-.specials > button > svg:first-child {
+.controls button > :is(svg, canvas),
+.specials > button > :is(svg, canvas):first-child {
   width: 100%;
   height: 100%;
   filter: drop-shadow(0 0.03em #0e162780);
@@ -227,7 +237,7 @@
   background: #0c1835ac;
   border-radius: 0.45em;
 }
-.controls button:has(span) > svg {
+.controls button:has(span) > :is(svg, canvas) {
   filter: grayscale(1);
 }
 .controls .fire {
@@ -731,6 +741,18 @@
   width: 100%;
   border-radius: 0.7em;
 }
+.menu label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.1em;
+  min-height: 40px;
+  padding: 0 1em;
+}
+.menu input {
+  width: 120px;
+  accent-color: var(--gold);
+}
 .menu button:hover {
   background: #2b415c;
 }
@@ -747,7 +769,7 @@
   background: #344967;
   border-radius: 0.8em;
 }
-.game .help .detail > svg {
+.game .help .detail > :is(svg, canvas) {
   width: 4.4em;
   height: 4.4em;
 }
@@ -805,8 +827,37 @@
 }
 .warning {
   bottom: auto;
-  top: 16%;
-  background: #b42922;
+  top: var(--top);
+  left: calc(50% + 5em);
+  translate: 0;
+  padding: 0.3em 1.45em 0.3em 0.65em;
+  background: linear-gradient(110deg, #ad2f20, #762039);
+  border: 2px solid #ffbd48;
+  border-radius: 0.8em;
+  font-size: clamp(12px, 2.1cqh, 20px);
+  overflow: hidden;
+}
+.warning::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 0.9em;
+  background: repeating-linear-gradient(
+    -58deg,
+    #ffbe49 0 4px,
+    transparent 4px 8px
+  );
+}
+.game .warning svg {
+  width: 2.45em;
+  height: 1.75em;
+}
+@container (max-width: 620px) {
+  .warning {
+    top: calc(var(--top) + 3em);
+    left: 50%;
+    translate: -50%;
+  }
 }
 @keyframes fade {
   0%,

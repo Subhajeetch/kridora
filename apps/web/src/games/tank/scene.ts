@@ -1,4 +1,10 @@
-import { WIDTH, type Terrain, type Arena } from "@kridora/shared/games/tank";
+import {
+  WIDTH,
+  FLOOR,
+  contours,
+  type Terrain,
+  type Arena,
+} from "@kridora/shared/games/tank";
 import { dot, glow, grad, ink, line, poly, rect, type Brush } from "./art";
 function pine(c: Brush, x: number, y: number, h: number, color: string) {
   rect(c, x - h * 0.025, y - h * 0.7, h * 0.05, h * 0.8, color);
@@ -252,7 +258,7 @@ export function landscape(c: Brush, night: boolean) {
     }
   }
 }
-export function platform(c: Brush, t: Terrain, ice: boolean) {
+function panel(c: Brush, t: Terrain, ice: boolean) {
   const { x, y, w, h, solid } = t;
   if (solid) {
     c.save();
@@ -314,6 +320,62 @@ export function platform(c: Brush, t: Terrain, ice: boolean) {
       );
     for (const a of [6, w - 6]) dot(c, x + a, y + 14, 2, "#ffd5a3");
   }
+}
+// Use the very same outlines as the fixed-step collision solver. Only the
+// decorative rock below the bedrock extends to the bottom of the canvas.
+export function platform(c: Brush, t: Terrain, ice: boolean, bottom = 660) {
+  const floor = t.y === FLOOR;
+  const base = floor ? { ...t, h: Math.max(t.h, bottom - t.y) } : t;
+  c.save();
+  if (t.cuts) {
+    c.beginPath();
+    for (const path of contours(t)) {
+      c.moveTo(path[0]!.x, path[0]!.y);
+      for (const p of path) c.lineTo(p.x, p.y);
+      if (floor) {
+        c.lineTo(WIDTH, FLOOR + base.h);
+        c.lineTo(0, FLOOR + base.h);
+      }
+      c.closePath();
+    }
+    c.clip("evenodd");
+  }
+  if (t.solid) panel(c, base, ice);
+  else
+    for (let x = 0; x < t.w; x += 40)
+      panel(c, { ...t, x: t.x + x, w: Math.min(40, t.w - x) }, ice);
+  if (t.cuts) {
+    c.lineJoin = "round";
+    c.lineCap = "round";
+    for (const path of contours(t)) {
+      c.beginPath();
+      let drawing = false;
+      for (let i = 0; i < path.length - (floor ? 1 : 0); i++) {
+        const a = path[i]!,
+          b = path[(i + 1) % path.length]!;
+        if (
+          (a.y === b.y && (a.y === t.y || a.y === t.y + t.h)) ||
+          (a.x === b.x && (a.x === t.x || a.x === t.x + t.w))
+        ) {
+          drawing = false;
+          continue;
+        }
+        if (!drawing) c.moveTo(a.x, a.y);
+        c.lineTo(b.x, b.y);
+        drawing = true;
+      }
+      for (const [width, color] of [
+        [18, ice ? "#102237bd" : "#301829bd"],
+        [10, ice ? "#388baa" : "#b14f32"],
+        [4, ice ? "#c6faff" : "#ffc06d"],
+      ] as const) {
+        c.strokeStyle = color;
+        c.lineWidth = width;
+        c.stroke();
+      }
+    }
+  }
+  c.restore();
 }
 export function portals(c: Brush, clock: number, map: Arena["map"]) {
   if (map !== "drift") return;

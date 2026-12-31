@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { connect, server, setupWorker, signIn } from "../helpers/worker.mjs";
 
 setupWorker();
@@ -66,6 +67,52 @@ test("Tank uses shared room permissions, durable picks, public spectator views a
   assert.equal(restored.deadline, deadline);
   assert.equal(restored.arena.players[0].kind, "skip");
   assert.equal((await read(spectator)).own, null);
+  // Let the real selection alarm fire, including after hibernation.
+  await delay(Math.max(0, deadline - Date.now() + 800));
+  const plan = await read(host);
+  assert.equal(plan.phase, "plan");
+  const move = {
+    type: "lock",
+    turn: plan.turn,
+    slot: 1,
+    angle: 15,
+    power: 0.61,
+  };
+  for (const power of [null, 1.1, -0.01, "0.5"])
+    assert.equal(
+      (await host.send("tank:action", { ...move, power })).error.code,
+      "VALIDATION_ERROR",
+    );
+  assert.ok((await host.send("tank:action", move)).ok);
+  await server.getWorker().evictDurableObject("RealtimeHub", {
+    name: "global-hub",
+    webSockets: "hibernate",
+  });
+  const locked = await read(await connect(t, hostAccount));
+  assert.equal(locked.deadline, plan.deadline);
+  assert.equal(locked.own.power, move.power);
+  for (const client of [spectator, other]) {
+    const masked = await read(client);
+    assert.deepEqual(masked.ready, [hostAccount.user.id]);
+    assert.equal(masked.own, null);
+    assert.equal(masked.replay, null);
+    assert.ok(!JSON.stringify(masked).includes('"power"'));
+  }
+  assert.ok((await other.send("tank:action", { ...move, power: 0.83 })).ok);
+  const playback = await read(spectator);
+  assert.equal(playback.phase, "play");
+  assert.deepEqual(
+    playback.replay.orders.map((o) => o.power),
+    [0.61, 0.83],
+  );
+  assert.ok(!("frames" in playback.replay));
+  await server.getWorker().evictDurableObject("RealtimeHub", {
+    name: "global-hub",
+    webSockets: "hibernate",
+  });
+  const resumed = await read(await connect(t, observer));
+  assert.deepEqual(resumed.arena, playback.arena);
+  assert.deepEqual(resumed.replay, playback.replay);
   assert.ok((await host.send("room:end-game")).ok);
   assert.ok((await host.send("room:start")).ok);
   assert.deepEqual((await read(other)).settings, settings);

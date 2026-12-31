@@ -53,7 +53,8 @@ function setup(t, n = 2, rounds = 1) {
       ...data,
     });
   }
-  const lock = (id, slot = 1) => act(id, { type: "lock", slot, angle: 30 });
+  const lock = (id, slot = 1) =>
+    act(id, { type: "lock", slot, angle: 30, power: 1 });
   async function tick(ms = s.deadline - Date.now()) {
     t.mock.timers.tick(ms);
     await game.onTick(ctx, Date.now());
@@ -109,7 +110,7 @@ test("selection lasts 30s, private locks survive restore, missing pilots idle", 
   assert.equal(s.phase, "plan");
   assert.equal(s.arena.players[0].hp, 125);
   assert.equal(s.arena.players[2].kind, "ranger");
-  const move = { type: "lock", slot: 1, angle: 32 };
+  const move = { type: "lock", slot: 1, angle: 32, power: 0.58 };
   assert.throws(() => act("A", { ...move, turn: old }), { code: "CONFLICT" });
   for (const extra of [
     { angle: 211 },
@@ -117,7 +118,13 @@ test("selection lasts 30s, private locks survive restore, missing pilots idle", 
     { slot: 4 },
     { slot: -1 },
     { power: 100 },
-    { power: 10 },
+    { power: 1.001 },
+    { power: -0.01 },
+    { power: NaN },
+    { power: Infinity },
+    { power: "0.5" },
+    { power: null },
+    { power: undefined },
     { angle: -181 },
     { hp: 0 },
     { id: "B" },
@@ -133,7 +140,13 @@ test("selection lasts 30s, private locks survive restore, missing pilots idle", 
     for (const key of ["orders", "nextStrike", "angle", "slot", "power"])
       assert.ok(!JSON.stringify(view).includes('"' + key + '"'));
   }
-  assert.equal(game.serializeStateForPlayer(saved, "A").own.angle, 32);
+  assert.deepEqual(game.serializeStateForPlayer(saved, "A").own, {
+    slot: 1,
+    angle: 32,
+    power: 0.58,
+  });
+  delete saved.orders[0].power;
+  assert.equal(game.serializeStateForPlayer(saved, "A").own.power, 1);
   await tick(19999);
   assert.equal(s.phase, "plan");
   await tick(1);
@@ -257,9 +270,11 @@ test("ballistic reflection, repeated basketball contact, jump mass and portal", 
 });
 test("breakable cover, harmless elimination, jump pickups and contact mine", () => {
   const a = level();
-  a.ground.push({ x: 403, y: 450, w: 40, h: 140, solid: false });
+  a.ground.push({ x: 403, y: 450, w: 88, h: 140, solid: false });
   const { arena } = run(a, [order("A")]);
-  assert.deepEqual(arena.ground, a.ground.slice(0, 1));
+  assert.ok(arena.ground[0].cuts);
+  assert.ok(arena.ground[1].cuts);
+  assert.equal(a.ground[0].cuts, undefined);
   const b = level();
   b.players[0].hp = 10;
   b.players[1].x = 406;
@@ -304,6 +319,108 @@ test("air strike starts after settling, synced fuses, persistent mines and sched
   assert.ok(s.nextStrike - first >= 5 && s.nextStrike - first <= 10);
 });
 
+test("strike effects follow the simulated hazards on both maps without changing the replay", () => {
+  for (const map of ["ridge", "drift"]) {
+    const arena = level(["forge", "aegis"], map);
+    deploy(arena, 0);
+    const seeds =
+      map === "ridge"
+        ? { rocket: 75194, bomb: 110957, mine: 16506 }
+        : { rocket: 43099, bomb: 37597, mine: 5502 };
+    for (const [strike, seed] of Object.entries(seeds)) {
+      const replay = {
+        strike,
+        seed,
+        initial: arena,
+        turn: 4,
+        orders: [],
+        start: 1000,
+      };
+      const frames = [];
+      const result = simulate(replay, (f) => frames.push(f));
+      const late = simulate(JSON.parse(JSON.stringify(replay)));
+      assert.deepEqual(late, result);
+      const launch = result.effects.find((e) => e.type === "strike");
+      assert.equal(launch.hazard, strike);
+      const first = frames.find((f) => f.time > launch.time);
+      assert.equal(first.shots.length, { rocket: 9, bomb: 6, mine: 4 }[strike]);
+      const hits = result.effects.filter((e) => e.type === "blast");
+      assert.ok(
+        hits.length > 0 &&
+          hits.every((e) => e.hazard === strike && e.time > launch.time),
+      );
+      if (strike === "rocket" || strike === "bomb") {
+        assert.equal(hits.length, first.shots.length);
+        assert.ok(result.arena.ground.some((t) => t.cuts));
+        assert.deepEqual(frames.at(-1).ground, result.arena.ground);
+        assert.deepEqual(first.ground, terrain(map));
+      } else {
+        assert.equal(result.arena.mines.length + hits.length, 4);
+        assert.ok(result.arena.mines.length > 0);
+        assert.deepEqual(run(result.arena).arena.mines, result.arena.mines);
+      }
+      if (strike !== "rocket") {
+        const bounces = result.effects.filter((e) => e.type === "bounce");
+        assert.ok(
+          bounces.length > 0 && bounces.every((e) => e.hazard === strike),
+        );
+      }
+      assert.ok(!JSON.stringify(replay).includes('"hazard"'));
+    }
+  }
+});
+
+test("fuse cues count back from the actual blast once per group and skip stale audio", async () => {
+  const { replayCues, schedule } = await vite.ssrLoadModule(
+    "/apps/web/src/games/tank/replayAudio.ts",
+  );
+  const { effects } = run(level(["forge"]), [order("A", 2, 67)], "bomb");
+  const timeline = replayCues(effects);
+  const groups = timeline.filter(
+    (e) => e.type === "blast" && e.hazard === "bomb",
+  );
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].time, 2);
+  assert.equal(effects.filter((e) => e.type === "blast").length, 7);
+  const ticks = timeline.filter((e) => e.type === "fuse");
+  assert.equal(ticks.length, 10);
+  for (const group of groups) {
+    const times = ticks.filter(
+      (e) => Math.abs(e.time + e.amount - group.time) < 1e-6,
+    );
+    assert.deepEqual(
+      times.map((e) => e.amount),
+      [1.5, 1, 0.75, 0.5, 0.25],
+    );
+  }
+  const cursor = { time: -1 },
+    played = [];
+  const play = (type, amount, lead, hazard) =>
+    played.push({ type, amount, lead, hazard });
+  for (let i = 0; i <= Math.ceil(groups[1].time * 30); i++) {
+    schedule(timeline, i / 30, cursor, play);
+    schedule(timeline, i / 30, cursor, play);
+  }
+  assert.equal(played.filter((e) => e.type === "fuse").length, 10);
+  assert.ok(played.every((e) => e.lead >= 0 && e.lead <= 0.056));
+  played.length = 0;
+  const late = { time: groups[1].time - 0.29 };
+  schedule(timeline, late.time, late, play);
+  schedule(timeline, groups[1].time - 0.25, late, play);
+  assert.deepEqual(
+    played.filter((e) => e.type === "fuse").map((e) => e.amount),
+    [0.25],
+  );
+  assert.ok(
+    played.every(
+      (e) => e.type === "fuse" || (e.type === "bounce" && e.hazard === "bomb"),
+    ),
+  );
+  played.length = 0;
+  schedule(timeline, groups[1].time + 2, late, play);
+  assert.equal(played.length, 0);
+});
+
 test("a completed replay stays deterministic through every loadout, map and strike", () => {
   for (const map of ["ridge", "drift"]) {
     const arena = game.createInitialState(users, undefined, {
@@ -338,11 +455,11 @@ test("a completed replay stays deterministic through every loadout, map and stri
         );
         for (const p of result.arena.players) {
           assert.equal(p.cool[slot], [0, 0, 2, 3][slot]);
-          assert.ok(p.x >= 0 && p.x <= 1440 && p.y <= 564);
+          assert.ok(p.x >= 0 && p.x <= 1440 && p.y <= 616.001);
         }
         assert.deepEqual(
-          result.arena.ground.filter((t) => t.solid),
-          arena.ground.filter((t) => t.solid),
+          result.arena.ground.filter((t) => t.solid && t.y !== 590),
+          arena.ground.filter((t) => t.solid && t.y !== 590),
         );
       }
     }
@@ -406,7 +523,7 @@ test("confirm is visible during selection and never changes the automatic deadli
   assert.deepEqual(game.serializeStateForPlayer(s, "A").ready, []);
 });
 
-test("all launches use the chassis maximum, independent of supplied distance", () => {
+test("power changes the preview and simulated launch, old orders use maximum speed", () => {
   for (const kind of Object.keys(fleet)) {
     const initial = level([kind]);
     for (const slot of [0, 1]) {
@@ -416,12 +533,15 @@ test("all launches use the chassis maximum, independent of supplied distance", (
         path,
         trajectory(initial, initial.players[0], { ...m, power: 1 }),
       );
+      m.power = 0.44;
+      assert.notDeepEqual(path, trajectory(initial, initial.players[0], m));
       const frames = [];
       simulate({ initial, orders: [m], turn: 1, seed: 5 }, (f) =>
         frames.push(f),
       );
       const body = (f) => (slot === 0 ? f.tanks[0] : f.shots[0]);
-      const speed = slot === 0 ? fleet[kind].jump : 1100;
+      const speed =
+        (slot === 0 ? fleet[kind].jump : 1100) * (0.16 + 0.84 * m.power);
       const displacement = body(frames[1]).x - body(frames[0]).x;
       assert.ok(
         Math.abs(displacement * 60 - speed * Math.cos((37 * Math.PI) / 180)) <
@@ -483,4 +603,278 @@ test("Skip expands a cage before travelling, makes contact and shrinks back cont
   assert.ok(hit.amount > 0);
   assert.ok(Math.abs(Math.hypot(hit.normal.x, hit.normal.y) - 1) < 0.0001);
   assert.ok(effects.some((e) => e.type === "damage" && e.amount === 24));
+});
+
+test("relative gestures ignore taps and jitter, restart anywhere and scale with the viewport", async () => {
+  const { drag, adjust } = await vite.ssrLoadModule(
+    "/apps/web/src/games/tank/aim.ts",
+  );
+  const g = {
+    id: 1,
+    start: { slot: 1, angle: 32, power: 0.62 },
+    x: 222,
+    y: 110,
+    width: 800,
+    height: 400,
+  };
+  assert.deepEqual(drag(g, 222, 110), g.start);
+  assert.deepEqual(drag(g, 225, 106), g.start);
+  const next = drag(g, 306, 66);
+  assert.deepEqual(next, { slot: 1, angle: -13, power: 0.84 });
+  assert.deepEqual(
+    drag({ ...g, x: 30, y: 200, width: 1600, height: 800 }, 194, 116),
+    next,
+  );
+  const again = { ...g, start: next, x: 680, y: 30 };
+  assert.deepEqual(drag(again, 680, 30), next);
+  assert.deepEqual(drag(again, 596, 74), g.start);
+  assert.ok(Math.abs(drag(g, 230, 110).angle - g.start.angle) < 1);
+  assert.equal(drag(g, 224, 450).power, 0);
+  assert.equal(drag(g, 224, -200).power, 1);
+  assert.equal(adjust(g.start, 150, 0).angle, -178);
+});
+
+test("Jump and Missile give a bounded fading hint independent of landing and portal exits", async () => {
+  const { aimGuide } = await vite.ssrLoadModule(
+    "/apps/web/src/games/tank/guide.ts",
+  );
+  for (const map of ["ridge", "drift"]) {
+    for (const kind of Object.keys(fleet)) {
+      const arena = level([kind], map);
+      const p = arena.players[0];
+      p.x = 90;
+      for (const slot of [0, 1]) {
+        for (const angle of [-90, 18, 45, 75, 90, 180]) {
+          let lastSpacing = 0;
+          for (const power of [0, 0.15, 0.55, 0.999, 1]) {
+            const move = { slot, angle, power };
+            const dots = aimGuide(arena, p, move);
+            assert.equal(dots.length, 7);
+            assert.ok(
+              dots.every(
+                (d) => !d.marker && Math.hypot(d.x - p.x, d.y - p.y) < 240,
+              ),
+            );
+            assert.ok(dots[0].opacity === 1 && dots.at(-1).opacity < 0.2);
+            for (let i = 1; i < dots.length; i++) {
+              assert.ok(dots[i].radius < dots[i - 1].radius);
+              assert.ok(dots[i].opacity < dots[i - 1].opacity);
+            }
+            if (angle === 90) assert.ok(p.y - dots[0].y > 100);
+            if (angle === 18) {
+              const spacing = dots[1].x - dots[0].x;
+              assert.ok(spacing > lastSpacing);
+              lastSpacing = spacing;
+            }
+            // No collision query or full trajectory, even for a very close wall.
+            const blocked = {
+              ...arena,
+              get ground() {
+                throw new Error("default guide queried terrain");
+              },
+            };
+            assert.deepEqual(aimGuide(blocked, p, move), dots);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("specials keep their existing trajectory and stationary abilities have no guide", async () => {
+  const { aimGuide } = await vite.ssrLoadModule(
+    "/apps/web/src/games/tank/guide.ts",
+  );
+  for (const kind of Object.keys(fleet)) {
+    const arena = level([kind]);
+    const p = arena.players[0];
+    for (const slot of [2, 3]) {
+      const move = { slot, angle: 32, power: 0.7 };
+      const dots = aimGuide(arena, p, move);
+      const skill = fleet[kind].skills[slot];
+      if (["mirror", "pulse", "quake"].includes(skill))
+        assert.deepEqual(dots, []);
+      else {
+        assert.deepEqual(
+          dots.map(({ x, y }) => ({ x, y })),
+          trajectory(arena, p, move),
+        );
+        assert.equal(dots.filter((d) => d.marker).length, 1);
+        assert.equal(dots.at(-1).marker, true);
+      }
+    }
+  }
+});
+
+test("floor contours deepen and overlap, stop at bedrock and match preview and playback", async () => {
+  const { carve, contact, BEDROCK, contours } = await vite.ssrLoadModule(
+    "/packages/shared/src/games/tank/index.ts",
+  );
+  for (const map of ["ridge", "drift"]) {
+    const a = level(["ranger"], map);
+    const p = a.players[0];
+    const before = a.ground;
+    const shallow = carve(before, { x: 300, y: 582 }, 38);
+    const deep = carve(shallow, { x: 300, y: 611 }, 46);
+    const wide = carve(deep, { x: 348, y: 610 }, 52);
+    const y = (ground, x) => contours(ground[0])[0][x / 4].y;
+    assert.equal(y(before, 300), 590);
+    assert.equal(y(shallow, 300), 620);
+    assert.equal(y(deep, 300), BEDROCK);
+    assert.ok(y(wide, 360) > y(deep, 360));
+    assert.equal(y(wide, 420), 590);
+    assert.equal(contact({ x: 300, y: 590 }, wide[0], 7), null);
+    a.ground = deep;
+    const sunk = run(a).arena;
+    assert.ok(sunk.players[0].y > 595 && sunk.players[0].y <= BEDROCK - 26);
+    const m = { ...order("A", 1, -90), power: 0.35 };
+    const end = trajectory(a, p, m).at(-1);
+    const impact = run(a, [m]).effects.find((e) => e.type === "blast");
+    assert.equal(end.x, impact.x);
+    assert.equal(end.y, impact.y);
+    assert.ok(end.y > 620);
+    const fresh = run(level(["ranger"], map), [m]).arena;
+    assert.ok(fresh.ground[0].cuts);
+    assert.deepEqual(run(JSON.parse(JSON.stringify(fresh))), run(fresh));
+    deploy(fresh, 0);
+    assert.deepEqual(fresh.ground, terrain(map));
+  }
+});
+
+test("rounded cuts preserve either end of a deck, including through replay and a fall", async () => {
+  const { carve, contact } = await vite.ssrLoadModule(
+    "/packages/shared/src/games/tank/index.ts",
+  );
+  const a = level(["ranger"]);
+  a.players[0].y = 374;
+  a.ground.push({ x: 180, y: 400, w: 240, h: 36, solid: false });
+  const dent = carve(a.ground, { x: 300, y: 386 }, 31);
+  assert.equal(contact({ x: 300, y: 400 }, dent[1], 5), null);
+  assert.ok(contact({ x: 300, y: 418 }, dent[1], 5));
+  const gap = carve(dent, { x: 300, y: 419 }, 56);
+  for (const x of [206, 394]) assert.ok(contact({ x, y: 400 }, gap[1], 5));
+  assert.equal(contact({ x: 300, y: 417 }, gap[1], 26), null);
+  a.ground = gap;
+  assert.equal(run(a).arena.players[0].y, 564);
+  assert.equal(
+    run(a).arena.players[0].y,
+    run(JSON.parse(JSON.stringify(a))).arena.players[0].y,
+  );
+});
+
+test("wall strikes use the contact point and ordinary tackles conserve health", () => {
+  const a = level(["ranger"]);
+  a.players[0].x = 61;
+  const wall = run(a, [order("A", 0, 153)]).effects.find(
+    (e) => e.type === "wall",
+  );
+  assert.ok(wall && Math.abs(wall.x) < 0.001 && wall.normal.x === 1);
+  const b = level(["ranger", "forge"]);
+  const result = run(b, [order("A", 0, 5)]);
+  assert.equal(result.effects.filter((e) => e.type === "hit").length, 1);
+  assert.ok(result.arena.players[1].x > 500);
+  assert.deepEqual(
+    result.arena.players.map((p) => p.hp),
+    [145, 180],
+  );
+});
+
+test("power affects all directional specials and leaves stationary abilities alone", () => {
+  for (const kind of Object.keys(fleet)) {
+    const initial = level([kind]);
+    const p = initial.players[0];
+    for (const slot of [2, 3]) {
+      const low = { ...order("A", slot, 42), power: 0 },
+        high = { ...low, power: 1 };
+      const first = trajectory(initial, p, low),
+        second = trajectory(initial, p, high);
+      if (["pulse", "quake", "mirror"].includes(fleet[kind].skills[slot])) {
+        assert.deepEqual(first, []);
+        assert.deepEqual(run(initial, [low]), run(initial, [high]));
+      } else {
+        assert.notDeepEqual(first, second);
+        assert.notDeepEqual(run(initial, [low]), run(initial, [high]));
+      }
+    }
+  }
+});
+
+test("a narrow opening cannot force a spinning tank into a neighboring foundation", () => {
+  const a = level(["ranger"]);
+  a.players[0].x = 482;
+  a.players[0].y = 310;
+  a.players[0].rotation = 0.4;
+  a.ground.push(
+    { x: 508, y: 394, w: 232, h: 196, solid: true },
+    { x: 336, y: 394, w: 120, h: 36, solid: false },
+  );
+  const frames = [];
+  const { arena } = simulate(
+    { initial: a, orders: [], turn: 1, seed: 6 },
+    (f) => frames.push(f),
+  );
+  for (const f of frames) {
+    const p = f.tanks[0];
+    const r = 26 + 6 * Math.sin(p.rotation) ** 2;
+    if (p.y >= 394 && p.y <= 430)
+      assert.ok(p.x + r <= 508.1 && p.x - r >= 455.9);
+  }
+  assert.ok(arena.players[0].y <= 564);
+});
+
+test("repeated cuts keep 2–6 seat replay projections bounded on both maps", async () => {
+  const { carve, contours } = await vite.ssrLoadModule(
+    "/packages/shared/src/games/tank/index.ts",
+  );
+  for (const map of ["ridge", "drift"])
+    for (let n = 2; n <= 6; n++) {
+      const roster = users
+        .slice(0, n)
+        .map((p, i) => ({ ...p, userId: String(i).repeat(36) }));
+      const s = game.createInitialState(roster, undefined, { map, rounds: 2 });
+      const initial = s.arena;
+      deploy(initial, 0);
+      for (const t of initial.ground.filter((t) => !t.solid)) {
+        initial.ground = carve(
+          initial.ground,
+          { x: t.x + t.w / 2, y: t.y },
+          19,
+          map === "drift",
+        );
+      }
+      for (let i = 0; i < 120; i++) {
+        initial.ground = carve(
+          initial.ground,
+          { x: (i * 83) % 1440, y: 582 + (i % 49) },
+          27,
+          map === "drift",
+        );
+      }
+      const surface = contours(initial.ground[0])[0];
+      if (map === "drift") assert.equal(surface[0].y, surface.at(-1).y);
+      assert.equal(initial.ground[0].cuts.length, 361);
+      const orders = initial.players.map((p) => ({
+        ...order(p.id, 2, 30),
+        power: 0.64,
+      }));
+      const replay = {
+        initial,
+        orders,
+        turn: 4,
+        start: 1234,
+        seed: 17,
+        strike: "rocket",
+      };
+      const { arena } = simulate(replay);
+      assert.deepEqual(
+        simulate({ ...replay, orders: [...orders].reverse() }).arena,
+        arena,
+      );
+      Object.assign(s, { phase: "play", arena, orders, replay });
+      const payload = JSON.stringify(
+        game.serializeStateForPlayer(s, orders[0].id),
+      );
+      assert.ok(Buffer.byteLength(payload) < 16 * 1024);
+      assert.ok(!payload.includes('"frames"'));
+    }
 });

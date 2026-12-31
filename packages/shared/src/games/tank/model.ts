@@ -96,13 +96,14 @@ export const tankActionSchema = z.discriminatedUnion("type", [
     type: z.literal("lock"),
     turn: z.uuid(),
     slot: z.int().min(0).max(3),
-    angle: z.number().min(-180).max(180),
+    angle: z.number().finite().min(-180).max(180),
+    power: z.number().finite().min(0).max(1),
   }),
 ]);
 export type TankAction = z.infer<typeof tankActionSchema>;
 export type Move = Pick<
   Extract<TankAction, { type: "lock" }>,
-  "angle" | "slot"
+  "angle" | "slot" | "power"
 >;
 export type Order = Move & { id: string };
 export type Point = { x: number; y: number };
@@ -122,7 +123,12 @@ export type Pilot = Point & {
   frozen: number[];
   cool: number[];
 };
-export type Terrain = Point & { w: number; h: number; solid: boolean };
+export type Terrain = Point & {
+  w: number;
+  h: number;
+  solid: boolean;
+  cuts?: string;
+};
 export type Supply = Point & { type: "repair" | "venom" | "frost" };
 export type Arena = {
   map: GameSettings<"tank">["map"];
@@ -163,9 +169,7 @@ export const names = { ridge: "Ember Ridge", drift: "Polar Drift" };
 export function terrain(map: Arena["map"]) {
   const tiles: Terrain[] = [];
   function deck(x: number, y: number, w: number, h: number, solid = true) {
-    const step = solid ? w : 40;
-    for (let i = 0; i < w; i += step)
-      tiles.push({ x: x + i, y, w: step, h, solid });
+    tiles.push({ x, y, w, h, solid });
   }
   deck(0, FLOOR, WIDTH, HEIGHT - FLOOR);
   for (const side of [0, 1]) {

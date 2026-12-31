@@ -6,7 +6,6 @@ import {
   simulate,
   skillAt,
   stationary,
-  trajectory,
   WIDTH,
   type Effect,
   type Frame,
@@ -31,25 +30,18 @@ import {
 } from "./art";
 import { landscape, platform, portals } from "./scene";
 import { explosion, sparks } from "./particles";
+import { aimGuide, type GuideDot } from "./guide";
+import { incoming, paintDrop, paintMine } from "./hazards";
+import { schedule, replayCues } from "./replayAudio";
 import type { Play } from "./sound";
 
-function backdrop(c: Brush, night: boolean, ground: Terrain[]) {
+function backdrop(c: Brush, night: boolean) {
   const bg = document.createElement("canvas");
   bg.width = c.canvas.width;
   bg.height = c.canvas.height;
   const ctx = bg.getContext("2d")!;
   ctx.scale(bg.width / WIDTH, bg.height / HEIGHT);
   landscape(ctx, night);
-  // The non-destructible foundation can be baked into the scenery.
-  const { scale, top } = projection(bg.width, bg.height);
-  ctx.setTransform(scale, 0, 0, scale, 0, top);
-  for (const t of ground)
-    if (t.solid)
-      platform(
-        ctx,
-        t.y === FLOOR ? { ...t, h: (bg.height * 0.21) / scale + 24 } : t,
-        night,
-      );
   return bg;
 }
 function text(
@@ -108,22 +100,20 @@ function supply(c: Brush, p: Supply, clock: number) {
     4,
   );
 }
-function mine(c: Brush, p: Point, t: number) {
-  rect(c, p.x - 15, p.y - 5, 30, 14, ink, 5);
-  dot(c, p.x, p.y - 4, 7, "#ff4245", 2);
-  glow(c, p.x, p.y - 5, 15 + 6 * Math.sin(t * 7), "#ff503c");
-  for (const i of [-1, 1]) rect(c, p.x + i * 9 - 3, p.y, 6, 4, "#ffc433");
-}
-function paintEffect(c: Brush, e: Effect, age: number) {
-  if (age < 0 || age > 1.2) return;
-  const { x, y, type } = e;
-  const a = 1 - age / 1.2;
+function paintEffect(
+  c: Brush,
+  e: Effect,
+  age: number,
+  ice: boolean,
+  budget: number,
+  reduced: boolean,
+) {
+  let used = 0;
+  const { type } = e;
+  const a = 1 - age / (type === "break" ? 2.45 : 1.2);
   c.save();
   c.globalAlpha = Math.min(1, a * 2);
-  if (type === "damage")
-    text(c, "−" + e.amount, x, y - 93 - age * 48, 29, "#fff6ac", 6);
-  if (type === "strike") text(c, "AIR STRIKE", x, y, 38, "#ffcc47", 8);
-  if (type === "destroy" || type === "blast") explosion(c, e, age);
+  if (type === "destroy" || type === "blast") explosion(c, e, age, reduced);
   if (
     [
       "break",
@@ -132,12 +122,15 @@ function paintEffect(c: Brush, e: Effect, age: number) {
       "blast",
       "destroy",
       "land",
+      "wall",
+      "bounce",
       "slide",
       "pickup",
     ].includes(type)
   )
-    sparks(c, e, age);
+    used = sparks(c, e, age, ice, budget, reduced);
   c.restore();
+  return used;
 }
 
 function basketball(
@@ -251,16 +244,34 @@ export function exhaust(
 function playback(r: Replay) {
   const frames: Frame[] = [];
   const result = simulate(r, (f) => frames.push(f));
-  return { ...result, frames };
+  // A rapid second hit replaces the first popup with their sum. Store
+  // intervals per pilot so seeking cannot reveal a later hit early.
+  const losses: (Effect & { until: number })[] = [];
+  const latest = new Map<string, Effect & { until: number }>();
+  for (const e of result.effects) {
+    if (e.type !== "damage" || !e.target) continue;
+    const last = latest.get(e.target);
+    const popup = { ...e, until: e.time + 1.2 };
+    if (last) {
+      last.until = Math.min(last.until, e.time);
+      if (e.time - last.time < 0.35) popup.amount += last.amount;
+    }
+    losses.push(popup);
+    latest.set(e.target, popup);
+  }
+  return { ...result, frames, losses, sounds: replayCues(result.effects) };
 }
-// Drawing and pointer input share a single transform, including phone resize.
+// Anchor the battlefield above the controls, including after phone resize.
 export function projection(width: number, height: number) {
   const scale = width / WIDTH;
-  const top = height * 0.8 - FLOOR * scale;
+  const top =
+    height * clamp(0.87 - (width / height) * 0.052, 0.71, 0.8) - FLOOR * scale;
   return { scale, top };
 }
 
 function sample(frames: Frame[], elapsed: number) {
+  const final = frames[frames.length - 1]!;
+  if (elapsed >= final.time) return final;
   const i = clamp(Math.floor(elapsed * 60), 0, frames.length - 1);
   const a = frames[i]!,
     b = frames[i + 1];
@@ -287,7 +298,16 @@ function sample(frames: Frame[], elapsed: number) {
     }),
     shots: a.shots.map((s) => {
       const next = b.shots.find((q) => q.serial === s.serial);
-      return next ? { ...s, x: across(s.x, next.x), y: mix(s.y, next.y) } : s;
+      return next
+        ? {
+            ...s,
+            x: across(s.x, next.x),
+            y: mix(s.y, next.y),
+            vx: mix(s.vx, next.vx),
+            vy: mix(s.vy, next.vy),
+            age: mix(s.age, next.age),
+          }
+        : s;
     }),
   };
 }
@@ -297,81 +317,150 @@ export function renderer(
   s: TankView,
   user: string,
   play: Play,
-  offset: number,
+  cursor: { start: number; time: number; debris?: Effect[] },
 ) {
   const night = s.settings.map === "drift";
 
   const replay = s.replay,
     film = replay && playback(replay);
   const arena = replay?.initial ?? s.arena;
-  let bg = backdrop(c, night, arena.ground);
+  let bg = backdrop(c, night);
+  const layer = document.createElement("canvas");
+  let painted: Terrain[] | undefined;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let last = -1;
   let previousAim: Move | undefined;
-  let path: Point[] = [];
+  let guide: GuideDot[] = [];
 
-  return (move: Move, ms: number) => {
+  return (move: Move, ms: number, offset: number) => {
     const clock = ms / 1000,
       elapsed = replay ? (Date.now() + offset - replay.start) / 1000 : 0;
     const frame = film && sample(film.frames, elapsed);
     const { width, height } = c.canvas;
-    if (bg.width !== width || bg.height !== height)
-      bg = backdrop(c, night, arena.ground);
+    if (bg.width !== width || bg.height !== height) bg = backdrop(c, night);
     const { scale, top } = projection(width, height);
     const sky = -top / scale;
     const effects =
       film?.effects.filter(
-        (e) => elapsed >= e.time && elapsed - e.time <= 1.2,
+        (e) =>
+          elapsed >= e.time &&
+          elapsed - e.time <= (e.type === "break" ? 2.45 : 1.2),
       ) ?? [];
-    let shake = 0;
+    let shake = 0,
+      phase = 0;
+    if (replay && replay.start !== cursor.start) {
+      cursor.start = replay.start;
+      cursor.debris = film?.effects
+        .filter((e) => e.type === "break")
+        .slice(-10);
+      cursor.time = elapsed > 0.12 ? elapsed : -1;
+    }
+    // Schedule a small lookahead on the audio clock, once per event.
+    // A seek discards stale hits instead of playing the backlog at once.
+    if (film) schedule(film.sounds, elapsed, cursor, play);
     for (const e of effects) {
       const age = elapsed - e.time;
-      if (age < 0.2 && e.time > last) play(e.type, e.amount);
-      if (e.type === "blast" || e.type === "destroy")
-        shake = Math.max(
-          shake,
-          (e.type === "destroy" ? 16 : 8) * Math.max(0, 1 - age * 2.7),
-        );
+      if (age > 0.38 || reduced) continue;
+      const strength =
+        e.type === "destroy"
+          ? 10
+          : e.type === "blast"
+            ? clamp(e.amount * 0.066, 4, 9)
+            : e.type === "hit" ||
+                e.type === "wall" ||
+                e.type === "land" ||
+                e.type === "bounce"
+              ? clamp((e.amount - 190) / 105, 0, 6)
+              : 0;
+      const kick = strength * (1 - age / 0.38) ** 3;
+      if (kick > shake) {
+        shake = kick;
+        phase = age;
+      }
     }
-    last = elapsed;
     c.save();
-    // A short damped kick keeps the backdrop and foreground in phase.
-    const kick = reduced ? 0 : shake * scale;
+    // Damping follows the event clock even when playback seeks or drops frames.
+    const kick = shake * scale;
     c.translate(
-      -kick + Math.sin(clock * 91) * kick,
-      -kick + Math.sin(clock * 117) * kick,
+      (Math.sin(phase * 91) - 1) * kick,
+      (Math.cos(phase * 117) - 1) * kick,
     );
     c.scale(1 + (2 * kick) / width, 1 + (2 * kick) / height);
-    c.drawImage(bg, 0, 0);
+    const ground = frame?.ground ?? arena.ground;
+    if (
+      ground !== painted ||
+      layer.width !== width ||
+      layer.height !== height
+    ) {
+      if (layer.width !== width || layer.height !== height) {
+        layer.width = width;
+        layer.height = height;
+      }
+      const ctx = layer.getContext("2d")!;
+      ctx.resetTransform();
+      ctx.drawImage(bg, 0, 0);
+      ctx.setTransform(scale, 0, 0, scale, 0, top);
+      for (const t of ground)
+        platform(ctx, t, night, (height - top) / scale + 20);
+      painted = ground;
+    }
+    c.drawImage(layer, 0, 0);
     c.translate(0, top);
     c.scale(scale, scale);
     c.lineJoin = "round";
     c.lineCap = "round";
-    for (const t of frame?.ground ?? arena.ground)
-      if (!t.solid) platform(c, t, night);
     portals(c, clock, arena.map);
+    if (!film && cursor.debris?.length) {
+      const time = (Date.now() + offset - cursor.start) / 1000;
+      cursor.debris = cursor.debris.filter((e) => time - e.time < 2.45);
+      for (const e of cursor.debris)
+        if (time >= e.time) paintEffect(c, e, time - e.time, night, 0, reduced);
+    }
+    // Share the cap across simultaneous impacts. Draw the burst behind
+    // survivors so the last rocket and the health tags stay readable.
+    let budget = reduced ? 48 : 220;
+    const share = Math.max(1, Math.floor(budget / Math.max(1, effects.length)));
+    for (const e of effects) {
+      if (e.type === "damage" || e.type === "strike") continue;
+      if (budget > 0 || e.type === "blast" || e.type === "destroy")
+        budget -= paintEffect(
+          c,
+          e,
+          elapsed - e.time,
+          night,
+          Math.min(share, budget),
+          reduced,
+        );
+    }
+    const zoom = clamp(1040 / c.canvas.clientWidth, 1, 1.32);
+    const objectZoom = Math.min(zoom, 1.18);
     for (const p of frame?.supplies ?? arena.supplies) supply(c, p, clock);
-    if (!frame) for (const m of arena.mines) mine(c, m, clock);
+    if (!frame)
+      for (const m of arena.mines)
+        paintMine(c, m, ground, reduced ? 0 : clock, objectZoom);
     const me = arena.players.find((p) => p.id === user);
     const aim = s.own ?? move;
-    if (
-      me?.hp &&
-      aim.slot >= 0 &&
-      s.phase === "plan" &&
-      !stationary(skillAt(me, aim))
-    ) {
-      if (previousAim !== aim) {
+    if (me?.hp && aim.slot >= 0 && s.phase === "plan") {
+      if (
+        previousAim?.angle !== aim.angle ||
+        previousAim.power !== aim.power ||
+        previousAim.slot !== aim.slot
+      ) {
         previousAim = aim;
-        path = trajectory(arena, me, aim);
+        guide = aimGuide(arena, me, aim);
       }
-      for (const [i, p] of path.entries()) {
-        const r =
-          i === path.length - 1 ? 10 : 5.7 + Math.sin(clock * 6 - i) * 0.85;
-        dot(c, p.x, p.y, r, s.own ? "#baff63" : "#fff7cf", 2.2);
+      const skill = skillAt(me, aim);
+      const size =
+        skill === "jump" || skill === "missile" ? Math.min(zoom, 1.12) : 1;
+      const color = s.own ? "#baff63" : "#fff7cf";
+      c.save();
+      for (const p of guide) {
+        c.globalAlpha = p.opacity;
+        dot(c, p.x, p.y, p.radius * size, color, 2.4 * size);
+        if (p.marker) dot(c, p.x, p.y, 4, ink);
       }
+      c.restore();
     }
     const labels: Point[] = [];
-    const zoom = clamp(1040 / c.canvas.clientWidth, 1, 1.32);
     for (const p of arena.players) {
       const pose = frame?.tanks.find((t) => t.id === p.id);
       const hp = pose?.hp ?? p.hp;
@@ -442,7 +531,10 @@ export function renderer(
       );
     }
     for (const b of frame?.shots ?? []) {
+      if (b.kind === "rocket" || b.kind === "bomb" || b.kind === "mine")
+        incoming(c, b, sky, reduced);
       if (b.y < sky) {
+        if (!b.owner && b.fuse && b.vy > 0) continue;
         poly(
           c,
           [b.x - 9, sky + 17, b.x, sky + 5, b.x + 9, sky + 17],
@@ -452,22 +544,11 @@ export function renderer(
         continue;
       }
       if (b.kind === "mine") {
-        mine(c, b, clock);
+        paintMine(c, b, ground, reduced ? 0 : elapsed, objectZoom);
         continue;
       }
-      if (b.kind === "bomb") {
-        dot(c, b.x, b.y, 13, ink);
-        dot(c, b.x - 4, b.y - 5, 4, "#97a2b5");
-        glow(c, b.x, b.y - 12, 14, "#ffa125");
-        text(
-          c,
-          (Math.max(0, b.fuse - b.age) / 120).toFixed(1),
-          b.x,
-          b.y - 23,
-          15,
-          "white",
-          4,
-        );
+      if (b.kind === "bomb" || b.kind === "rocket") {
+        paintDrop(c, b, reduced, objectZoom);
         continue;
       }
       c.save();
@@ -481,7 +562,22 @@ export function renderer(
       rect(c, -8, -6, 7, 12, "#f2452c");
       c.restore();
     }
-    for (const e of effects) paintEffect(c, e, elapsed - e.time);
+    for (const e of film?.losses ?? []) {
+      if (elapsed < e.time || elapsed >= e.until) continue;
+      const age = elapsed - e.time;
+      const x = clamp(e.x, 34, WIDTH - 34);
+      let y = e.y - 70 - 44 * zoom - (reduced ? 0 : age * 48);
+      for (const tag of labels) {
+        if (
+          Math.abs(tag.x - x) < 100 * zoom &&
+          Math.abs(tag.y - 70 - y) < 44 * zoom
+        )
+          y = tag.y - 70 - 44 * zoom;
+      }
+      y = Math.max(sky + 22, y);
+      c.globalAlpha = Math.min(1, (1 - age / 1.2) * 2);
+      text(c, "−" + e.amount, x, y, 29, "#fff6ac", 6);
+    }
     c.restore();
   };
 }
