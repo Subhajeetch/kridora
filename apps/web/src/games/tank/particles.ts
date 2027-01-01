@@ -1,3 +1,4 @@
+import { supplyArt } from "./powerups";
 import { puff } from "./plume";
 import { areaRadius, clamp, type Effect } from "@kridora/shared/games/tank";
 import { dot, glow, line, poly, type Brush } from "./art";
@@ -18,7 +19,8 @@ export function sparks(
     debris = type === "break",
     ground = type === "land" || type === "wall" || type === "bounce";
   if (age > (debris ? 2.45 : 0.63)) return 0;
-  const electric = type === "reflect" || type === "block" || type === "pickup";
+  const electric = type === "reflect" || type === "block" || !!e.supply;
+  const fieldTint = e.supply && supplyArt[e.supply].color;
   const heat =
     type === "destroy"
       ? 1.55
@@ -45,7 +47,7 @@ export function sparks(
       0,
       0,
       (slide ? 19 : 39) * heat * (1 - age / 0.085),
-      electric ? "#9effff" : "#ffb83b",
+      fieldTint ?? (electric ? "#9effff" : "#ffb83b"),
     );
     c.restore();
   }
@@ -155,11 +157,12 @@ export function sparks(
     dy *= tail;
     const thickness = (0.8 + size * 1.55) * (1 - 0.67 * u);
     const tint =
-      electric || (ground && ice)
+      fieldTint ??
+      (electric || (ground && ice)
         ? "#45deff"
         : u < 0.35
           ? "#ffb20b"
-          : "#ff5a13";
+          : "#ff5a13");
     const core = electric
       ? "#d0ffff"
       : u < 0.24
@@ -293,7 +296,7 @@ export function abilityBurst(
       glow(c, dx, dy, 9, ice ? "#ddffff" : "#ff6612");
     }
     puff(c, "steam", 0, -t * 74, 20 + t * 74, 0.85 * (1 - t));
-  } else if (type === "portal" || type === "pickup") {
+  } else if (type === "portal" || e.supply) {
     for (const offset of type === "portal"
       ? [0, x < 720 ? 1440 : -1440]
       : [0]) {
@@ -302,7 +305,7 @@ export function abilityBurst(
         offset,
         0,
         72 * (1 - t),
-        type === "portal" ? "#bd70ff" : "#59ffb1",
+        e.supply ? supplyArt[e.supply].color : "#bd70ff",
       );
     }
   } else if (type === "jump" || type === "ball") {

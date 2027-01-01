@@ -66,7 +66,7 @@ export const skills: Record<
   },
   mirror: {
     name: "Mirror",
-    tip: "Drag sideways to guard one side for this turn. Bounce shots back.",
+    tip: "Drag toward danger to repel attacks from that side.",
     cool: 2,
   },
   mine: {
@@ -107,35 +107,49 @@ export type Move = Pick<
 >;
 export type Order = Move & { id: string };
 export type Point = { x: number; y: number };
-export type Pilot = Point & {
-  id: string;
-  name: string;
-  color: number;
-  kind: Chassis;
-  rotation: number;
-  turret: number;
-  facesLeft: boolean;
-  hp: number;
-  score: number;
-  gain: number;
-  out: number;
+export const supplyTypes = [
+  "repair",
+  "venom",
+  "frost",
+  "attack",
+  "shield",
+] as const;
+export type Supply = Point & { type: (typeof supplyTypes)[number] };
+export type Boost = Exclude<Supply["type"], "repair">;
+export type Conditions = {
+  // Carried pickups and the effects received from other tanks are independent.
+  boosts: Partial<Record<Boost, number>>;
   poison: number;
-  frozen: number[];
-  cool: number[];
+  freeze: number;
 };
+export type Pilot = Point &
+  Conditions & {
+    id: string;
+    name: string;
+    color: number;
+    kind: Chassis;
+    rotation: number;
+    turret: number;
+    facesLeft: boolean;
+    hp: number;
+    score: number;
+    gain: number;
+    out: number;
+    frozen: number[];
+    cool: number[];
+  };
 export type Terrain = Point & {
   w: number;
   h: number;
   solid: boolean;
   cuts?: string;
 };
-export type Supply = Point & { type: "repair" | "venom" | "frost" };
 export type Arena = {
   map: GameSettings<"tank">["map"];
   players: Pilot[];
   ground: Terrain[];
   supplies: Supply[];
-  mines: Point[];
+  mines: (Point & { owner?: string })[];
 };
 export type Strike = "rocket" | "mine" | "bomb";
 export type Replay = {
@@ -260,7 +274,9 @@ export function deploy(arena: Arena, offset: number) {
       out: 0,
       gain: 0,
       cool: [0, 0, 0, 0],
+      boosts: {},
       poison: 0,
+      freeze: 0,
       frozen: [],
     });
   });

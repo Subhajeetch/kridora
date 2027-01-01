@@ -61,6 +61,14 @@ export function followCamera(camera: Camera, target: number, ms: number) {
   return camera.lift;
 }
 
+function baseZoom(width: number) {
+  return clamp(1040 / width, 1, 1.32);
+}
+
+export function guideSize(width: number) {
+  return Math.min(baseZoom(width), 1.22);
+}
+
 // Restrained vertical pan only. Scale, horizontal alignment, and label sizes
 // stay fixed at the viewport's responsive base fit regardless of aim or lift.
 export function framing(
@@ -72,8 +80,8 @@ export function framing(
   const base = projection(width, height);
   const clamped = clamp(lift, 0, maxLift(width, height, airborne));
   const sky = -base.top / base.scale - clamped;
-  const baseSize = clamp(1040 / width, 1, 1.32);
-  const size = Math.min(baseSize, 1.22);
+  const baseSize = baseZoom(width);
+  const size = guideSize(width);
   const ceiling = (x: number) => sky + 28 * size + hudInset(x, width, height);
   return { left: 0, scale: base.scale, sky, zoom: baseSize, size, ceiling };
 }

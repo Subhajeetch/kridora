@@ -10,7 +10,7 @@ import {
   type Order,
   type Pilot,
   type Strike,
-  type Supply,
+  supplyTypes,
 } from "@kridora/shared/games/tank";
 import type { ServerGameModule } from "./types";
 import { ApiError } from "../lib/errors";
@@ -63,7 +63,12 @@ function alive(s: Game) {
   return s.arena.players.filter((p) => p.hp > 0);
 }
 function allReady(s: Game) {
-  return alive(s).every((p) => s.orders.some((o) => o.id === p.id));
+  // Frost can lock both basic actions while both specials are cooling down.
+  return alive(s).every(
+    (p) =>
+      s.orders.some((o) => o.id === p.id) ||
+      p.cool.every((turns, slot) => turns > 0 || p.frozen.includes(slot)),
+  );
 }
 function confirmedRoster(s: Game) {
   return (
@@ -114,8 +119,10 @@ function plan(s: Game, now: number) {
   );
   if (!spots.length) return;
   const spot = spots[random(spots.length)]!;
-  const types: Supply["type"][] = ["repair", "frost", "venom"];
-  s.arena.supplies.push({ ...spot, type: types[random(types.length)]! });
+  s.arena.supplies.push({
+    ...spot,
+    type: supplyTypes[random(supplyTypes.length)]!,
+  });
   s.nextSupply = s.session + 3 + random(3);
 }
 function resolve(s: Game, now: number) {
@@ -195,7 +202,9 @@ export const tankGameModule: ServerGameModule<Game> = {
       gain: 0,
       out: 0,
       cool: [0, 0, 0, 0],
+      boosts: {},
       poison: 0,
+      freeze: 0,
       frozen: [],
     }));
     return {

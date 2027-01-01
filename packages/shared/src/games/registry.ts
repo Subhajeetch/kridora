@@ -46,7 +46,7 @@ export const GAME_DEFINITIONS = {
         step: 3,
         title: "Use the terrain",
         description:
-          "Break the ground under a rival to drop them into lava or freezing water. Collect supplies for repairs, poison or frost. Violet edges connect on Polar Drift.",
+          "Break the ground under a rival to drop them into lava or freezing water. Collect repairs, attack or shield boosts. Carry poison or frost into a collision to affect a rival. Violet edges connect on Polar Drift.",
       },
       {
         step: 4,

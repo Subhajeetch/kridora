@@ -9,10 +9,12 @@ import {
   HZ,
   fragmentPath,
   FLOOR,
+  LIQUID,
   simulate,
   skillAt,
   stationary,
   WIDTH,
+  type Boost,
   type Effect,
   type Frame,
   type Move,
@@ -29,7 +31,6 @@ import {
   grad,
   glow,
   ink,
-  line,
   machine,
   wreckage,
   muzzle,
@@ -42,17 +43,25 @@ import { platform, liquid, portals, ridgeWalls } from "./scene";
 import { landscape, atmosphere } from "./landscape";
 import { jet, puff } from "./plume";
 import { abilityBurst, explosion, sparks } from "./particles";
-import { aimGuide, markerPosition, paintGuide, type Guide } from "./guide";
+import {
+  aimGuide,
+  guideDotScale,
+  markerPosition,
+  paintGuide,
+  type Guide,
+} from "./guide";
 import {
   cameraLift,
   followCamera,
   framing,
   guideLift,
+  guideSize,
   maxLift,
   projection,
   type Camera,
 } from "./camera";
-import { canopy } from "./shield";
+import { basketball, canopy } from "./shield";
+import { badge, coating, stencil, supplyArt } from "./powerups";
 import { projectile } from "./projectiles";
 import { incoming, paintDrop, paintMine } from "./hazards";
 import { schedule, replayCues } from "./replayAudio";
@@ -90,9 +99,7 @@ function text(
   c.fillText(label, x, y, maxWidth);
 }
 function supply(c: Brush, p: Supply, clock: number) {
-  const color = { repair: "#4effac", venom: "#bafa41", frost: "#85ebff" }[
-    p.type
-  ];
+  const { color, title } = supplyArt[p.type];
   const y = p.y;
   c.save();
   c.translate(p.x, y);
@@ -129,33 +136,9 @@ function supply(c: Brush, p: Supply, clock: number) {
   }
   rect(c, -6, -23, 12, 4, color, 1, 1);
   glow(c, 0, -23, 6 + pulse * 9, color);
+  stencil(c, p.type);
   c.restore();
-  if (p.type === "repair") {
-    rect(c, p.x - 4, y - 12, 8, 24, ink, 1);
-    rect(c, p.x - 12, y - 4, 24, 8, ink, 1);
-  } else if (p.type === "frost") {
-    c.save();
-    c.translate(p.x, y);
-    for (let i = 0; i < 6; i++) {
-      line(c, [0, 0, 0, -13], ink, 2.7);
-      line(c, [-4, -10, 0, -6, 4, -10], ink, 2);
-      c.rotate(Math.PI / 3);
-    }
-    c.restore();
-  } else {
-    dot(c, p.x, y - 2, 11, ink);
-    rect(c, p.x - 7, y + 4, 14, 8, ink, 2);
-    for (const i of [-1, 1]) dot(c, p.x + 4 * i, y - 2, 3, color);
-  }
-  text(
-    c,
-    { repair: "+50", venom: "POISON", frost: "FREEZE" }[p.type],
-    p.x,
-    y + 32,
-    13,
-    "white",
-    4,
-  );
+  text(c, title, p.x, y + 32, 13, "white", 4);
 }
 function paintEffect(
   c: Brush,
@@ -185,56 +168,13 @@ function paintEffect(
       "bounce",
       "slide",
       "pickup",
+      "infect",
+      "freeze",
     ].includes(type)
   )
     used = sparks(c, e, age, ice, budget, reduced);
   c.restore();
   return used;
-}
-
-function basketball(
-  c: Brush,
-  x: number,
-  y: number,
-  rotation: number,
-  f: number,
-) {
-  c.save();
-  c.translate(x, y);
-  c.rotate(rotation);
-  c.scale(0.78 + 0.22 * f, 0.78 + 0.22 * f);
-  c.globalAlpha *= f;
-  glow(c, 0, 0, 48, "#ff661999");
-  const shell = c.createRadialGradient(-5, -6, 10, 0, 0, 36);
-  shell.addColorStop(0, "#ffc4440c");
-  shell.addColorStop(0.64, "#ff772932");
-  shell.addColorStop(0.92, "#ff771aae");
-  shell.addColorStop(1, "#ffcf45");
-  dot(c, 0, 0, 36, shell, 3);
-  c.beginPath();
-  c.arc(0, 0, 36, 0, Math.PI * 2);
-  c.clip();
-  c.beginPath();
-  c.moveTo(-37, 1);
-  c.quadraticCurveTo(0, -16, 37, 1);
-  c.moveTo(-6, -37);
-  c.quadraticCurveTo(8, 0, -6, 37);
-  for (const side of [-1, 1]) {
-    c.moveTo(side * 29, -29);
-    c.bezierCurveTo(side * 5, -16, side * 9, 17, side * 32, 25);
-  }
-  c.strokeStyle = "#592009";
-  c.lineWidth = 4;
-  c.stroke();
-  c.strokeStyle = "#ffad38";
-  c.lineWidth = 1.8;
-  c.stroke();
-  c.beginPath();
-  c.arc(0, 0, 34, 0, 2 * Math.PI);
-  c.strokeStyle = "#ffe37a";
-  c.lineWidth = 2.6;
-  c.stroke();
-  c.restore();
 }
 
 function label(
@@ -247,6 +187,8 @@ function label(
   zoom: number,
   above: boolean,
   width: number,
+  available: number,
+  pop: number,
 ) {
   const col = p.hp ? colors[p.color]! : "#ff8071";
   c.save();
@@ -273,20 +215,42 @@ function label(
   rect(c, -width / 2, 5, width, 5, "#182436", 2.5, 2);
   if (p.hp)
     rect(c, -width / 2, 5, (width * p.hp) / fleet[p.kind].hp, 5, col, 2.5);
-  const tag =
-    above && p.hp
-      ? ""
-      : !p.hp
-        ? "OUT"
-        : p.poison
-          ? "POISON"
-          : p.frozen.length
-            ? "FROZEN"
-            : ready
-              ? "✓ READY"
-              : "";
-  if (tag)
-    text(c, tag, 0, row - 17, 13, ready ? "#baff63" : "#b3f9ff", 3, width);
+  const carried = Object.keys(p.boosts ?? {}) as Boost[];
+  const beside = available > width + carried.length * 64;
+  if (p.hp && carried.length && !above) {
+    c.save();
+    const f = beside
+      ? 1
+      : Math.min(1, Math.max(0.65, available / (30 * carried.length)));
+    c.translate(beside ? -width / 2 - 17 : 0, beside ? 0 : row - 22);
+    c.scale(f * pop, f * pop);
+    for (const [i, kind] of carried.entries()) {
+      c.save();
+      c.translate((beside ? -i : i - (carried.length - 1) / 2) * 30, 0);
+      badge(c, kind, p.boosts[kind]!);
+      c.restore();
+    }
+    c.restore();
+  }
+  const tagY = row - 17 - (carried.length && !beside ? 24 : 0);
+  if (!p.hp) text(c, "OUT", 0, tagY, 13, "#ffdbc7", 3, width);
+  else if (!above) {
+    if (p.poison)
+      text(c, compact ? "TOX" : "INFECTED", 0, tagY, 13, "#c6ff57", 3, width);
+    if (p.freeze)
+      text(
+        c,
+        compact ? "ICE" : "FROZEN",
+        0,
+        tagY - (p.poison ? 15 : 0),
+        13,
+        "#b2fbff",
+        3,
+        width,
+      );
+    if (ready && !p.poison && !p.freeze)
+      text(c, "✓ READY", 0, tagY, 13, "#baff63", 3, width);
+  }
   c.restore();
 }
 export function exhaust(
@@ -511,22 +475,25 @@ export function renderer(
       const aimChanged =
         previousAim?.angle !== aim.angle ||
         previousAim.power !== aim.power ||
-        previousAim.slot !== aim.slot;
+        previousAim.slot !== aim.slot ||
+        previousWidth !== clientWidth;
       if (aimChanged) {
         previousAim = aim;
-        path = aimGuide(arena, me, aim);
+        const size = guideSize(clientWidth);
+        path = aimGuide(arena, me, aim, size);
         spread =
           path?.skill === "salvo"
             ? [-salvoSpread, salvoSpread].map((delta) =>
-                aimGuide(arena, me, { ...aim, angle: aim.angle + delta })!,
+                aimGuide(
+                  arena,
+                  me,
+                  { ...aim, angle: aim.angle + delta },
+                  size,
+                )!,
               )
             : [];
       }
-      if (
-        aimChanged ||
-        previousHeight !== clientHeight ||
-        previousWidth !== clientWidth
-      ) {
+      if (aimChanged || previousHeight !== clientHeight) {
         previousWidth = clientWidth;
         previousHeight = clientHeight;
         plannedLift = path ? guideLift(path, clientWidth, clientHeight) : 0;
@@ -723,6 +690,7 @@ export function renderer(
     const labels = arena.players.flatMap((p) => {
       const pose = frame?.tanks.find((t) => t.id === p.id);
       const hp = pose?.hp ?? p.hp;
+      if ((pose ?? p).y >= LIQUID) return [];
       if (
         !hp &&
         (!p.hp ||
@@ -736,13 +704,26 @@ export function renderer(
       const nearHud =
         Math.abs(x - WIDTH / 2) < 160 * zoom ||
         Math.min(x, WIDTH - x) < 138 * zoom;
+      const state = pose ?? p;
+      const headroom = above
+        ? 39
+        : 32 +
+          (Object.keys(state.boosts ?? {}).length ? 24 : 0) +
+          (state.freeze && state.poison ? 15 : 0);
       const top =
         sky +
-        32 * zoom +
+        headroom * zoom +
         (above && nearHud ? (56 * WIDTH) / c.canvas.clientWidth : 0);
       return [
         {
-          p,
+          p: pose
+            ? {
+                ...p,
+                boosts: pose.boosts,
+                freeze: pose.freeze,
+                poison: pose.poison,
+              }
+            : p,
           pose,
           hp,
           above,
@@ -755,13 +736,13 @@ export function renderer(
       const { x, y } = pose ?? p;
       const order = replay?.orders.find((o) => o.id === p.id);
       const rotation = pose?.rotation ?? p.rotation;
-      const command = order ?? (p === me && planning ? aim : null);
+      const command = order ?? (p.id === user && planning ? aim : null);
       const angle =
         command && !stationary(skillAt(p, command))
           ? command.angle + (p.rotation * 180) / Math.PI
           : p.turret;
       const shell = hp ? (pose?.shell ?? 0) : 0;
-      if (shell) glow(c, x, y, 58, "#ffae29b8");
+      if (shell) glow(c, x, y, 59, "#ffe223b5");
       const foot = 26 + 6 * Math.sin(rotation) ** 2;
       if (
         !shell &&
@@ -799,7 +780,7 @@ export function renderer(
           Math.exp(-elapsed * 6)
         : 0;
       if (!reduced && hp && skill && (skill === "jump" || skill === "ball")) {
-        if (planning && p === me) {
+        if (planning && p.id === user) {
           for (const side of [-1, 1])
             glow(
               c,
@@ -831,20 +812,26 @@ export function renderer(
             1,
             Math.hypot(y - previous.y, x - previous.x) / 30,
           );
+          c.save();
           for (let i = 1; i <= 5; i++) {
-            puff(
+            c.globalAlpha = shell * speed * (1 - i / 6);
+            glow(
               c,
-              "flame",
-              x - i * Math.cos(a) * 13 * speed,
-              y - i * Math.sin(a) * 13 * speed,
-              32 - i * 3,
-              shell * speed * (1 - i / 6),
-              clock * 4 + i,
+              x - i * Math.cos(a) * 12 * speed,
+              y - i * Math.sin(a) * 12 * speed,
+              39 - i * 3,
+              "#fff34d",
             );
           }
+          c.restore();
         }
       }
       if (!hp) c.globalAlpha = 0.65;
+      const coated = hp && (p.poison || p.freeze || p.boosts?.shield);
+      const hit =
+        p.boosts?.shield && !reduced
+          ? effects.findLast((e) => e.type === "damage" && e.target === p.id)
+          : undefined;
       machine(
         c,
         p.kind,
@@ -857,6 +844,15 @@ export function renderer(
         p.facesLeft,
         recoil,
         pose && !reduced ? ((x - p.x) * (p.facesLeft ? -1 : 1)) / tankScale : 0,
+        coated
+          ? (layer) =>
+              coating(
+                layer,
+                p,
+                reduced ? 0 : clock,
+                hit ? Math.max(0, 1 - (elapsed - hit.time) / 0.38) : 0,
+              )
+          : undefined,
       );
       if (!hp) {
         c.globalAlpha = 1;
@@ -888,7 +884,7 @@ export function renderer(
       }
       if (
         planning &&
-        p === me &&
+        p.id === user &&
         command &&
         skill &&
         !stationary(skill) &&
@@ -900,13 +896,30 @@ export function renderer(
           c,
           tip.x,
           tip.y,
-          9 + 10 * (1 - equip) + (reduced ? 0 : 2 * Math.sin(clock * 8)),
-          skill === "drill" ? "#74fff6" : "#ffad32",
+          (p.boosts?.attack ? 16 : 9) +
+            10 * (1 - equip) +
+            (reduced ? 0 : 2 * Math.sin(clock * 8)),
+          p.boosts?.attack
+            ? "#ff5d21"
+            : skill === "drill"
+              ? "#74fff6"
+              : "#ffad32",
         );
       }
-      if (shell) basketball(c, x, y, rotation, shell);
+      if (shell) {
+        const impact = effects.findLast(
+          (e) =>
+            (e.type === "bounce" && e.target === p.id) ||
+            (e.type === "hit" && Math.hypot(e.x - x, e.y - y) < 68),
+        );
+        const flash =
+          impact && !reduced
+            ? Math.max(0, 1 - (elapsed - impact.time) / 0.24)
+            : 0;
+        basketball(c, x, y, rotation, shell, reduced ? 0 : clock, flash);
+      }
       const preview =
-        p === me &&
+        p.id === user &&
         (planning || (elapsed < 0 && !!s.own)) &&
         skillAt(p, aim) === "mirror";
       const shield = preview ? aim.angle : pose?.shield;
@@ -940,16 +953,28 @@ export function renderer(
         if (other.p !== p && Math.abs(other.y - y) < 42 * zoom)
           space = Math.min(space, Math.abs(other.x - x));
       }
+      const pickup =
+        !reduced &&
+        effects.findLast(
+          (e) =>
+            e.target === p.id && e.type === "pickup" && e.supply !== "repair",
+        );
+      const pop = pickup
+        ? 1 +
+          0.28 * Math.sin(Math.PI * Math.min(1, (elapsed - pickup.time) / 0.3))
+        : 1;
       label(
         c,
         { ...p, hp },
         x,
         y,
         s.phase === "plan" && s.ready.includes(p.id),
-        p === me,
+        p.id === user,
         zoom,
         above,
         clamp(space / zoom - 6, 34, 90),
+        space / zoom,
+        pop,
       );
     }
     // Render the visual guide above terrain, walls, decks, supplies, mines,
@@ -959,21 +984,22 @@ export function renderer(
       if (path) {
         if (skill === "ball") {
           c.save();
-          c.globalAlpha = 0.44;
-          basketball(c, me.x, me.y, reduced ? 0 : clock * 0.65, 0.42 * equip);
+          c.globalAlpha = s.own ? 0.96 : 0.78;
+          basketball(c, me.x, me.y, 0, equip, reduced ? 0 : clock);
           c.restore();
         }
         for (const edge of spread) {
           c.save();
           c.globalAlpha = 0.62 * equip;
+          const dotScale = guideDotScale(size);
           for (const mark of edge.dots)
             dot(
               c,
               mark.x,
               mark.y,
-              mark.radius * 0.54,
+              mark.radius * 0.54 * dotScale,
               s.own ? "#afff61" : "#ffcf65",
-              1.5,
+              1.5 * 1.08,
             );
           c.restore();
         }
@@ -1063,19 +1089,37 @@ export function renderer(
         );
       } else projectile(c, b, objectZoom, reduced);
     }
-    for (const e of film?.losses ?? []) {
-      if (elapsed < e.time || elapsed >= e.until) continue;
+    // Float HP changes clear of the carried icon and both status rows.
+    function healthChange(e: Effect, gain: boolean, until: number) {
       const age = elapsed - e.time;
-      const x = clamp(e.x, 34, WIDTH - 34);
+      const x = clamp(e.x, 36, WIDTH - 36);
       let y = e.y - 70 - 44 * zoom - (reduced ? 0 : age * 48);
       for (const tag of labels) {
-        if (Math.abs(tag.x - x) < 100 * zoom && Math.abs(tag.y - y) < 44 * zoom)
-          y = tag.y - 44 * zoom;
+        if (Math.abs(tag.x - x) >= 100 * zoom) continue;
+        const clearance =
+          (44 +
+            (Object.keys(tag.p.boosts ?? {}).length ? 28 : 0) +
+            (tag.p.freeze && tag.p.poison ? 16 : 0)) *
+          zoom;
+        if (Math.abs(tag.y - y) < clearance) y = tag.y - clearance;
       }
-      y = Math.max(sky + 22, y);
-      c.globalAlpha = Math.min(1, (1 - age / 1.2) * 2);
-      text(c, "−" + e.amount, x, y, 29, "#fff6ac", 6);
+      c.globalAlpha = Math.min(1, (until - elapsed) * 2);
+      text(
+        c,
+        (gain ? "+" : "−") + e.amount,
+        x,
+        Math.max(sky + 22, y),
+        29,
+        e.supply ? supplyArt[e.supply].color : "#fff6ac",
+        6,
+      );
     }
+    for (const e of effects)
+      if (e.type === "pickup" && e.supply === "repair" && e.amount)
+        healthChange(e, true, e.time + 1.2);
+    for (const e of film?.losses ?? [])
+      if (elapsed >= e.time && elapsed < e.until)
+        healthChange(e, false, e.until);
     c.restore();
   };
 }

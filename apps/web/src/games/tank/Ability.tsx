@@ -79,14 +79,27 @@ function symbol(skill: Skill) {
     case "ball":
       return (
         <>
-          <circle fill="#e97028" cx="32" cy="32" r="28" />
-          <path d="M8 31Q11 2 40 8Q45 35 15 43Z" stroke="none" fill="#ffaa37" />
-          <path
-            d="M10 15Q24 37 56 46M47 9 17 55M6 39Q26 42 30 5M34 59Q34 35 59 28"
-            fill="none"
-            strokeWidth="3.3"
+          <circle fill="#ffee46" cx="32" cy="32" r="28" />
+          <circle
+            cx="32"
+            cy="32"
+            r="22.5"
+            fill="#865522"
+            stroke="#fff6aa"
+            strokeWidth="2"
           />
-          <path d="M18 18 24 13" stroke="#fff6b5" strokeWidth="4" />
+          <path
+            d="M20 32 26 22H38L44 32 38 42H26Z M26 22 20 13 M38 22 44 13 M44 32H54 M38 42 44 51 M26 42 20 51 M20 32H10"
+            fill="#ffce2d"
+            stroke="#fff36a"
+            strokeWidth="3"
+          />
+          <path
+            d="M11 25Q15 13 27 10"
+            stroke="white"
+            strokeWidth="4"
+            fill="none"
+          />
         </>
       );
     case "pulse":

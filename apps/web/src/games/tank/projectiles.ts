@@ -59,14 +59,14 @@ export function shell(c: Brush, kind: Projectile["kind"], phase: number) {
 }
 
 // Sample the earlier trajectory under gravity in world space. A reflected
-// shot resets age, so its plume never points back through the shield.
+// shot starts a fresh trail, so its plume never points back through the shield.
 export function projectile(
   c: Brush,
   shot: Projectile,
   zoom: number,
   reduced: boolean,
 ) {
-  const t = shot.age / HZ;
+  const t = (shot.age - (shot.reflectedAt ?? 0)) / HZ;
   const phase = reduced ? 0 : t * 45 + shot.serial;
   const angle = Math.atan2(shot.vy, shot.vx);
   const size =
