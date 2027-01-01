@@ -67,10 +67,20 @@ test("Tank uses shared room permissions, durable picks, public spectator views a
   assert.equal(restored.deadline, deadline);
   assert.equal(restored.arena.players[0].kind, "skip");
   assert.equal((await read(spectator)).own, null);
-  // Let the real selection alarm fire, including after hibernation.
-  await delay(Math.max(0, deadline - Date.now() + 800));
+  // The Worker can wake late under load. Wait for its broadcast without
+  // sending any requests that could wake the room or advance the clock.
+  await delay(Math.max(0, deadline - Date.now()));
+  const planning = () =>
+    spectator.events.find(
+      (e) => e.event === "tank:state" && e.data.phase === "plan",
+    )?.data;
+  while (!planning() && Date.now() < deadline + 5000) await delay(100);
+  const broadcast = planning();
+  assert.ok(broadcast, "Selection alarm did not broadcast the planning phase");
+  assert.ok(broadcast.serverTime >= deadline);
   const plan = await read(host);
   assert.equal(plan.phase, "plan");
+  assert.equal(plan.turn, broadcast.turn);
   const move = {
     type: "lock",
     turn: plan.turn,

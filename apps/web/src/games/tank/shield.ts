@@ -1,6 +1,90 @@
 import { shieldHalfArc, shieldRadius } from "@kridora/shared/games/tank";
 import { dot, glow, ink, line, poly, type Brush } from "./art";
 
+// Clip the same honeycomb to both field shapes. Build it lazily so
+// planning, playback and the reduced-motion view reuse one path.
+let lattice: Path2D | undefined;
+export function mesh(
+  c: Brush,
+  color: string | CanvasGradient,
+  thickness = 1.1,
+) {
+  if (!lattice) {
+    lattice = new Path2D();
+    const half = 3 * Math.sqrt(3);
+    for (let i = -6; i <= 6; i++)
+      for (let j = -6; j <= 6; j++) {
+        const cx = i * 9,
+          cy = (j * 2 + (i % 2)) * half;
+        // The neighbouring cells complete the remaining three edges.
+        lattice.moveTo(cx - 6, cy);
+        lattice.lineTo(cx - 3, cy - half);
+        lattice.lineTo(cx + 3, cy - half);
+        lattice.lineTo(cx + 6, cy);
+      }
+  }
+  c.strokeStyle = color;
+  c.lineWidth = thickness;
+  c.stroke(lattice);
+}
+
+export function basketball(
+  c: Brush,
+  x: number,
+  y: number,
+  rotation: number,
+  f: number,
+  clock: number,
+  flash = 0,
+) {
+  c.save();
+  c.translate(x, y);
+  const scale = 0.78 + 0.22 * f;
+  c.scale(scale, scale);
+  c.globalAlpha *= f;
+  const field = c.createRadialGradient(0, 0, 9, 0, 0, 36);
+  field.addColorStop(0, "#fffd7506");
+  field.addColorStop(0.6, "#ffe63221");
+  field.addColorStop(0.9, "#ffcc2399");
+  field.addColorStop(1, "#fff563f0");
+  dot(c, 0, 0, 36, field, 3);
+  c.save();
+  c.clip();
+  c.rotate(rotation);
+  mesh(c, "#fff79495");
+  if (clock) {
+    // A narrow, travelling highlight catches the cells as the cage rolls.
+    const sweep = (clock * 0.68) % 1;
+    const light = c.createLinearGradient(-66, -8, 66, 8);
+    light.addColorStop(Math.max(0, sweep - 0.19), "#fff57400");
+    light.addColorStop(sweep, "#fffef0ff");
+    light.addColorStop(Math.min(1, sweep + 0.19), "#fff57400");
+    c.strokeStyle = light;
+    c.lineWidth = 1.8;
+    c.stroke(lattice!);
+  }
+  c.restore();
+  c.beginPath();
+  c.arc(0, 0, 34.3, 0, Math.PI * 2);
+  c.lineWidth = 3;
+  c.strokeStyle = "#ffe435";
+  c.stroke();
+  c.beginPath();
+  c.arc(0, 0, 33.8, -2.96, -0.55);
+  c.strokeStyle = "#ffffcb";
+  c.lineWidth = 2;
+  c.stroke();
+  if (flash > 0) {
+    c.globalAlpha *= flash;
+    c.beginPath();
+    c.arc(0, 0, 34 + 16 * (1 - flash), 0, Math.PI * 2);
+    c.strokeStyle = "#fffdd2";
+    c.lineWidth = 1 + flash * 4;
+    c.stroke();
+  }
+  c.restore();
+}
+
 export function canopy(
   c: Brush,
   x: number,
@@ -30,21 +114,7 @@ export function canopy(
   c.fill();
   c.save();
   c.clip();
-  c.strokeStyle = active ? "#efd3ffab" : "#dcefff88";
-  c.lineWidth = 0.9;
-  c.beginPath();
-  for (let i = 0; i < 6; i++)
-    for (let j = -6; j <= 6; j++) {
-      const cy = j * 10 + (i % 2) * 5;
-      for (let k = 0; k <= 6; k++) {
-        const a = (k * Math.PI) / 3;
-        const x = i * 9 + 10 + 6 * Math.cos(a),
-          y = cy + 6 * Math.sin(a);
-        if (k) c.lineTo(x, y);
-        else c.moveTo(x, y);
-      }
-    }
-  c.stroke();
+  mesh(c, active ? "#efd3ffab" : "#dcefff88");
   if (clock)
     glow(
       c,

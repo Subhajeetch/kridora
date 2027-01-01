@@ -201,14 +201,24 @@ export function Viewport({
             <p>
               Drag up to raise a shot or down to lower it, even when facing
               left. The dots draw closer together for shorter shots. Walls,
-              decks and tanks can still block or deflect a shot. Drag sideways
-              to rotate Mirror. Only the covered side blocks hits during this
-              turn.
+              decks and tanks can still block or deflect a shot. Drag toward the
+              side you want Mirror to guard. Only the covered side blocks hits
+              during this turn.
             </p>
             <p>
               Blast beside a grounded mine to knock it toward a rival. It stays
               armed until contact. From round two, one pickup at a time can
-              appear every 3–5 turns.
+              appear every 3–5 turns. Repair restores up to 50 HP instantly.
+            </p>
+            <p>
+              The dots below a pickup icon count the turns left. Attack adds 10%
+              damage and Shield reduces incoming damage by 30%. Both last three
+              turns.
+            </p>
+            <p>
+              Carry Poison or Freeze for three turns. Ram a rival to infect them
+              for 10 damage per turn for four turns, or freeze two random
+              abilities for the next two turns.
             </p>
           </dialog>
         </>

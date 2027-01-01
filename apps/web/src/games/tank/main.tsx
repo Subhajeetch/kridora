@@ -229,6 +229,15 @@ function Field({
     const observer = new ResizeObserver(resize);
     observer.observe(element);
     const cancel = () => release();
+    function focus(e: FocusEvent) {
+      if (
+        gesture.current &&
+        e.target instanceof Element &&
+        e.target.closest('dialog[open], [aria-modal="true"]')
+      )
+        cancel();
+    }
+    document.addEventListener("focusin", focus);
     document.addEventListener("visibilitychange", cancel);
     element.addEventListener("wheel", wheel, { passive: false });
     function wheel(e: WheelEvent) {
@@ -249,6 +258,7 @@ function Field({
     document.addEventListener("fullscreenchange", resize);
     return () => {
       window.removeEventListener("blur", cancel);
+      document.removeEventListener("focusin", focus);
       document.removeEventListener("visibilitychange", cancel);
       element.removeEventListener("wheel", wheel);
       document.removeEventListener("fullscreenchange", resize);
@@ -276,18 +286,15 @@ function Field({
       !e.currentTarget.hasPointerCapture(g.id)
     )
       return;
-    if (
-      document.querySelector('dialog[open], [aria-modal="true"]') ||
-      moveRef.current !== g.latest
-    )
-      return release();
+    if (moveRef.current !== g.latest) return release();
     // Preserve the direction of a quick reversal at full power even
     // when the browser batches several samples into one frame.
     const samples = e.nativeEvent.getCoalescedEvents?.();
-    if (samples) {
-      for (const sample of samples) drag(g, sample.clientX, sample.clientY);
-    }
-    const next = drag(g, e.clientX, e.clientY);
+    let next = g.latest;
+    if (samples?.length) {
+      for (const sample of samples)
+        next = drag(g, sample.clientX, sample.clientY);
+    } else next = drag(g, e.clientX, e.clientY);
     const current = moveRef.current;
     if (next.angle === current.angle && next.power === current.power) return;
     g.latest = next;
@@ -300,7 +307,7 @@ function Field({
       data-aiming={enabled}
       aria-label={
         enabled && mirror
-          ? "Battlefield. Drag left or right to rotate Mirror. Lock to guard this side during the action."
+          ? "Battlefield. Drag toward the side you want Mirror to guard. Lock to guard this side during the action."
           : enabled
             ? "Battlefield. Drag anywhere in the direction of your shot. Drag farther for more power, or use the mouse wheel. Lift to keep your aim. Use the crosshair or Enter to lock."
             : "Battlefield"
@@ -501,7 +508,9 @@ function Battle({
                 aria-label={
                   skills[k].name +
                   (frozen
-                    ? ", frozen"
+                    ? ", frozen for " +
+                      (me.freeze ?? 1) +
+                      ((me.freeze ?? 1) === 1 ? " turn" : " turns")
                     : me.cool[i]
                       ? ", " + me.cool[i] + " turns left"
                       : "")
@@ -526,7 +535,16 @@ function Battle({
               >
                 <Ability skill={k} />
                 {(frozen || !!me.cool[i]) && (
-                  <span>{frozen ? <Snowflake /> : me.cool[i]}</span>
+                  <span className={frozen ? css.frozen : undefined}>
+                    {frozen ? (
+                      <>
+                        <Snowflake />
+                        {me.freeze ?? 1}
+                      </>
+                    ) : (
+                      me.cool[i]
+                    )}
+                  </span>
                 )}
               </button>
             );

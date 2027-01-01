@@ -300,6 +300,18 @@
   color: #def3ff;
   background: #091728b8;
 }
+.controls button .frozen {
+  grid-auto-flow: column;
+  justify-content: center;
+  gap: 0.08em;
+  background: linear-gradient(145deg, #83eaff87, #13518ccc 60%, #0b274bde);
+  color: #f1ffff;
+  text-shadow: 0 1px 3px #052441;
+}
+.controls .frozen svg {
+  width: 0.95em;
+  height: 0.95em;
+}
 .controls button:has(span) .icon {
   filter: grayscale(1);
 }

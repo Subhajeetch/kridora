@@ -45,6 +45,8 @@ const samples: Partial<Record<Cue, [string, number, number]>> = {
   slide: ["land", 1.55, 0.16],
   damage: ["hitmarker", 0.86, 0.22],
   pickup: ["pickup", 1, 0.6],
+  freeze: ["ui_confirm", 1.6, 0.38],
+  infect: ["pickup", 0.64, 0.4],
   destroy: ["explosion_barrel", 0.8, 0.7],
   blast: ["explosion_grenade", 1, 0.5],
 };

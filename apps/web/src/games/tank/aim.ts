@@ -58,8 +58,9 @@ export function beginDrag(
     latest: start,
     changed: false,
     bearing: start.angle,
+    anchor: start.angle,
     mirror,
-    radius,
+    radius: radius * 0.92,
     slop: touch ? 3 : 1,
     vx: Math.cos(a) * length,
     vy: Math.sin(a) * length,
@@ -69,25 +70,62 @@ export function beginDrag(
 }
 export type Gesture = ReturnType<typeof beginDrag>;
 
-// Per-axis slop rejects hand tremor. A gentle initial response allows
-// precise corrections without losing large swipes or depending on frame rate.
+// Reject only the initial tremor. A dead zone applied to every sample
+// would swallow small reversals as the finger crosses either starting axis.
 function displacement(px: number, g: Gesture) {
-  const d = Math.max(0, Math.abs(px) - g.slop) / g.radius;
-  return Math.sign(px) * d * (1 - 0.52 * Math.exp(-d * 8));
+  const soft = px - g.slop * Math.tanh(px / (g.slop * 1.75));
+  const d = soft / g.radius;
+  return d * (1 - 0.52 * Math.exp(-Math.abs(d) * 8));
 }
+
+// A short swipe sets a compass bearing. Unwrap against the previous
+// sample so crossing 180° mid-swipe never flips the interpolation.
+function face(g: Gesture, dx: number, dy: number): Move {
+  const f = clamp((Math.hypot(dx, dy) - g.slop) / (g.radius * 0.34), 0, 1);
+  if (f === 0) g.bearing = g.anchor;
+  else {
+    const target = (Math.atan2(dy, dx) * 180) / Math.PI;
+    g.bearing += ((((target - g.bearing) % 360) + 540) % 360) - 180;
+    // Pulling back from full extension retains the last chosen direction.
+    if (f === 1) g.anchor = g.bearing;
+  }
+  const angle = g.anchor + (g.bearing - g.anchor) * f * f * (3 - 2 * f);
+  return { ...g.start, angle: (((angle % 360) + 540) % 360) - 180 };
+}
+
 export function drag(g: Gesture, x: number, y: number): Move {
-  const dx = displacement(x - g.x, g),
-    dy = displacement(g.y - y, g);
-  if (!dx && !dy && !g.dx && !g.dy && !g.changed) return g.start;
-  if (g.mirror) return adjust(g.start, -dx * 130, 0);
-  const vx = g.vx + (dx - g.dx),
-    vy = g.vy + (dy - g.dy);
+  const px = x - g.x,
+    py = g.y - y;
+  if (!g.changed && Math.max(Math.abs(px), Math.abs(py)) <= g.slop)
+    return g.start;
   g.changed = true;
+  if (g.mirror) return face(g, px, py);
+  const dx = displacement(px, g),
+    dy = displacement(py, g);
+  const sx = dx - g.dx,
+    sy = dy - g.dy;
   g.dx = dx;
   g.dy = dy;
+  let vx = g.vx + sx,
+    vy = g.vy + sy;
   const speed = Math.hypot(vx, vy);
-  g.vx = vx / Math.max(1, speed);
-  g.vy = vy / Math.max(1, speed);
+  // On a long swipe, slide along the full-power circle in small steps.
+  // One large normalization would turn less than the same motion sampled
+  // at a high refresh rate. Discard outward travel, never inward travel.
+  if (speed > 1) {
+    const steps = Math.min(128, Math.ceil(Math.hypot(sx, sy) * 50));
+    vx = g.vx;
+    vy = g.vy;
+    for (let i = 0; i < steps; i++) {
+      vx += sx / steps;
+      vy += sy / steps;
+      const scale = Math.max(1, Math.hypot(vx, vy));
+      vx /= scale;
+      vy /= scale;
+    }
+  }
+  g.vx = vx;
+  g.vy = vy;
   // Keep a stable bearing when the drag passes through zero.
   if (speed > 0.055) g.bearing = (Math.atan2(vy, vx) * 180) / Math.PI;
   return {

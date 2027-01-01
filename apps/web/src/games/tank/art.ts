@@ -81,40 +81,35 @@ export function glow(c: Brush, x: number, y: number, r: number, color: string) {
 // Keep the muzzle calculation identical to the rotating gun transform.
 const rigs = {
   ranger: {
-    width: 106,
-    pivot: -8,
-    length: 69,
-    bore: 6.6,
-    wheels: 4,
-    paint: ["#f5f994", "#acc740", "#648737", "#324d34"],
+    mount: 6,
+    pivot: -11,
+    length: 80,
+    bore: 5.6,
+    paint: ["#fff69e", "#b9cb56", "#69853a", "#34492d"],
   },
   skip: {
-    width: 98,
-    pivot: -4,
-    length: 72,
-    bore: 5.6,
-    wheels: 3,
-    paint: ["#adfff3", "#38d6ca", "#148583", "#185262"],
+    mount: 8,
+    pivot: -3,
+    length: 59,
+    bore: 4.7,
+    paint: ["#b3fff0", "#32e3c7", "#07988d", "#115465"],
   },
   aegis: {
-    width: 113,
-    pivot: -10,
-    length: 61,
-    bore: 7.5,
-    wheels: 5,
-    paint: ["#f7f8ff", "#adcaff", "#5879cc", "#3a447f"],
+    mount: 14,
+    pivot: -13,
+    length: 58,
+    bore: 7,
+    paint: ["#f1faff", "#b8c9ff", "#6362c0", "#403974"],
   },
   forge: {
-    width: 118,
-    pivot: -12,
-    length: 60,
-    bore: 9.4,
-    wheels: 4,
-    paint: ["#ffe085", "#ff8645", "#bc4226", "#702936"],
+    mount: 13,
+    pivot: -19,
+    length: 55,
+    bore: 10,
+    paint: ["#ffde90", "#f5723a", "#ba3927", "#642535"],
   },
 } as const;
 export const tankScale = 0.74;
-const mount = 9;
 const paths = new Map<string, Path2D>();
 // Only use this for fixed artwork, never for positions or animation frames.
 export function shape(c: Brush, d: string, fill: Paint, outline = 0) {
@@ -132,7 +127,7 @@ export function shape(c: Brush, d: string, fill: Paint, outline = 0) {
   }
 }
 export function muzzle(p: Pilot, angle: number) {
-  const { pivot, length } = rigs[p.kind];
+  const { pivot, length, mount } = rigs[p.kind];
   const x = p.facesLeft ? -mount : mount;
   const a = (angle * Math.PI) / 180;
   return {
@@ -165,32 +160,56 @@ function gun(c: Brush, kind: Chassis, recoil: number) {
     "#263544",
     "#445260",
   );
-  // Tapered tube with a short, flared brake and a painted recoil sleeve.
-  poly(c, [4, -r, l - 2, -r * 0.77, l - 2, r * 0.77, 4, r], steel, 2.5);
-  line(c, [9, -r * 0.61, l - 5, -r * 0.45], "#c5e4e6", 1.3);
-  rect(
-    c,
-    3,
-    -r - 3,
-    26,
-    2 * r + 6,
-    grad(c, -r - 3, 2 * r + 6, ...paint),
-    3,
-    2.4,
-  );
-  rect(c, 24, -r - 3, 5, 2 * r + 6, steel, 1, 1.5);
-  rect(c, l - 14, -r - 2, 14, 2 * r + 4, steel, 2, 2.3);
-  rect(c, l - 4, -r - 1, 5, 2 * r + 2, "#243344", 1, 1.4);
-  line(c, [l - 12, -r + 1, l - 6, -r + 1], "#e4eddc", 1.7);
-  if (kind === "forge" || kind === "aegis")
-    for (const i of [9, 14, 19])
-      line(c, [i, -r * 0.6, i + 2, r * 0.15], ink, 2.1);
-  else poly(c, [11, -r - 1, 16, -r, 13, r + 1, 8, r], "#fff8c5");
+  // All four brakes terminate at the same tip used by the aim guide.
+  rect(c, 0, -r, l, 2 * r, steel, 2, 2.2);
+  line(c, [8, -r * 0.57, l - 4, -r * 0.57], "#d1e4dc", 1.2);
+  if (kind === "forge") {
+    rect(c, 2, -13, 25, 26, grad(c, -13, 26, ...paint), 3, 3);
+    rect(c, 31, -14, 24, 28, steel, 3, 3);
+    for (const i of [35, 41, 47]) rect(c, i, -8, 3.5, 16, ink, 1.5);
+    rect(c, 19, -12, 6, 24, "#ffc04a", 1, 1.5);
+    rect(c, l - 3, -12, 4, 24, "#253341", 1, 1.5);
+  } else if (kind === "aegis") {
+    for (const sign of [-1, 1]) {
+      const y = 7 * sign;
+      rect(c, 8, y - 4, 49, 8, grad(c, y - 4, 8, ...paint), 3, 2);
+      line(c, [25, y, 52, y], "#e0f6ff", 1.6);
+    }
+    line(c, [9, 0, 56, 0], "#5efbff", 3);
+    rect(c, 16, -11, 7, 22, steel, 1, 1.5);
+  } else if (kind === "skip") {
+    rect(c, 5, -7, 17, 14, grad(c, -7, 14, ...paint), 2, 2);
+    for (const x of [24, 30, 36]) line(c, [x, -6, x - 2, 6], "#ffb43b", 3.5);
+    shape(c, "M46 -5L59 -9V7L46 5Z", steel, 2);
+    line(c, [55, -5, 55, 4], "#ffb834", 2.7);
+  } else {
+    rect(c, 2, -9, 26, 18, grad(c, -9, 18, ...paint), 3, 2.6);
+    rect(c, 24, -9, 5, 18, steel, 1, 1.8);
+    for (const x of [47, 53]) rect(c, x, -5.5, 3, 11, "#f5ebbd");
+    rect(c, l - 15, -7, 15, 14, steel, 2, 2);
+    for (const x of [l - 12, l - 7]) line(c, [x, -3, x, 3], ink, 2.5);
+  }
   c.restore();
-  dot(c, 0, 0, r + 5, paint[3], 2.3);
-  dot(c, -1, -1, r + 2, grad(c, -r, r * 2, ...paint), 1.6);
-  dot(c, -1, -1, r * 0.47, "#263947");
-  dot(c, -2, -2, r * 0.21, "#c6dede");
+  if (kind === "forge") {
+    shape(c, "M-13 -7L-6 -14H9L15 -7V7L8 14H-9L-13 9Z", steel, 2.8);
+    rect(c, -8, -8, 18, 17, paint[3], 3, 1.6);
+    for (const x of [-5, 6])
+      for (const y of [-5, 5]) dot(c, x, y, 1.6, "#feaf56");
+    line(c, [-3, 0, 4, 0], "#29192a", 2.8);
+  } else if (kind === "aegis") {
+    shape(
+      c,
+      "M-14 -4L-6 -13H6L15 -4V7L7 13H-8L-14 7Z",
+      grad(c, -12, 26, ...paint),
+      2.4,
+    );
+    for (const x of [-6, 0, 6]) line(c, [x - 2, -6, x + 1, 4], ink, 2.4);
+  } else {
+    dot(c, 0, 0, r + 4, paint[3], 2.3);
+    dot(c, 0, 0, r + 1, grad(c, -r, r * 2, ...paint), 1.3);
+    poly(c, [-4, 0, -2, -3, 2, -3, 4, 0, 2, 3, -2, 3], ink);
+    line(c, [-1.5, -1, 1.5, -1], "#b7c9c7", 1.1);
+  }
 }
 
 function wheel(c: Brush, x: number, y: number, r: number, turn: number) {
@@ -204,127 +223,204 @@ function wheel(c: Brush, x: number, y: number, r: number, turn: number) {
   for (const s of [1, -1]) rect(c, s * r * 0.68 - 1, -1.4, 2, 2.8, "#b8cabf");
   c.restore();
 }
+// The contact patch stays at y=35 across every suspension. Keep the
+// road wheels, return run and tread pitch distinct even at phone scale.
 function tracks(c: Brush, kind: Chassis, travel: number) {
-  const { width, wheels, paint } = rigs[kind];
-  c.save();
-  c.scale(width / 106, 1);
-  shape(
-    c,
-    "M-52 11Q-53 4 -44 4L43 4Q55 5 52 14L43 28Q39 35 30 35H-31Q-38 35 -43 28Z",
-    "#172636",
-    2.6,
-  );
-  shape(c, "M-49 10L49 10L40 27Q36 32 31 32H-32Q-37 32 -41 27Z", "#47545a");
-  rect(c, -40, 12, 80, 19, "#152534", 8);
-  for (let i = -5; i <= 4; i++) {
-    const x = i * 7.5 + (((travel % 7.5) + 7.5) % 7.5);
-    rect(c, x, 31, 5.6, 3, "#7f8e87", 0.8);
+  const heavy = kind === "forge";
+  const outer = {
+    skip: "M-44 20Q-48 11 -36 9L34 7Q48 8 43 19L32 32Q29 35 23 35H-25Q-37 35 -44 20Z",
+    ranger:
+      "M-52 11Q-53 4 -44 4H43Q55 5 52 14L43 28Q39 35 30 35H-31Q-38 35 -43 28Z",
+    aegis:
+      "M-53 9Q-53 2 -40 2H40Q58 4 52 19L45 30Q42 35 31 35H-34Q-50 35 -53 9Z",
+    forge:
+      "M-62 8Q-62 -3 -49 -3H46Q63 -3 63 10L58 24Q55 35 43 35H-44Q-60 35 -62 19Z",
+  }[kind];
+  shape(c, outer, "#182637", 3);
+  const count = { skip: 3, ranger: 4, aegis: 5, forge: 4 }[kind];
+  const r = { skip: 10, ranger: 10, aegis: 8.3, forge: 12.8 }[kind];
+  const span = { skip: 25, ranger: 31, aegis: 35, forge: 41 }[kind];
+  for (const sign of [-1, 1]) {
+    wheel(c, sign * (span + 10), heavy ? 8 : 14, heavy ? 8 : 6.5, travel / 7);
+    line(c, [sign * (span + 15), 17, sign * (span + 9), 27], "#647385", 2);
   }
-  for (const side of [-1, 1]) {
-    wheel(c, side * 42, 14, 7.5, travel / 7.5);
-    line(c, [side * 49, 16, side * 43, 26], paint[3], 2.6);
+  for (let i = 0; i < count; i++) {
+    const x = ((i / (count - 1)) * 2 - 1) * span,
+      y = 31 - r;
+    wheel(c, x, y, r, travel / r + i);
+    if (heavy || kind === "skip")
+      dot(c, x, y, r * 0.32, heavy ? "#e66935" : "#ffc84f", 1.2);
   }
-  const r = wheels === 5 ? 8.4 : 10.3;
-  for (let i = 0; i < wheels; i++)
-    wheel(c, (i / (wheels - 1) - 0.5) * 60, 31 - r, r, travel / r + i);
-  c.restore();
+  const pitch = heavy ? 9 : 7;
+  for (
+    let x = -span - 3 + (((travel % pitch) + pitch) % pitch);
+    x <= span + 3;
+    x += pitch
+  )
+    rect(
+      c,
+      x - pitch * 0.38,
+      31,
+      pitch * 0.76,
+      3,
+      heavy ? "#9d9c91" : "#77878b",
+      0.8,
+    );
 }
 
 function turret(c: Brush, kind: Chassis, clock: number) {
   const { paint: p } = rigs[kind];
-  const armor = grad(c, -32, 34, ...p);
-  // The whip antenna bends at the tip. Its pennant follows a beat later.
-  const flex = Math.sin(clock * 4);
-  const x = -31 + flex * 1.6;
-  if (kind !== "forge") {
-    line(c, [-23, -11, -27, -28, x, -44], ink, 2);
-    const end = -47 + flex * 2;
+  const armor = grad(c, -35, 38, ...p);
+  if (kind === "skip") {
+    // Twin ram jets and a swept-back racing canopy.
+    shape(c, "M-42 -22L-12 -9L-29 9L-43 4L-35 -3Z", p[2], 2.6);
+    shape(c, "M-42 -22L-18 -11L-32 -10Z", "#ffae30", 1.6);
+    rect(c, -43, -7, 19, 12, grad(c, -7, 12, "#728999", "#263341"), 3, 2);
+    rect(c, -44, -5, 4, 8, "#ffb633", 1, 1);
+    shape(
+      c,
+      "M-31 -7L-9 -17Q12 -22 23 -4L24 9H-30Z",
+      grad(c, -17, 27, ...p),
+      2.5,
+    );
+    shape(c, "M-17 -10Q-3 -20 8 -12L1 -5H-20Z", "#0c3949", 1.8);
+    line(c, [-11, -11, 0, -14], "#bcfffe", 2);
+    line(c, [-25, -2, -8, -2], "#ffe181", 2.6);
+  } else if (kind === "forge") {
+    // A riveted box casemate, armored exhaust stacks and observation slit.
+    for (const [x, top] of [
+      [-49, -44],
+      [-39, -37],
+    ] as const) {
+      rect(
+        c,
+        x,
+        top,
+        9,
+        -top + 3,
+        grad(c, top, -top, "#89939a", "#39455a", "#232839"),
+        2,
+        2.5,
+      );
+      rect(c, x - 1, top, 11, 5, "#2a3341", 1.8, 1.7);
+      for (const y of [-27, -21, -15])
+        line(c, [x + 1, y, x + 7, y], "#bd835c", 2);
+    }
+    rect(c, -25, -44, 28, 13, p[3], 3, 2.6);
+    rect(c, -29, -45, 36, 5, p[1], 2, 2);
+    shape(c, "M-36 -33L-28 -38H21L33 -26V3H-35Z", grad(c, -38, 38, ...p), 3.3);
+    shape(c, "M-35 -29L-27 -36H20L26 -29Z", p[0]);
+    rect(c, -29, -26, 23, 15, p[3], 2, 1.8);
+    for (let x = -25; x < -9; x += 6)
+      line(c, [x, -23, x - 2, -14], "#fb9b51", 2.4);
+    for (const x of [-29, -20, -11, -2]) dot(c, x, -6, 1.6, "#ffc87c", 1);
+    rect(c, -20, -42, 18, 2, "#9ef9fd", 1);
+    for (let i = 0; i < 3; i++)
+      line(c, [-25 + i * 7, -35, -29 + i * 7, -30], p[3], 2.6);
+  } else if (kind === "aegis") {
+    // High arched turret with a ceramic mantlet and an emitter at the rear.
+    shape(c, "M-40 -4Q-36 -38 -5 -41Q29 -39 35 -6L28 3H-35Z", armor, 3);
+    shape(c, "M-32 -19Q-24 -39 -3 -38L-9 -31L-27 -17Z", p[0]);
+    shape(c, "M-12 -28Q7 -35 24 -21L15 -16L-10 -19Z", ink, 1.6);
+    line(c, [-8, -24, 7, -24, 17, -21], "#54fbff", 3);
+    shape(c, "M-44 -5L-37 -23L-21 -28L-15 -20L-24 -3Z", armor, 2.4);
+    for (const x of [-36, -29]) line(c, [x, -9, x + 5, -21], "#c8ffff", 2.4);
+  } else {
+    const flex = Math.sin(clock * 4);
+    const x = -34 + flex * 1.8;
+    line(c, [-25, -8, -28, -29, x, -48], ink, 2);
     poly(
       c,
       [
         x,
-        -43,
-        x - 7,
-        -44,
-        end,
-        -41 + flex,
-        end + 4,
+        -47,
+        x - 17,
+        -43 + flex,
+        x - 11,
+        -40 + flex,
+        x - 16,
+        -36 + flex,
+        x + 2,
         -38,
-        end,
-        -34 + flex,
-        x - 8,
-        -36,
-        x + 1,
-        -35,
       ],
-      kind === "skip" ? "#ffcb48" : "#f64535",
-      1.1,
+      "#ea4d36",
+      1.5,
     );
-    line(c, [x - 2, -42, x - 10, -42 + flex], "#ffb26e", 1.1);
-    dot(c, x, -45, 1.8, "#ffd264", 0.8);
-  }
-  if (kind === "skip") {
-    shape(c, "M-33 -19L-7 -24Q9 -29 22 -9L24 0H-24L-23 -9Z", armor, 2.6);
-    shape(c, "M-30 -17L-11 -21L-25 -11Z", p[0]);
-    shape(c, "M-15 -21L-4 -22L-11 -6H-19Z", "#ffdd80");
-  } else if (kind === "forge") {
-    rect(c, -40, -31, 11, 32, "#506271", 2, 2.4);
-    rect(c, -42, -34, 15, 8, "#283c4a", 2, 2);
-    rect(c, -21, -37, 26, 12, "#8b3930", 3, 2.4);
-    shape(c, "M-32 -23L-23 -31H15L27 -19V0L-34 -1Z", armor, 2.8);
-    shape(c, "M-31 -21L-22 -29H14L19 -23L-21 -25Z", p[0]);
-    for (const x of [-25, -19, -13]) line(c, [x, -18, x - 2, -9], ink, 2.8);
-  } else if (kind === "aegis") {
-    shape(c, "M-36 -12L-29 -26L-3 -34L18 -28L29 -12L24 0H-30Z", armor, 2.8);
-    shape(c, "M-30 -22L-2 -32L16 -27L-9 -26L-22 -19Z", p[0]);
-    shape(c, "M-31 -19L-18 -22L-11 -6L-24 0Z", p[2], 1.6);
-    shape(c, "M-26 -17L-21 -18L-17 -8L-22 -6Z", "#baffff");
-  } else {
-    rect(c, -15, -35, 23, 13, p[2], 4, 2.6);
-    rect(c, -19, -36, 30, 6, p[1], 2.8, 2);
-    shape(c, "M-33 -7Q-30 -30 -7 -29Q16 -31 25 -12L23 0L-30 1Z", armor, 2.8);
-    shape(c, "M-29 -14Q-25 -28 0 -27Q-22 -22 -21 -15Z", p[0]);
+    rect(c, -15, -36, 21, 11, p[2], 3, 2.2);
+    rect(c, -18, -38, 28, 5, p[1], 2, 2);
+    rect(c, -8, -34, 11, 4, "#acfcff", 1, 1.5);
+    shape(c, "M-37 -7L-26 -23L-13 -29H10L26 -22L31 -4L17 2H-30Z", armor, 2.7);
+    shape(c, "M-32 -11L-24 -22L-12 -27H8L-12 -22Z", p[0]);
     shape(
       c,
-      "M-17 -20L-14 -15L-8 -15L-13 -11L-11 -5L-17 -9L-22 -5L-21 -11L-26 -15L-19 -15Z",
-      "#fffad8",
+      "M-17 -21L-14 -16L-8 -16L-13 -12L-11 -6L-17 -10L-22 -6L-21 -12L-26 -16L-19 -16Z",
+      "#fff4cd",
     );
   }
-  const top = kind === "skip" ? -18 : kind === "forge" ? -29 : -24;
-  rect(c, -6, top, 17, 7, ink, 2);
-  rect(c, -4, top + 1, 12, 3, "#74dbea", 1);
-  rect(c, -3, top + 1, 4, 3, "#f7ffe4", 1);
 }
 function hull(c: Brush, kind: Chassis) {
-  const { paint: p, width } = rigs[kind];
-  c.save();
-  c.scale(width / 106, 1);
-  shape(
-    c,
-    "M-52 8L-44 -2L-27 -5H27L46 1L54 9L51 15L37 13L27 9H-34L-46 14L-54 13Z",
-    grad(c, -5, 21, ...p),
-    2.7,
-  );
-  shape(c, "M-49 7L-43 -1L-24 -3L27 -3L42 1L-34 1Z", p[0]);
-  shape(c, "M-42 8L-29 4L29 5L39 10L25 9L18 11H-28Z", p[3]);
-  for (const x of [-36, -29, -22]) line(c, [x, 2, x - 2, 6], ink, 1.8);
-  if (kind === "aegis" || kind === "forge") {
-    for (let x = -21; x < 30; x += 17) {
-      poly(c, [x, 1, x + 15, 1, x + 13, 14, x, 14], grad(c, 1, 13, ...p), 1.6);
-      line(c, [x + 2, 4, x + 11, 4], p[0], 1.4);
-      dot(c, x + 4, 11, 1, ink);
+  const { paint: p } = rigs[kind];
+  const armor = grad(c, -6, 25, ...p);
+  if (kind === "skip") {
+    shape(
+      c,
+      "M-47 2L-29 -2L4 4L34 2L51 9L18 17H-32L-45 11Z",
+      grad(c, 0, 19, ...p),
+      2.5,
+    );
+    shape(c, "M-42 3L15 8L44 8L29 12H-32Z", p[0]);
+    shape(c, "M-27 -1L-19 0L-9 14H-17Z", "#ffad21", 1.4);
+    line(c, [11, 11, 27, 10], "#096d74", 2.8);
+    dot(c, 40, 9, 2.2, "#ffffcc");
+  } else if (kind === "forge") {
+    shape(
+      c,
+      "M-61 -4L-46 -10H33L53 -3L61 9L52 14L36 10H-44L-62 13Z",
+      armor,
+      3.2,
+    );
+    for (const x of [-55, -33, -11, 11]) {
+      rect(c, x, -5, 21, 17, grad(c, -5, 17, p[1], p[2], p[3]), 2, 2);
+      for (const i of [4, 16]) dot(c, x + i, 0, 1.5, p[0], 0.9);
     }
+    shape(
+      c,
+      "M38 -7L53 -4L66 19L50 14L37 7Z",
+      grad(c, -7, 23, "#ffd454", "#bb6933"),
+      2.5,
+    );
+    line(c, [44, -4, 56, 13, 61, 14, 51, -1], ink, 3.4);
+    rect(c, -60, -3, 6, 9, "#fbaa42", 1, 1.5);
+  } else if (kind === "aegis") {
+    shape(c, "M-56 4L-43 -7H34L54 0L58 11L45 20H-47Z", armor, 2.7);
+    for (const sign of [-1, 1]) {
+      c.save();
+      c.scale(sign, 1);
+      for (const i of [16, 34]) {
+        poly(
+          c,
+          [i, -4, i + 15, -1, i + 19, 12, i + 8, 20, i - 1, 17],
+          grad(c, -4, 24, p[0], p[1], p[2]),
+          2,
+        );
+        line(c, [i + 4, 2, i + 11, 4], p[0], 2);
+      }
+      c.restore();
+    }
+    shape(c, "M-15 -5L0 -9L15 -5L13 12L0 21L-13 12Z", p[3], 2.4);
+    shape(c, "M-9 0L0 -3L9 0L7 10L0 15L-7 10Z", "#6ff7ff", 1.4);
+    shape(c, "M0 -2L8 1L6 9L0 14Z", "#2b95da");
   } else {
-    for (const x of [12, 20])
-      poly(c, [x, 0, x + 5, 0, x, 8, x - 5, 8], "#fff7cd");
-    line(c, [-13, 3, -3, 3], "#324856", 2);
+    shape(c, "M-54 6L-43 -5H24L54 6L51 14L28 9H-34L-49 14Z", armor, 2.6);
+    shape(c, "M-48 4L-41 -3H23L42 4Z", p[0]);
+    for (const x of [-41, -35, -29]) line(c, [x, 1, x - 2, 7], ink, 2);
+    rect(c, -18, -2, 34, 10, p[2], 2, 1.6);
+    line(c, [-14, 2, 10, 2], p[0], 1.8);
+    dot(c, 43, 6, 4, "#ffe98a", 1.8);
   }
-  rect(c, -55, 2, 9, 7, "#3a4a4e", 2, 2);
-  dot(c, 43, 5, 4, "#ffd15c", 1.6);
-  dot(c, 42, 4, 2.6, "#ffffcb");
-  glow(c, 45, 4, 13, "#ffed7588");
-  c.restore();
 }
+
+let surface: Brush | undefined;
 export function machine(
   c: Brush,
   kind: Chassis,
@@ -337,7 +433,32 @@ export function machine(
   left = false,
   recoil = 0,
   travel = 0,
+  coat?: (layer: Brush) => void,
 ) {
+  // Paint the entire moving silhouette once, including barrel recoil.
+  // Compositing against its alpha keeps the field off the scenery.
+  if (coat) {
+    if (!surface) {
+      const layer = document.createElement("canvas");
+      layer.width = layer.height = 400;
+      surface = layer.getContext("2d")!;
+    }
+    surface.clearRect(0, 0, 400, 400);
+    machine(surface, kind, 200, 200, 2, angle, clock, 0, left, recoil, travel);
+    surface.save();
+    surface.translate(200, 200);
+    surface.scale(2, 2);
+    surface.globalCompositeOperation = "source-atop";
+    coat(surface);
+    surface.restore();
+    c.save();
+    c.translate(x, y);
+    c.rotate(rotation);
+    c.scale(scale, scale);
+    c.drawImage(surface.canvas, -100, -100, 200, 200);
+    c.restore();
+    return;
+  }
   c.save();
   c.translate(x, y);
   c.rotate(rotation);
@@ -348,7 +469,7 @@ export function machine(
   c.translate(-2 * recoil, Math.sin(clock * 11) * 0.48 + recoil * 3);
   turret(c, kind, clock);
   c.save();
-  c.translate(mount, rigs[kind].pivot);
+  c.translate(rigs[kind].mount, rigs[kind].pivot);
   c.rotate((-(left ? 180 - angle : angle) * Math.PI) / 180);
   gun(c, kind, recoil);
   c.restore();
