@@ -1,4 +1,5 @@
-import type { Chassis, Pilot } from "@kridora/shared/games/tank";
+import { guns, type Chassis } from "@kridora/shared/games/tank";
+export { muzzle, tankScale } from "@kridora/shared/games/tank";
 export type Brush = CanvasRenderingContext2D;
 type Paint = string | CanvasGradient;
 export const ink = "#101c2b";
@@ -81,35 +82,22 @@ export function glow(c: Brush, x: number, y: number, r: number, color: string) {
 // Keep the muzzle calculation identical to the rotating gun transform.
 const rigs = {
   ranger: {
-    mount: 6,
-    pivot: -11,
-    length: 80,
-    bore: 5.6,
+    ...guns.ranger,
     paint: ["#fff69e", "#b9cb56", "#69853a", "#34492d"],
   },
   skip: {
-    mount: 8,
-    pivot: -3,
-    length: 59,
-    bore: 4.7,
+    ...guns.skip,
     paint: ["#b3fff0", "#32e3c7", "#07988d", "#115465"],
   },
   aegis: {
-    mount: 14,
-    pivot: -13,
-    length: 58,
-    bore: 7,
+    ...guns.aegis,
     paint: ["#f1faff", "#b8c9ff", "#6362c0", "#403974"],
   },
   forge: {
-    mount: 13,
-    pivot: -19,
-    length: 55,
-    bore: 10,
+    ...guns.forge,
     paint: ["#ffde90", "#f5723a", "#ba3927", "#642535"],
   },
 } as const;
-export const tankScale = 0.74;
 const paths = new Map<string, Path2D>();
 // Only use this for fixed artwork, never for positions or animation frames.
 export function shape(c: Brush, d: string, fill: Paint, outline = 0) {
@@ -126,26 +114,6 @@ export function shape(c: Brush, d: string, fill: Paint, outline = 0) {
     c.stroke(path);
   }
 }
-export function muzzle(p: Pilot, angle: number) {
-  const { pivot, length, mount } = rigs[p.kind];
-  const x = p.facesLeft ? -mount : mount;
-  const a = (angle * Math.PI) / 180;
-  return {
-    x:
-      p.x +
-      tankScale *
-        (x * Math.cos(p.rotation) -
-          pivot * Math.sin(p.rotation) +
-          length * Math.cos(a)),
-    y:
-      p.y +
-      tankScale *
-        (x * Math.sin(p.rotation) +
-          pivot * Math.cos(p.rotation) -
-          length * Math.sin(a)),
-  };
-}
-
 function gun(c: Brush, kind: Chassis, recoil: number) {
   const { length: l, bore: r, paint } = rigs[kind];
   c.save();

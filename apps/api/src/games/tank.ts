@@ -3,6 +3,7 @@ import {
   deploy,
   defeatDelay,
   eliminationNoticeMs,
+  planDurationMs,
   fleet,
   simulate,
   tankActionSchema,
@@ -89,7 +90,7 @@ function plan(s: Game, now: number) {
   s.phase = "plan";
   s.session++;
   s.turn = crypto.randomUUID();
-  s.deadline = now + 30000;
+  s.deadline = now + planDurationMs;
   s.orders = [];
   s.replay = null;
   // Round one is supply-free. Store the next draw privately so restoring

@@ -18,6 +18,18 @@ import {
   type Strike,
   type Terrain,
 } from "./model";
+import {
+  muzzle,
+  guns,
+  tankScale,
+  crate,
+  deltaX,
+  disk,
+  partsContact,
+  tankParts,
+  tankRadius,
+  type Parts,
+} from "./geometry";
 import { carve, contact, nearby, LIQUID } from "./terrain";
 
 export const HZ = 120;
@@ -44,15 +56,12 @@ const dt = 1 / HZ,
   gravity = 840;
 export const clamp = (n: number, low: number, high: number) =>
   Math.max(low, Math.min(high, n));
-function deltaX(a: Point, b: Point, wrap: boolean) {
-  const dx = a.x - b.x;
-  return wrap && Math.abs(dx) > WIDTH / 2 ? dx - Math.sign(dx) * WIDTH : dx;
-}
 const distance = (a: Point, b: Point, wrap: boolean) =>
   Math.hypot(deltaX(a, b, wrap), a.y - b.y);
 type Body = Point & { vx: number; vy: number };
 type Vehicle = Body & {
   p: Pilot;
+  parts?: Parts;
   collected: Boost[];
   shell: number;
   shield: number | null;
@@ -65,12 +74,37 @@ type Vehicle = Body & {
   submerged: boolean;
   rotation: number;
 };
+const hull = (t: Vehicle) => (t.parts ??= tankParts(t.p, t.rotation, t.shell));
+const tankReach = 74;
+// Include the four-unit outer lip painted around the Mirror arc.
+const shieldReach = shieldRadius + 4;
+const mirror = [disk(shieldReach)];
+const shellParts = [disk(7)],
+  mineParts = [disk(11)],
+  bombParts = [disk(10)];
+function shotParts(kind: Projectile["kind"]) {
+  return kind === "mine" ? mineParts : kind === "bomb" ? bombParts : shellParts;
+}
+function tankContact(
+  t: Vehicle,
+  b: Point,
+  parts: Parts,
+  wrap: boolean,
+  reach: number,
+) {
+  const dx = deltaX(b, t, wrap),
+    dy = b.y - t.y;
+  if (Math.abs(dx) > tankReach + reach || Math.abs(dy) > tankReach + reach)
+    return null;
+  return partsContact(hull(t), parts, dx, dy);
+}
 export type Projectile = Body & {
   kind: Skill | "rocket";
   serial: number;
   owner: string;
   age: number;
   reflectedAt?: number;
+  airstrike?: boolean;
   fuse: number;
   rotation: number;
 };
@@ -107,6 +141,7 @@ export type Pose = Point &
     id: string;
     hp: number;
     rotation: number;
+    turret: number;
     shell: number;
     shield: number | null;
   };
@@ -229,9 +264,6 @@ const windup = 16,
 function cage(tick: number, closing = Infinity) {
   return clamp(Math.min(tick / windup, 1 - (tick - closing) / retract), 0, 1);
 }
-function radius(shell: number, rotation: number) {
-  return RADIUS + 10 * shell + (1 - shell) * 6 * Math.sin(rotation) ** 2;
-}
 function travelSpin(vx: number, skill: Skill) {
   return vx / (skill === "ball" ? 64 : 128);
 }
@@ -239,27 +271,40 @@ export function trajectory(arena: Arena, p: Pilot, m: Move) {
   return Array.from(flightPath(arena, p, m, 7));
 }
 
-// Visual overlay path: shares exact launch velocity, gravity, Skip windup
-// and portal wrapping without stopping on walls, decks, floor, tanks or fuses.
-export function* ballisticPath(arena: Arena, p: Pilot, m: Move, stride = 2) {
+function previewLaunch(arena: Arena, p: Pilot, m: Move) {
   const skill = skillAt(p, m);
-  if (stationary(skill)) return;
   const b = launch(p, m),
     wrap = arena.map === "drift";
   if (skill === "ball") {
     const growing = { x: p.x, y: p.y, vx: 0, vy: 0 };
     for (let i = 1; i <= windup; i++) {
       move(growing, wrap);
-      collide(growing, radius(cage(i), p.rotation), arena, cageBounce);
+      collide(
+        growing,
+        tankRadius(p.kind, p.rotation, cage(i)),
+        arena,
+        cageBounce,
+      );
     }
     b.x = growing.x;
     b.y = growing.y;
     b.vx += growing.vx;
     b.vy += growing.vy;
   }
+  return b;
+}
+
+// Visual overlay path: shares exact launch velocity, gravity, Skip windup
+// and portal wrapping without stopping on walls, decks, floor, tanks or fuses.
+export function* ballisticPath(arena: Arena, p: Pilot, m: Move, stride = 2) {
+  const skill = skillAt(p, m);
+  if (stationary(skill)) return;
+  const b = previewLaunch(arena, p, m);
+  const wrap = arena.map === "drift";
+  yield { x: b.x, y: b.y };
   for (let i = 0; i < 360; i++) {
     move(b, wrap);
-    if (i % stride === 0) yield { x: b.x, y: b.y };
+    if ((i + 1) % stride === 0) yield { x: b.x, y: b.y };
   }
 }
 
@@ -268,46 +313,42 @@ export function* ballisticPath(arena: Arena, p: Pilot, m: Move, stride = 2) {
 export function* flightPath(arena: Arena, p: Pilot, m: Move, stride = 2) {
   const skill = skillAt(p, m);
   if (stationary(skill)) return;
-  const b = launch(p, m),
-    wrap = arena.map === "drift";
+  const b = previewLaunch(arena, p, m);
+  const wrap = arena.map === "drift";
   let angle = p.rotation;
   let spin = travelSpin(b.vx, skill);
-  if (skill === "ball") {
-    const growing = { x: p.x, y: p.y, vx: 0, vy: 0 };
-    for (let i = 1; i <= windup; i++) {
-      move(growing, wrap);
-      collide(growing, radius(cage(i), angle), arena, cageBounce);
-    }
-    b.x = growing.x;
-    b.y = growing.y;
-    b.vx += growing.vx;
-    b.vy += growing.vy;
-  }
+  const body = skill === "jump" || skill === "ball";
+  const self = { ...p, turret: m.angle + (p.rotation * 180) / Math.PI };
+  const targets = arena.players
+    .filter((q) => q.hp && q.id !== p.id)
+    .map((q) => ({ q, parts: tankParts(q) }));
+  const own = tankParts(self);
+  let cleared = false;
   for (let i = 0; i < 360; i++) {
     spin *= Math.exp(-0.36 * dt);
     angle += spin * dt;
     const r =
       skill === "jump" || skill === "ball"
-        ? radius(skill === "ball" ? cage(windup + i + 1) : 0, angle)
+        ? tankRadius(p.kind, angle, skill === "ball" ? 1 : 0)
         : skill === "bomb" || skill === "mine"
           ? 10
           : 7;
     move(b, wrap);
+    const parts = body
+      ? tankParts(self, angle, skill === "ball" ? 1 : 0)
+      : shotParts(skill);
+    const touches = (q: Pilot, target: Parts) =>
+      partsContact(target, parts, deltaX(b, q, wrap), b.y - q.y);
+    const atOwner = !body && touches(p, own);
+    const returned = atOwner && cleared && i >= (skill === "mine" ? 22 : 8);
+    if (!atOwner) cleared = true;
     const hit =
       (!wrap && (b.x < r || b.x > WIDTH - r)) ||
       b.y >= LIQUID ||
       touching(arena, b, r, skill === "drill") ||
       (skill === "bomb" && i + 1 >= HZ * 2) ||
-      arena.players.some(
-        (q) =>
-          q.hp &&
-          (q.id !== p.id ||
-            (skill !== "jump" &&
-              skill !== "ball" &&
-              i >= (skill === "mine" ? 22 : 8))) &&
-          distance(q, b, wrap) <
-            radius(0, q.rotation) + (skill === "mine" ? 11 : r),
-      );
+      returned ||
+      targets.some(({ q, parts }) => touches(q, parts));
     if (hit || i % stride === 0) yield { x: b.x, y: b.y };
     if (hit) break;
   }
@@ -364,7 +405,24 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     kind: "mine",
     owner: m.owner ?? "",
   }));
+  // A slow launch may still be inside the illustrated barrel when the
+  // arming grace ends. Require separation before allowing a return hit.
+  const cleared = new Set<Projectile>();
+  function shotContact(s: Projectile, t: Vehicle) {
+    if (!active(t)) return null;
+    const hit = tankContact(t, s, shotParts(s.kind), wrap, 11);
+    if (s.owner === t.p.id) {
+      if (!hit) cleared.add(s);
+      if (!cleared.has(s) || s.age <= (s.kind === "mine" ? 22 : 8)) return null;
+    }
+    return hit;
+  }
   const restingShots = new Map<Projectile, Terrain[]>();
+  const quietBombs = new Map<
+    Projectile,
+    Point & { since: number; quiet: number }
+  >();
+  for (const mine of shots) cleared.add(mine);
   arena.mines = [];
   const effects: Effect[] = [];
   let tick = 0,
@@ -441,7 +499,12 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       kind === "rocket" || kind === "bomb" || kind === "mine"
         ? kind
         : undefined;
-    const skill = kind === "rocket" ? undefined : (kind ?? area);
+    const skill =
+      "kind" in b
+        ? b.airstrike || b.kind === "rocket"
+          ? undefined
+          : b.kind
+        : area;
     const attacker =
       "kind" in b ? arena.players.find((p) => p.id === b.owner) : b.p;
     emit("blast", b, r, { hazard, skill });
@@ -467,12 +530,15 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       mine.vy -= 260 * impulse;
     }
     if (skill !== "pulse") fracture(b, Math.min(78, r * 0.44));
+    const wave = [disk(r)];
     for (const t of tanks) {
       if (!active(t) || t === b) continue;
+      const hit = tankContact(t, b, wave, wrap, r);
+      if (!hit) continue;
       const d = distance(t, b, wrap);
       const dx = deltaX(t, b, wrap);
-      if (d >= r || guard(t, -dx, b.y - t.y)) continue;
-      const k = clamp((r - d) / (r - 40), 0, 1);
+      if (guard(t, -dx, b.y - t.y)) continue;
+      const k = clamp(hit.depth / (r - (40 - RADIUS)), 0, 1);
       const force = (k * 440) / fleet[t.p.kind].mass;
       const kick = (force * dx) / Math.max(1, d);
       t.vx += kick;
@@ -521,22 +587,17 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     if (skill === "pulse") blast(t, 29, areaRadius.pulse, skill);
     if (skill === "quake") blast(t, 48, areaRadius.quake, skill);
   }
-  // Resolve a glancing fuse bomb against the moving hull. Transfer the
+  // Resolve a glancing bomb against the moving hull. Transfer the
   // opposite impulse to the chassis, keeping its mass advantage.
   function rebound(s: Projectile, t: Vehicle) {
-    if (!active(t) || (s.owner === t.p.id && s.age <= 8)) return;
-    const dx = deltaX(s, t, wrap),
-      dy = s.y - t.y,
-      d = Math.hypot(dx, dy);
-    const reach = radius(t.shell, t.rotation) + 10;
-    if (d >= reach) return;
-    const nx = d ? dx / d : 0,
-      ny = d ? dy / d : -1;
-    s.x += nx * (reach - d);
-    s.y += ny * (reach - d);
+    const hit = shotContact(s, t);
+    if (!hit) return false;
+    const { nx, ny, depth } = hit;
+    s.x += nx * depth;
+    s.y += ny * depth;
     const approach = (t.vx - s.vx) * nx + (t.vy - s.vy) * ny;
     if (wrap) s.x = (s.x + WIDTH) % WIDTH;
-    if (approach <= 0) return;
+    if (approach <= 0) return true;
     const ratio = 0.14 / fleet[t.p.kind].mass;
     const impulse = (1.55 * approach) / (1 + ratio);
     s.vx += nx * impulse;
@@ -550,6 +611,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
         hazard: "bomb",
         target: t.p.id,
       });
+    return true;
   }
   // Intercept before hull, terrain or drill contact. Keep the original
   // clock for fuses and mine arming, and restart only the visual trail.
@@ -560,7 +622,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       const dx = deltaX(s, t, wrap),
         dy = s.y - t.y;
       const d = Math.hypot(dx, dy);
-      const reach = shieldRadius + (rolling ? 10 : 7);
+      const reach = shieldReach + (rolling ? 10 : 7);
       if (d > reach || !d) continue;
       const vx = s.vx - t.vx,
         vy = s.vy - t.vy;
@@ -597,13 +659,39 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
         if (wrap) s.x = (s.x + WIDTH) % WIDTH;
         restingShots.delete(s);
       }
+      cleared.delete(s);
       s.owner = t.p.id;
       s.reflectedAt = s.age;
       return "reflected";
     }
     return null;
   }
+  // Require support so a pause at the top of a bounce never counts.
+  // A bomb wedged between surfaces can keep receiving small impulses
+  // even when it can no longer escape the same pocket.
+  function bombSettled(s: Projectile, supported: boolean) {
+    let anchor = quietBombs.get(s);
+    if (!anchor) {
+      if (!supported) return false;
+      anchor = { x: s.x, y: s.y, since: tick, quiet: 0 };
+      quietBombs.set(s, anchor);
+    }
+    const speed = Math.hypot(s.vx, s.vy);
+    anchor.quiet =
+      supported && speed < 3 && !moved(s, 0, 0.45) ? anchor.quiet + 1 : 0;
+    if (anchor.quiet >= 12) return true;
+    // A shield can repeatedly deflect a trapped bomb a fraction of a
+    // unit. Check its whole range of motion across half a second.
+    if (speed > 32 || distance(s, anchor, wrap) > 8) {
+      anchor.x = s.x;
+      anchor.y = s.y;
+      anchor.since = tick;
+    }
+    return supported && tick - anchor.since >= HZ / 2;
+  }
   function stepShot(s: Projectile) {
+    const oldX = s.x,
+      oldY = s.y;
     s.age++;
     let settled = s.kind === "mine" && restingShots.get(s) === arena.ground;
     if (!settled && move(s, wrap)) emit("portal", s);
@@ -616,9 +704,29 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     if (response) settled = false;
     if (s.kind === "bomb" || s.kind === "mine") {
       if (!settled) {
-        if (s.kind === "bomb") for (const t of tanks) rebound(s, t);
+        let supported = false;
+        if (s.kind === "bomb")
+          for (const t of tanks) supported = rebound(s, t) || supported;
         s.rotation += clamp(s.vx / 12, -12, 12) * dt;
         const hit = collide(s, 10, arena, s.kind === "mine" ? 0.18 : 0.59);
+        if (s.kind === "bomb" && s.airstrike) {
+          // In a gap narrower than the bomb, resolving one constraint
+          // can push it straight back into the other. Stop the jitter
+          // once the impact energy has dissipated.
+          if (
+            supported &&
+            Math.hypot(s.vx, s.vy) < 90 &&
+            tanks.some((t) => (shotContact(s, t)?.depth ?? 0) > 1)
+          ) {
+            s.x = oldX;
+            s.y = oldY;
+            s.vx = s.vy = 0;
+          }
+          settled = bombSettled(
+            s,
+            hit.grounded || hit.impulse > 0 || supported || !!response,
+          );
+        }
         if (
           s.kind === "mine" &&
           hit.grounded &&
@@ -636,13 +744,8 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       }
       if (
         s.kind === "bomb"
-          ? s.age >= s.fuse
-          : tanks.some(
-              (t) =>
-                active(t) &&
-                distance(t, s, wrap) < radius(t.shell, t.rotation) + 11 &&
-                (t.p.id !== s.owner || s.age > 22),
-            )
+          ? settled || (s.fuse > 0 && s.age >= s.fuse)
+          : tanks.some((t) => shotContact(s, t))
       ) {
         blast(s, s.kind === "bomb" ? 56 : 45, s.kind === "bomb" ? 136 : 98);
         return false;
@@ -658,12 +761,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     const hit =
       (!wrap && (s.x < 7 || s.x > WIDTH - 7)) ||
       touching(arena, s, 7) ||
-      tanks.some(
-        (t) =>
-          active(t) &&
-          (s.owner !== t.p.id || s.age > 8) &&
-          distance(t, s, wrap) < radius(t.shell, t.rotation) + 7,
-      );
+      tanks.some((t) => shotContact(s, t));
     if (!hit) return true;
     blast(
       s,
@@ -681,7 +779,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
   function collect(t: Vehicle) {
     for (let i = drops.length - 1; i >= 0; i--) {
       const item = drops[i]!;
-      if (distance(item, t, wrap) > radius(t.shell, t.rotation) + 19) continue;
+      if (!tankContact(t, item, crate, wrap, 32)) continue;
       drops.splice(i, 1);
       const p = t.p;
       const amount =
@@ -712,40 +810,36 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
   }
   const contacts = new Set<number>();
   const blocked = new Set<number>();
+  const tackles = new Map<number, { tick: number; bounce: number }>();
   function tackle(a: Vehicle, b: Vehicle, key: number) {
     const dx = deltaX(b, a, wrap);
     const dy = b.y - a.y;
-    if (Math.abs(dx) > 92 || Math.abs(dy) > 92) {
+    if (Math.abs(dx) > 2 * tankReach || Math.abs(dy) > 2 * tankReach) {
       contacts.delete(key);
       blocked.delete(key);
       return false;
     }
-    const d = Math.hypot(dx, dy);
-    const ra = radius(a.shell, a.rotation),
-      rb = radius(b.shell, b.rotation);
-    const nx = d ? dx / d : 1,
-      ny = d ? dy / d : 0;
-    // Mirror takes the impulse at its rim. The tank behind it receives
-    // neither the tackle damage nor the momentum of the incoming hull.
-    if (d > shieldRadius + (a.shield !== null ? rb : ra) + 0.5)
-      blocked.delete(key);
-    if (d > ra + rb + 0.5) contacts.delete(key);
-    const guardA = d < shieldRadius + rb && covered(a.shield, nx, ny);
-    const guardB = d < shieldRadius + ra && covered(b.shield, -nx, -ny);
-    if (guardA !== guardB) {
+    const hit = partsContact(hull(a), hull(b), dx, dy, 0.5);
+    if (!hit) contacts.delete(key);
+    // Test the whole incoming tank against Mirror before applying a tackle.
+    const guardA =
+      covered(a.shield, dx, dy) && partsContact(mirror, hull(b), dx, dy);
+    const guardB =
+      covered(b.shield, -dx, -dy) && partsContact(mirror, hull(a), -dx, -dy);
+    if (!guardA && !guardB) blocked.delete(key);
+    const rim = guardA || guardB;
+    if (rim && !(guardA && guardB)) {
       const defender = guardA ? a : b,
         body = guardA ? b : a;
-      const x = guardA ? nx : -nx,
-        y = guardA ? ny : -ny;
+      const d = Math.hypot(dx, dy);
+      const x = (guardA ? dx : -dx) / d,
+        y = (guardA ? dy : -dy) / d;
       const speed = (defender.vx - body.vx) * x + (defender.vy - body.vy) * y;
       // If the canopy opened over a neighbour, correct only this step's
       // approach. Ejecting the entire overlap can pin it inside a wall.
       const depth = Math.max(
-        ra + rb - d,
-        Math.min(
-          shieldRadius + (guardA ? rb : ra) - d,
-          Math.max(0, speed) * dt,
-        ),
+        hit?.depth ?? 0,
+        Math.min(rim.depth, Math.max(0, speed) * dt),
       );
       if (!depth && speed <= 0) return false;
       body.x += x * depth;
@@ -762,14 +856,28 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       body.displaced = true;
       return depth > 0.04;
     }
-    if (d >= ra + rb) return false;
+    if (!hit || hit.depth < 0) return false;
+    const { nx, ny } = hit;
+    const ra = tankRadius(a.p.kind, a.rotation, a.shell),
+      rb = tankRadius(b.p.kind, b.rotation, b.shell);
+    const fresh = !contacts.has(key);
+    const ball = a.shell || b.shell;
+    let bounce = 1;
+    if (ball) {
+      // Count separated impacts only, never repeated solver passes. A
+      // rapid series against one rival cannot farm damage in a tight gap.
+      const previous = tackles.get(key);
+      if (previous && tick - previous.tick <= 0.4 * HZ)
+        bounce = previous.bounce * (fresh ? 0.7 : 1);
+      if (fresh) tackles.set(key, { tick, bounce });
+    }
     const ma = 1 / fleet[a.p.kind].mass,
       mb = 1 / fleet[b.p.kind].mass;
     const v = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
     const restitution =
-      (a.shell || b.shell ? 0.94 : 0.42) * clamp((v - 32) / 100, 0, 1);
+      (ball ? 0.94 * bounce : 0.42) * clamp((v - 32) / 100, 0, 1);
     const impulse = (Math.max(0, v) * (1 + restitution)) / (ma + mb);
-    const depth = (ra + rb - d) / (ma + mb);
+    const depth = hit.depth / (ma + mb);
     // Tangential friction couples linear and angular momentum on a glancing hit.
     const slip =
       (a.vy - b.vy) * nx - (a.vx - b.vx) * ny + a.spin * ra + b.spin * rb;
@@ -792,18 +900,33 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
     b.vy += ny * impulse * mb;
     a.resting = b.resting = undefined;
     a.displaced = b.displaced = true;
-    if (contacts.has(key)) return depth > 0.04;
+    if (!fresh) return depth > 0.04;
     contacts.add(key);
     if (v > 65 || a.shell || b.shell)
-      emit("hit", { x: a.x + nx * ra, y: a.y + ny * ra }, v, {
+      emit("hit", { x: a.x + hit.x, y: a.y + hit.y }, v, {
         normal: { x: nx, y: ny },
       });
     // Resolve both transfers together, before either impact can be lethal.
     if (!guardB) transfer(a.p, b);
     if (!guardA) transfer(b.p, a);
-    if (a.shell) damage(b, 24, a.p);
-    if (b.shell) damage(a, 24, b.p);
+    if (bounce === 1) {
+      if (a.shell) damage(b, 24, a.p);
+      if (b.shell) damage(a, 24, b.p);
+    }
     return true;
+  }
+  // After a flip, let the gun pivot out of the floor as the roof settles.
+  // Keep the barrel free to point down over the edge of a platform.
+  function liftBarrel(t: Vehicle) {
+    const angle = t.p.turret - (t.rotation * 180) / Math.PI;
+    const tilt = (Math.asin(Math.sin((angle * Math.PI) / 180)) * 180) / Math.PI;
+    if (tilt >= -0.01) return;
+    const tip = muzzle({ ...t.p, x: t.x, y: t.y, rotation: t.rotation }, angle);
+    if (!touching(arena, tip, tankScale * (guns[t.p.kind].brake + 1))) return;
+    const side = Math.cos((angle * Math.PI) / 180) < 0 ? -1 : 1;
+    t.p.turret += side * Math.min(-tilt, 5);
+    t.parts = undefined;
+    t.quiet = 0;
   }
   function sample() {
     record?.({
@@ -817,6 +940,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
         poison: t.p.poison,
         freeze: t.p.freeze,
         rotation: t.rotation,
+        turret: t.p.turret,
         shell: t.shell,
         shield: t.shield,
       })),
@@ -840,7 +964,8 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
         owner: "",
         age: 0,
         rotation: 0,
-        fuse: HZ * 4.5,
+        airstrike: true,
+        fuse: 0,
       });
   }
   sample();
@@ -924,7 +1049,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       t.rotation += t.spin * dt;
       if (move(t, arena.map === "drift")) emit("portal", t);
       if (sink(t)) continue;
-      let r = radius(t.shell, t.rotation);
+      let r = tankRadius(t.p.kind, t.rotation, t.shell);
       const hit = collide(t, r, arena, t.shell ? cageBounce : 0.25);
       t.grounded = hit.grounded;
       // In a narrow gap rotation or shell growth can require more space
@@ -934,13 +1059,16 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
         t.y = oldY;
         t.rotation = oldRotation;
         t.shell = Math.min(oldShell, t.shell);
-        r = radius(t.shell, t.rotation);
+        r = tankRadius(t.p.kind, t.rotation, t.shell);
         t.spin = 0;
         t.grounded = true;
         if (t.vy > 0) t.vy = 0;
         t.vx *= 0.65;
         if (Math.abs(t.vx) < 3) t.vx = 0;
       }
+      if (t.rotation !== oldRotation || t.shell !== oldShell)
+        t.parts = undefined;
+      if (t.grounded && !t.shell && Math.cos(t.rotation) < -0.98) liftBarrel(t);
       const { nx, ny } = hit;
       const point = { x: t.x - nx * r, y: t.y - ny * r };
       if (hit.impulse > 55) {
@@ -983,7 +1111,12 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       for (const t of tanks) {
         if (!active(t) || !t.displaced) continue;
         t.displaced = false;
-        const contact = collide(t, radius(t.shell, t.rotation), arena, 0);
+        const contact = collide(
+          t,
+          tankRadius(t.p.kind, t.rotation, t.shell),
+          arena,
+          0,
+        );
         t.grounded ||= contact.grounded;
         if (arena.map === "drift" && (t.x < 0 || t.x >= WIDTH))
           t.x = (t.x + WIDTH) % WIDTH;
@@ -1006,8 +1139,9 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
         !t.shell &&
         Math.abs(t.vx) < 3 &&
         Math.abs(t.spin) < 0.035 &&
-        Math.abs(Math.sin(t.rotation)) < 0.005
+        Math.abs(Math.sin(t.rotation)) < 0.02
       ) {
+        t.parts = undefined;
         t.rotation = Math.round(t.rotation / Math.PI) * Math.PI;
         t.spin = 0;
       }
@@ -1023,7 +1157,7 @@ export function simulate(replay: Replay, record?: (frame: Frame) => void) {
       ) {
         if (
           ++t.quiet === 8 &&
-          touching(arena, t, radius(t.shell, t.rotation) + 0.01)
+          touching(arena, t, tankRadius(t.p.kind, t.rotation, t.shell) + 0.01)
         ) {
           t.spin = t.vx = t.vy = 0;
           t.resting = arena.ground;

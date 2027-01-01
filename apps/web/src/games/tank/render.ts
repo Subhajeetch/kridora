@@ -1,9 +1,12 @@
 import {
   areaRadius,
+  machineScale,
+  tankRadius,
   salvoSpread,
   contact,
   clamp,
   defeatDelay,
+  planDurationMs,
   fleet,
   HEIGHT,
   HZ,
@@ -55,7 +58,6 @@ import {
   followCamera,
   framing,
   guideLift,
-  guideSize,
   maxLift,
   projection,
   type Camera,
@@ -64,6 +66,7 @@ import { basketball, canopy } from "./shield";
 import { badge, coating, stencil, supplyArt } from "./powerups";
 import { projectile } from "./projectiles";
 import { incoming, paintDrop, paintMine } from "./hazards";
+import { callouts, paintCallouts } from "./callouts";
 import { schedule, replayCues } from "./replayAudio";
 import type { Play } from "./sound";
 
@@ -281,8 +284,10 @@ function playback(r: Replay) {
   const losses: (Effect & { until: number })[] = [];
   const latest = new Map<string, Effect & { until: number }>();
   for (const e of result.effects) {
-    if (e.type !== "damage" || !e.target) continue;
+    if (!e.target) continue;
     const last = latest.get(e.target);
+    if (last && e.type === "destroy") last.until = Math.min(last.until, e.time);
+    if (e.type !== "damage") continue;
     const popup = { ...e, until: e.time + 1.2 };
     if (last) {
       last.until = Math.min(last.until, e.time);
@@ -373,6 +378,7 @@ function sample(frames: Frame[], elapsed: number) {
         x: across(t.x, next.x),
         y: mix(t.y, next.y),
         rotation: mix(t.rotation, next.rotation),
+        turret: mix(t.turret, next.turret),
         shell: mix(t.shell, next.shell),
       };
     }),
@@ -410,6 +416,8 @@ export function renderer(
     camera?: Camera;
     slot?: number;
     selectedAt?: number;
+    openingDismissed?: number;
+    tagLeft?: boolean;
     background?: { night: boolean; canvas: HTMLCanvasElement };
   },
 ) {
@@ -418,6 +426,7 @@ export function renderer(
   const replay = s.replay,
     film = replay && playback(replay);
   const arena = replay?.initial ?? s.arena;
+  const cues = callouts(s, user, film?.effects ?? []);
 
   const layer = document.createElement("canvas");
   let painted: Terrain[] | undefined;
@@ -479,17 +488,11 @@ export function renderer(
         previousWidth !== clientWidth;
       if (aimChanged) {
         previousAim = aim;
-        const size = guideSize(clientWidth);
-        path = aimGuide(arena, me, aim, size);
+        path = aimGuide(arena, me, aim);
         spread =
           path?.skill === "salvo"
             ? [-salvoSpread, salvoSpread].map((delta) =>
-                aimGuide(
-                  arena,
-                  me,
-                  { ...aim, angle: aim.angle + delta },
-                  size,
-                )!,
+                aimGuide(arena, me, { ...aim, angle: aim.angle + delta })!,
               )
             : [];
       }
@@ -704,6 +707,26 @@ export function renderer(
       const nearHud =
         Math.abs(x - WIDTH / 2) < 160 * zoom ||
         Math.min(x, WIDTH - x) < 138 * zoom;
+      // Make room for steep guides without moving the dots. Angle alone
+      // controls the offset, so pulling back never makes the HP tag jump.
+      let tagX = clamp(x, 24 * zoom, WIDTH - 24 * zoom);
+      if (planning && path && p.id === user) {
+        const rise = clamp(
+          (Math.sin((aim.angle * Math.PI) / 180) - 0.34) / 0.58,
+          0,
+          1,
+        );
+        // Tiny corrections around vertical should not swap label sides.
+        if (cursor.tagLeft === undefined || Math.abs(aim.angle - 90) > 12)
+          cursor.tagLeft = aim.angle <= 90;
+        const left = x > 85 * zoom && (cursor.tagLeft || x > WIDTH - 85 * zoom);
+        const target = clamp(
+          x + (left ? -78 : 78) * zoom,
+          54 * zoom,
+          WIDTH - 54 * zoom,
+        );
+        tagX += (target - tagX) * rise;
+      }
       const state = pose ?? p;
       const headroom = above
         ? 39
@@ -727,7 +750,7 @@ export function renderer(
           pose,
           hp,
           above,
-          x: clamp(x, 24 * zoom, WIDTH - 24 * zoom),
+          x: tagX,
           y: Math.max(y - 67, top),
         },
       ];
@@ -738,12 +761,13 @@ export function renderer(
       const rotation = pose?.rotation ?? p.rotation;
       const command = order ?? (p.id === user && planning ? aim : null);
       const angle =
-        command && !stationary(skillAt(p, command))
+        pose?.turret ??
+        (command && !stationary(skillAt(p, command))
           ? command.angle + (p.rotation * 180) / Math.PI
-          : p.turret;
+          : p.turret);
       const shell = hp ? (pose?.shell ?? 0) : 0;
       if (shell) glow(c, x, y, 59, "#ffe223b5");
-      const foot = 26 + 6 * Math.sin(rotation) ** 2;
+      const foot = tankRadius(p.kind, rotation, shell);
       if (
         !shell &&
         ground.some(
@@ -837,7 +861,7 @@ export function renderer(
         p.kind,
         x,
         y,
-        tankScale - 0.28 * shell,
+        machineScale(shell),
         angle,
         reduced || !hp ? 0 : clock,
         rotation,
@@ -977,6 +1001,29 @@ export function renderer(
         pop,
       );
     }
+    // Planning announcements sit behind the dots. Dismiss the opening
+    // on the first swipe even if the player starts aiming immediately.
+    if (!replay && cues.length) {
+      const age = (Date.now() + offset - s.deadline + planDurationMs) / 1000;
+      if (dragging && s.session === 1) cursor.openingDismissed ??= ms;
+      const opacity =
+        cursor.openingDismissed === undefined || s.session !== 1
+          ? 1
+          : reduced
+            ? 0
+            : clamp(1 - (ms - cursor.openingDismissed) / 130, 0, 1);
+      if (opacity)
+        paintCallouts(
+          c,
+          cues,
+          age,
+          sky,
+          height / scale,
+          zoom,
+          reduced,
+          opacity,
+        );
+    }
     // Render the visual guide above terrain, walls, decks, supplies, mines,
     // tanks and shields so it reads cleanly as an intentional planning overlay.
     if (planning) {
@@ -1053,7 +1100,7 @@ export function renderer(
       if (b.kind === "rocket" || b.kind === "bomb" || b.kind === "mine")
         incoming(c, b, sky, reduced);
       if (b.y < sky) {
-        if (!b.owner && b.fuse && b.vy > 0) continue;
+        if (!b.owner && b.airstrike && b.vy > 0) continue;
         const unit = WIDTH / c.canvas.clientWidth;
         const underHud =
           Math.abs(b.x - WIDTH / 2) < 90 * unit ||
@@ -1090,7 +1137,7 @@ export function renderer(
       } else projectile(c, b, objectZoom, reduced);
     }
     // Float HP changes clear of the carried icon and both status rows.
-    function healthChange(e: Effect, gain: boolean, until: number) {
+    function healthChange(e: Effect, until: number) {
       const age = elapsed - e.time;
       const x = clamp(e.x, 36, WIDTH - 36);
       let y = e.y - 70 - 44 * zoom - (reduced ? 0 : age * 48);
@@ -1106,7 +1153,7 @@ export function renderer(
       c.globalAlpha = Math.min(1, (until - elapsed) * 2);
       text(
         c,
-        (gain ? "+" : "−") + e.amount,
+        "−" + e.amount,
         x,
         Math.max(sky + 22, y),
         29,
@@ -1114,12 +1161,10 @@ export function renderer(
         6,
       );
     }
-    for (const e of effects)
-      if (e.type === "pickup" && e.supply === "repair" && e.amount)
-        healthChange(e, true, e.time + 1.2);
     for (const e of film?.losses ?? [])
-      if (elapsed >= e.time && elapsed < e.until)
-        healthChange(e, false, e.until);
+      if (elapsed >= e.time && elapsed < e.until) healthChange(e, e.until);
+    if (replay && cues.length)
+      paintCallouts(c, cues, elapsed, sky, height / scale, zoom, reduced);
     c.restore();
   };
 }

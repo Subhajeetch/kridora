@@ -277,7 +277,7 @@ test("breakable cover, harmless elimination, jump pickups and contact mine", () 
   assert.equal(a.ground[0].cuts, undefined);
   const b = level();
   b.players[0].hp = 10;
-  b.players[1].x = 406;
+  b.players[1].x = 451;
   b.mines = [{ x: 288, y: 580 }];
   const boom = run(b);
   assert.ok(boom.effects.some((e) => e.type === "destroy"));
@@ -299,14 +299,39 @@ test("breakable cover, harmless elimination, jump pickups and contact mine", () 
     assert.deepEqual(pickup.players[1].frozen, []);
   }
 });
-test("air strike starts after settling, synced fuses, persistent mines and scheduling", async (t) => {
+test("air strikes follow settling, each bomb rests independently and mines persist", async (t) => {
   const field = level(["skip"]);
-  const bomb = run(field, [order("A", 0, 80)], "bomb");
+  const frames = [];
+  const bomb = simulate(
+    {
+      initial: field,
+      orders: [order("A", 0, 80)],
+      strike: "bomb",
+      turn: 1,
+      seed: 15,
+    },
+    (f) => frames.push(f),
+  );
   const start = bomb.effects.find((e) => e.type === "strike").time;
   assert.ok(start > 1.5);
   const blasts = bomb.effects.filter((e) => e.type === "blast");
   assert.equal(blasts.length, 6);
-  assert.ok(blasts.every((e) => Math.abs(e.time - start - 4.5) < 0.001));
+  assert.ok(new Set(blasts.map((e) => e.time)).size > 1);
+  assert.ok(
+    frames.every((f) => f.shots.every((s) => s.airstrike && s.fuse === 0)),
+  );
+  for (const blast of blasts) {
+    const before = frames.findLast((f) => f.time <= blast.time - 0.05);
+    const resting = before.shots.find(
+      (s) => Math.hypot(s.x - blast.x, s.y - blast.y) < 0.5,
+    );
+    assert.ok(resting && Math.hypot(resting.vx, resting.vy) < 3);
+    if (blast === blasts[0])
+      assert.ok(before.shots.some((s) => Math.abs(s.vy) > 50));
+    const after = frames.find((f) => f.time >= blast.time);
+    assert.ok(!after.shots.some((s) => s.serial === resting.serial));
+  }
+  assert.equal(frames.at(-1).shots.length, 0);
   const mined = run(field, [], "mine").arena;
   assert.ok(mined.mines.length >= 2);
   assert.deepEqual(run(mined).arena.mines, mined.mines);
@@ -374,7 +399,7 @@ test("strike effects follow the simulated hazards on both maps without changing 
   }
 });
 
-test("fuse cues count back from the actual blast once per group and skip stale audio", async () => {
+test("only Forge has fuse cues, every settled strike bomb sounds and seeking skips stale cues", async () => {
   const { replayCues, schedule } = await vite.ssrLoadModule(
     "/apps/web/src/games/tank/replayAudio.ts",
   );
@@ -383,34 +408,34 @@ test("fuse cues count back from the actual blast once per group and skip stale a
   const groups = timeline.filter(
     (e) => e.type === "blast" && e.hazard === "bomb",
   );
-  assert.equal(groups.length, 2);
+  assert.equal(groups.length, 7);
   assert.equal(groups[0].time, 2);
   assert.equal(effects.filter((e) => e.type === "blast").length, 7);
   const ticks = timeline.filter((e) => e.type === "fuse");
-  assert.equal(ticks.length, 10);
-  for (const group of groups) {
-    const times = ticks.filter(
-      (e) => Math.abs(e.time + e.amount - group.time) < 1e-6,
-    );
-    assert.deepEqual(
-      times.map((e) => e.amount),
-      [1.5, 1, 0.75, 0.5, 0.25],
-    );
-  }
+  assert.deepEqual(
+    ticks.map((e) => e.amount),
+    [1.5, 1, 0.75, 0.5, 0.25],
+  );
+  assert.ok(ticks.every((e) => e.time + e.amount === groups[0].time));
+  assert.ok(
+    !replayCues(run(level(["skip"]), [], "bomb").effects).some(
+      (e) => e.type === "fuse",
+    ),
+  );
   const cursor = { time: -1 },
     played = [];
   const play = (type, amount, lead, hazard) =>
     played.push({ type, amount, lead, hazard });
-  for (let i = 0; i <= Math.ceil(groups[1].time * 30); i++) {
+  for (let i = 0; i <= Math.ceil(groups.at(-1).time * 30); i++) {
     schedule(timeline, i / 30, cursor, play);
     schedule(timeline, i / 30, cursor, play);
   }
-  assert.equal(played.filter((e) => e.type === "fuse").length, 10);
+  assert.equal(played.filter((e) => e.type === "fuse").length, 5);
   assert.ok(played.every((e) => e.lead >= 0 && e.lead <= 0.056));
   played.length = 0;
-  const late = { time: groups[1].time - 0.29 };
+  const late = { time: groups[0].time - 0.29 };
   schedule(timeline, late.time, late, play);
-  schedule(timeline, groups[1].time - 0.25, late, play);
+  schedule(timeline, groups[0].time - 0.25, late, play);
   assert.deepEqual(
     played.filter((e) => e.type === "fuse").map((e) => e.amount),
     [0.25],
@@ -421,7 +446,7 @@ test("fuse cues count back from the actual blast once per group and skip stale a
     ),
   );
   played.length = 0;
-  schedule(timeline, groups[1].time + 2, late, play);
+  schedule(timeline, groups.at(-1).time + 2, late, play);
   assert.equal(played.length, 0);
 });
 
@@ -680,6 +705,22 @@ test("drag follows screen axes on either side, across the angle seam and below h
         up,
       );
     }
+  for (const angle of [27, 152, -65, -167]) {
+    const start = { angle, slot: 1, power: 0.65 };
+    const diagonal = beginDrag(1, 250, 125, 844, 390, start, true, false);
+    const a = (angle * Math.PI) / 180;
+    let power = start.power;
+    for (const length of [6, 45, 80, 102]) {
+      const move = drag(
+        diagonal,
+        250 - length * Math.cos(a),
+        125 + length * Math.sin(a),
+      );
+      assert.ok(Math.abs(move.angle - angle) < 1e-8);
+      assert.ok(move.power < power);
+      power = move.power;
+    }
+  }
   const g = beginDrag(
     1,
     20,
@@ -708,8 +749,9 @@ test("drag follows screen axes on either side, across the angle seam and below h
 });
 
 test("visual guides stay continuous across power levels and compress dot spacing smoothly", async () => {
-  const { aimGuide, guideLength, guideDotScale, minGuideTravel } =
-    await vite.ssrLoadModule("/apps/web/src/games/tank/guide.ts");
+  const { aimGuide, guideLength, minGuideTravel } = await vite.ssrLoadModule(
+    "/apps/web/src/games/tank/guide.ts",
+  );
   const { ballisticPath } = await vite.ssrLoadModule(
     "/packages/shared/src/games/tank/index.ts",
   );
@@ -729,49 +771,26 @@ test("visual guides stay continuous across power levels and compress dot spacing
           continue;
         }
         assert.equal(guide.skill, skill);
-        assert.ok(guide.dots.length >= 20);
-        assert.ok(guide.dots.every((d) => d.opacity > 0.8 && d.radius >= 3.5));
         assert.ok(
           Math.hypot(guide.end.x - p.x, guide.end.y - p.y) <=
             guideLength + 0.01,
         );
-        const samples = [0, 0.25, 0.5, 0.75, 1].map((power) =>
-          aimGuide(arena, p, { ...move, power }, zoom),
+        const samples = [0, 0.05, 0.25, 0.5, 0.75, 1].map((power) =>
+          aimGuide(arena, p, { ...move, power }),
         );
-        for (let i = 0; i < samples.length; i++) {
-          const sample = samples[i];
-          const span = (s) =>
-            s.dots.reduce((sum, d, idx) => {
-              if (!idx) return 0;
-              const prev = s.dots[idx - 1];
-              let dx = d.x - prev.x;
-              if (map === "drift" && Math.abs(dx) > 720)
-                dx -= Math.sign(dx) * 1440;
-              return sum + Math.hypot(dx, d.y - prev.y);
-            }, 0);
-          assert.ok(sample.dots.length >= 6);
-          // Include the mobile boost and stroke when measuring the visible gap.
-          for (let j = 1; j < sample.dots.length; j++) {
-            const d = sample.dots[j];
-            const last = sample.dots[j - 1];
-            let dx = d.x - last.x;
-            if (map === "drift" && Math.abs(dx) > 720)
-              dx -= Math.sign(dx) * 1440;
-            const gap = Math.hypot(dx, d.y - last.y);
-            const scaledDiam =
-              (d.radius + last.radius + d.stroke) * guideDotScale(zoom);
-            assert.ok(gap > scaledDiam, `${kind}/${skill} p=${sample.power}`);
-            assert.equal(d.radius, last.radius);
-            assert.equal(d.stroke, last.stroke);
-            assert.ok(d.opacity <= last.opacity);
+        let previousSpan = 0;
+        for (const sample of samples) {
+          assert.equal(sample.dots.length, 14);
+          assert.ok(Number.isFinite(sample.direction));
+          let span = 0,
+            last = p;
+          for (const point of [...sample.dots, sample.end]) {
+            const dx = point.x - last.x;
+            span += Math.hypot(dx, point.y - last.y);
+            last = point;
           }
-          if (i > 0) {
-            const prev = samples[i - 1];
-            assert.ok(sample.spacing > prev.spacing);
-            assert.ok(span(sample) > span(prev));
-            assert.ok(sample.dots.length >= prev.dots.length);
-            assert.equal(sample.dots[0].radius, prev.dots[0].radius);
-          }
+          assert.ok(span > previousSpan, skill);
+          previousSpan = span;
         }
         const short = samples[0];
         assert.ok(
@@ -780,7 +799,7 @@ test("visual guides stay continuous across power levels and compress dot spacing
             Math.hypot(short.end.x - p.x, short.end.y - p.y) <
               guideLength * 0.5,
         );
-        // Authoritative gameplay resolution remains unchanged.
+        // Prediction and replay agree even where the overlay continues.
         if (skill === "missile") {
           const end = trajectory(arena, p, move).at(-1);
           const result = run(arena, [{ id: p.id, ...move }]);
@@ -793,6 +812,36 @@ test("visual guides stay continuous across power levels and compress dot spacing
   }
 });
 
+test("time-spaced dots overlap near the bend, spread out again and end on the flight tangent", async () => {
+  const { aimGuide } = await vite.ssrLoadModule(
+    "/apps/web/src/games/tank/guide.ts",
+  );
+  const arena = level(["ranger"], "drift");
+  const p = arena.players[0];
+  p.y = 300;
+  for (const slot of [0, 1])
+    for (const angle of [57, 123]) {
+      p.x = angle < 90 ? 1320 : 120;
+      const guide = aimGuide(arena, p, { slot, angle, power: 0.34 });
+      const points = [...guide.dots, guide.end];
+      const steps = points.slice(1).map((point, i) => {
+        const dx = ((point.x - points[i].x + 2160) % 1440) - 720;
+        const dy = point.y - points[i].y;
+        return { dx, dy, gap: Math.hypot(dx, dy) };
+      });
+      const diameter = 2 * points[0].radius + points[0].stroke;
+      assert.ok(steps[0].gap > diameter && steps.at(-1).gap > diameter);
+      assert.ok(Math.min(...steps.map((s) => s.gap)) < diameter);
+      const tail = steps.at(-1);
+      for (const s of steps.slice(3))
+        assert.ok(Math.abs(s.dx - tail.dx) < 1e-6);
+      assert.ok(steps[0].dy < 0 && tail.dy > 0);
+      assert.ok(
+        Math.abs(guide.direction - Math.atan2(tail.dy, tail.dx)) < 0.06,
+      );
+    }
+});
+
 test("straight-up Jump stops at the simulated apex for each chassis and power", async () => {
   const { aimGuide } = await vite.ssrLoadModule(
     "/apps/web/src/games/tank/guide.ts",
@@ -801,7 +850,6 @@ test("straight-up Jump stops at the simulated apex for each chassis and power", 
     "/packages/shared/src/games/tank/index.ts",
   );
   for (const map of ["ridge", "drift"]) {
-    let previousDots = 0;
     for (const kind of ["forge", "aegis", "ranger", "skip"]) {
       const arena = level([kind], map);
       const p = arena.players[0];
@@ -816,16 +864,13 @@ test("straight-up Jump stops at the simulated apex for each chassis and power", 
         assert.ok(guide.end.y < previousY);
         assert.ok(Math.abs(guide.direction + Math.PI / 2) < 1e-6);
         previousY = guide.end.y;
-        let y = p.y;
+        let y = Infinity;
         for (const d of guide.dots) {
           assert.ok(Math.abs(d.x - p.x) < 1e-6);
           assert.ok(d.y < y && d.y >= peak - 1e-6);
           y = d.y;
         }
-        if (power === 1) {
-          assert.ok(guide.dots.length > previousDots);
-          previousDots = guide.dots.length;
-        }
+        assert.equal(guide.dots.length, 14);
         for (const angle of [89.99, 90.01]) {
           const almost = aimGuide(arena, p, { ...move, angle }, 1.22);
           assert.ok(Math.hypot(almost.end.x - p.x, almost.end.y - peak) < 0.2);
@@ -868,7 +913,7 @@ test("nearby angled Jumps arc down both ways, stay above liquid and leave other 
       if (kind === "skip") {
         const ball = aimGuide(arena, p, { slot: 2, angle: 90, power: 1 });
         const jump = aimGuide(arena, p, { slot: 0, angle: 90, power: 1 });
-        assert.ok(ball.dots.length > jump.dots.length && ball.direction > 0);
+        assert.ok(ball.dots.length === jump.dots.length && ball.direction > 0);
       }
     }
   }
@@ -946,7 +991,7 @@ test("default Missile has identical flight for every chassis while Jump trades r
       let reference;
       for (const kind of ["skip", "ranger", "aegis", "forge"]) {
         const arena = level([kind], map);
-        const move = { ...order("A", 1, 40), power };
+        const move = { ...order("A", 1, 32), power };
         const result = run(arena, [move]);
         const blast = result.effects.find((e) => e.type === "blast");
         reference ??= blast;
@@ -1014,7 +1059,7 @@ test("Mirror covers only its selected side, blocking blasts and tackles for one 
 
 test("overhead Mirror reflects a falling rocket and blocks a mine approaching from above", () => {
   for (const [strike, x, type] of [
-    ["rocket", 260, "reflect"],
+    ["rocket", 887, "reflect"],
     ["mine", 520, "block"],
   ]) {
     const initial = level(["aegis"]);
@@ -1349,7 +1394,7 @@ test("a lethal action holds for one announcement, prevents orders and settles on
 
 test("a short missile can knock an air-strike mine off a platform into a distant rival", () => {
   for (const [map, seed, power, target] of [
-    ["ridge", 10, 0.03, "C"],
+    ["ridge", 10, 0.03, "E"],
     ["drift", 10, 0.1, "C"],
   ]) {
     const field = level(Array(6).fill("ranger"), map);
@@ -1699,7 +1744,7 @@ test("presence toast transitions detect remote disconnect and reconnect only", a
 test("fuse bombs rebound off a hull and transfer momentum before detonating", () => {
   const field = level(["forge", "ranger"]);
   const frames = [];
-  const orders = [order("A", 2, 6)];
+  const orders = [order("A", 2, 12)];
   const result = simulate(
     { initial: field, orders, turn: 1, seed: 3 },
     (frame) => frames.push(frame),
@@ -1786,7 +1831,7 @@ test("small reversals cross the starting axes immediately, and Mirror tracks com
   }
 });
 
-test("aim dots stay 8% larger than the old full-power size at every power and viewport", async () => {
+test("aim dots stay larger than the previous full-power size at every power and viewport", async () => {
   const { aimGuide, guideDotScale } = await vite.ssrLoadModule(
     "/apps/web/src/games/tank/guide.ts",
   );
@@ -1800,7 +1845,7 @@ test("aim dots stay 8% larger than the old full-power size at every power and vi
     if (width < 900) assert.equal(scale, 1.44);
     if (width === 1366) assert.equal(scale, 1);
     for (const power of [0, 0.05, 0.25, 0.75, 1]) {
-      const { dots, spacing } = aimGuide(
+      const { dots } = aimGuide(
         arena,
         arena.players[0],
         {
@@ -1810,9 +1855,8 @@ test("aim dots stay 8% larger than the old full-power size at every power and vi
         size,
       );
       for (const d of dots) {
-        assert.equal(d.radius, 6.3 * 1.08);
-        assert.equal(d.stroke, 2.55 * 1.08);
-        assert.ok((d.radius * 2 + d.stroke) * scale < spacing);
+        assert.equal(d.radius, 7.7);
+        assert.equal(d.stroke, 2.8);
       }
     }
   }
@@ -1821,7 +1865,7 @@ test("aim dots stay 8% larger than the old full-power size at every power and vi
 test("Basketball damages each separate collision, including late return trips", () => {
   for (const [map, angle] of [
     ["ridge", 17],
-    ["drift", 15],
+    ["drift", 17],
   ]) {
     const initial = level(["skip", "forge"], map);
     const result = run(initial, [order("A", 2, angle)]);
@@ -1850,7 +1894,7 @@ test("the cage and Mirror stay up through the final air strike and resulting mot
   );
   const strike = result.effects.find((e) => e.type === "strike");
   const lastBlast = result.effects.findLast((e) => e.type === "blast");
-  assert.ok(strike.time > 7 && lastBlast.time >= strike.time + 4.5);
+  assert.ok(strike.time > 7 && lastBlast.time > strike.time);
   const collapse = frames.find((f) => f.time > 0.5 && f.tanks[0].shell < 1);
   assert.ok(collapse.time > lastBlast.time && collapse.time < result.duration);
   assert.ok(
@@ -1931,7 +1975,11 @@ test("a nearly vertical air strike exits to the side selected by Mirror without 
         1,
       );
       assert.equal(result.arena.players[0].hp, fleet.aegis.hp);
-      assert.ok(result.duration < 7);
+      assert.ok(result.duration < (strike === "bomb" ? 8 : 7));
+      if (strike === "bomb") {
+        assert.ok(returned.airstrike && !returned.fuse);
+        assert.equal(frames.at(-1).shots.length, 0);
+      }
     }
   }
 });
@@ -2130,4 +2178,241 @@ test("frozen controls survive restore and a fully locked loadout cannot hold up 
   lock("A", 2);
   lock("B");
   assert.deepEqual(s.arena.players[0].frozen, []);
+});
+
+test("all four roofs meet the ground and a buried gun lifts clear after a flip", async () => {
+  const { guns, muzzle, tankScale } = await vite.ssrLoadModule(
+    "/packages/shared/src/games/tank/index.ts",
+  );
+  const heights = { ranger: 39, skip: 23, aegis: 42, forge: 46 };
+  for (const map of ["ridge", "drift"])
+    for (const [kind, height] of Object.entries(heights)) {
+      for (const facesLeft of [true, false]) {
+        const initial = level([kind], map);
+        Object.assign(initial.players[0], {
+          facesLeft,
+          rotation: Math.PI,
+          turret: 45,
+        });
+        const frames = [];
+        const result = simulate(
+          { initial, orders: [], seed: 1, turn: 1 },
+          (f) => frames.push(f),
+        );
+        const p = result.arena.players[0];
+        assert.equal(p.y + height * tankScale, 590);
+        const tip = muzzle(p, p.turret - (p.rotation * 180) / Math.PI);
+        assert.ok(tip.y + guns[kind].brake * tankScale <= 590);
+        assert.equal(frames.at(-1).tanks[0].turret, p.turret);
+        const next = run(result.arena).arena.players[0];
+        assert.deepEqual(
+          [next.rotation, next.y, next.turret],
+          [Math.PI, p.y, p.turret],
+        );
+      }
+    }
+  for (const slot of [0, 2]) {
+    const { arena } = run(level(["skip"]), [order("A", slot, 45)]);
+    const p = arena.players[0];
+    assert.ok(Math.cos(p.rotation) < -0.99);
+    assert.equal(p.y + heights.skip * tankScale, 590);
+    assert.equal(run(arena).arena.players[0].y, p.y);
+  }
+});
+
+test("a rotating barrel can catch a crate, hit a mine, and intercept an incoming rocket", () => {
+  for (const turret of [0, 90]) {
+    const field = level(["ranger"]);
+    const p = field.players[0];
+    Object.assign(p, { turret, facesLeft: false });
+    const raised = turret === 90;
+    const drop = (x) =>
+      run({ ...field, supplies: [{ x, y: 556, type: "venom" }] }).arena;
+    assert.equal(drop(384).supplies.length, raised ? 1 : 0);
+    assert.equal(drop(390).supplies.length, 1);
+    assert.equal(drop(359).supplies.length, 0); // Outer edge of the tracks
+    const mine = run({ ...field, mines: [{ x: 368, y: 556 }] });
+    assert.equal(mine.arena.mines.length, raised ? 1 : 0);
+    p.x = 826;
+    const falling = run(field, [], "rocket").effects.find(
+      (e) => e.type === "blast" && Math.abs(e.x - 887) < 4,
+    );
+    assert.ok(raised ? falling.y > 580 : falling.y < 560);
+  }
+});
+
+test("a jump can transfer poison with barrel contact, also across the portal seam", async () => {
+  const { HZ } = await vite.ssrLoadModule(
+    "/packages/shared/src/games/tank/index.ts",
+  );
+  for (const map of ["ridge", "drift"])
+    for (const turret of [180, 90]) {
+      const initial = level(["ranger", "ranger"], map);
+      const [a, b] = initial.players;
+      Object.assign(a, {
+        x: map === "ridge" ? 300 : 1370,
+        facesLeft: false,
+        boosts: { venom: 3 },
+      });
+      Object.assign(b, {
+        x: map === "ridge" ? 427 : 57,
+        facesLeft: true,
+        turret,
+      });
+      const result = run(initial, [order("A", 0, 10)]);
+      const infection = result.effects.find((e) => e.type === "infect");
+      assert.equal(infection.target, "B");
+      assert.ok(
+        turret === 180 ? infection.time === 1 / HZ : infection.time > 1 / HZ,
+      );
+    }
+});
+
+test("splash reaches armor outside the center radius and slow missiles clear their own guns", () => {
+  const field = level();
+  field.players[1].x = 406;
+  field.mines = [{ x: 288, y: 580 }];
+  assert.ok(run(field).arena.players[1].hp < fleet.aegis.hp);
+  for (const kind of Object.keys(fleet)) {
+    const initial = level([kind]);
+    initial.players[0].facesLeft = false;
+    const move = { ...order("A", 1, 35), power: 0 };
+    const end = trajectory(initial, initial.players[0], move).at(-1);
+    const blast = run(initial, [move]).effects.find((e) => e.type === "blast");
+    assert.deepEqual(end, { x: blast.x, y: blast.y });
+    assert.ok(blast.time > 0.4 && blast.x > 380);
+  }
+});
+
+test("a trapped Basketball bounces without dealing repeated damage inside 400ms", () => {
+  const initial = level(["skip", "forge"]);
+  initial.players[0].x = 60;
+  initial.players[1].x = 190;
+  initial.ground.push({ x: 252, y: 300, w: 20, h: 290, solid: true });
+  const { effects } = run(initial, [order("A", 2, 20)]);
+  const hits = effects.filter((e) => e.type === "hit");
+  const damage = effects.filter((e) => e.type === "damage" && e.target === "B");
+  const fresh = hits.filter(
+    (hit, i) => !i || hit.time - hits[i - 1].time > 0.4,
+  );
+  assert.ok(fresh.length > 1 && hits.length >= fresh.length + 2);
+  assert.deepEqual(
+    damage.map((e) => e.time),
+    fresh.map((e) => e.time),
+  );
+  assert.ok(damage.every((e) => e.amount === 24));
+});
+
+test("knockout lettering follows each wreck and the replay clock, including on seek", async () => {
+  const { callouts, popAt, positionCallout } = await vite.ssrLoadModule(
+    "/apps/web/src/games/tank/callouts.ts",
+  );
+  const initial = level(["ranger", "forge"]);
+  for (const p of initial.players) {
+    p.hp = 1;
+    p.poison = 1;
+  }
+  const result = run(initial);
+  const wrecks = result.effects.filter((e) => e.type === "destroy");
+  const view = { phase: "play" };
+  const cues = callouts(view, "A", result.effects);
+  assert.equal(cues.length, 2);
+  assert.deepEqual(
+    cues.map((c) => c.at),
+    wrecks,
+  );
+  assert.ok(cues.every((c) => c.title === "ELIMINATED"));
+  assert.deepEqual(
+    cues.map((c) => c.kicker),
+    ["YOU’RE", undefined],
+  );
+  assert.ok(
+    callouts(view, "spectator", result.effects).every((c) => !c.kicker),
+  );
+  const [cue] = cues;
+  assert.ok(
+    cue.start >= wrecks[0].time &&
+      cue.start + cue.duration <= result.duration + 1.9,
+  );
+  const sample = (age) => popAt(age, cue.duration, false);
+  assert.equal(sample(-0.02), null);
+  assert.ok(
+    sample(0.2).wide < sample(0.6).wide && sample(0.2).tall > sample(0.6).tall,
+  );
+  assert.equal(sample(cue.duration), null);
+  assert.deepEqual(
+    popAt(0.01, cue.duration, true),
+    popAt(0.8, cue.duration, true),
+  );
+  const occupied = [];
+  for (let i = 0; i < 6; i++) {
+    const box = { x: 400 + i * 15, y: 400, w: 140, h: i === 0 ? 42 : 28 };
+    box.y = positionCallout(box, occupied, 60, 660);
+    assert.ok(occupied.every((b) => Math.abs(b.y - box.y) >= b.h + box.h));
+    occupied.push(box);
+  }
+  const planning = { phase: "plan", session: 1, round: 2 };
+  assert.equal(callouts(planning, "A", [])[0].kicker, "ROUND 2");
+  assert.equal(callouts({ ...planning, session: 2 }, "A", []).length, 0);
+  assert.ok(
+    callouts(
+      { ...planning, session: 4, warning: true },
+      "A",
+      [],
+    )[0].title.includes("NEXT TURN"),
+  );
+});
+
+test("strike bombs settle in a Mirror pocket and between a tank and crater wall", () => {
+  for (const [map, seed, moves] of [
+    [
+      "ridge",
+      80,
+      [
+        [0, 10, 0.56],
+        [1, 139, 0.02],
+        [2, 72, 0.49],
+        [3, 167, 0.96],
+        [0, 44, 0.42],
+        [1, 105, 0.89],
+      ],
+    ],
+    [
+      "drift",
+      267,
+      [
+        [3, 141, 0.96],
+        [0, 70, 0.42],
+        [1, 169, 0.89],
+        [2, 42, 0.35],
+        [3, 107, 0.82],
+        [0, 14, 0.28],
+      ],
+    ],
+  ]) {
+    const initial = level(
+      ["ranger", "skip", "aegis", "forge", "forge", "skip"],
+      map,
+    );
+    deploy(initial, seed % 6);
+    const orders = moves.map(([slot, angle, power], i) => ({
+      ...order(initial.players[i].id, slot, angle),
+      power,
+    }));
+    let last;
+    const result = simulate(
+      { initial, orders, turn: 1, seed, strike: "bomb" },
+      (f) => (last = f),
+    );
+    const strike = result.effects.find((e) => e.type === "strike");
+    assert.equal(
+      result.effects.filter(
+        (e) =>
+          e.type === "blast" && e.hazard === "bomb" && e.time > strike.time,
+      ).length,
+      6,
+    );
+    assert.ok(result.duration - strike.time < 18);
+    assert.equal(last.shots.length, 0);
+  }
 });

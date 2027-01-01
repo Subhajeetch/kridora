@@ -477,25 +477,12 @@ function Battle({
         </div>
       )}
       {s.warning && (
-        <div role="alert" className={css.warning}>
-          <svg aria-hidden viewBox="0 0 48 32" fill="none">
-            <path
-              d="M2 5l16 5L24 1l6 9 16-5-5 13-11 4-6 9-6-9-11-4z"
-              fill="#ffb52d"
-              stroke="#101c2b"
-              strokeWidth="2"
-            />
-            <path
-              d="M5 8l14 5 5-8 5 8 14-5-3 5-11 4-5 10-5-10-11-4z"
-              fill="#fff6c6"
-            />
-            <path d="M21 14l3-5 3 5-3 7z" fill="#b32a21" />
-          </svg>
+        <span role="alert" className="sr-only">
           Air strike next turn
-        </div>
+        </span>
       )}
       {s.phase === "play" && !!s.eliminated.length && (
-        <Notice key={s.turn} s={s} />
+        <EliminationAnnouncement key={s.turn} s={s} />
       )}
       {s.phase === "plan" && !!me?.hp && (
         <div className={css.controls} data-locked={!!s.own}>
@@ -562,7 +549,7 @@ function Battle({
     </>
   );
 }
-function Notice({ s }: { s: TankView }) {
+function EliminationAnnouncement({ s }: { s: TankView }) {
   const { userId } = useInGameRoom();
   const { clockOffset } = useRealtime();
   const [visible, show] = useState(false);
@@ -580,7 +567,7 @@ function Notice({ s }: { s: TankView }) {
       : (s.arena.players.find((p) => p.id === id)?.name ?? "Pilot"),
   );
   return (
-    <div role="status" className={css.notice}>
+    <div role="status" className="sr-only">
       {new Intl.ListFormat("en").format(names)}{" "}
       {names.length > 1 || s.eliminated[0] === userId ? "were" : "was"}{" "}
       eliminated
@@ -606,7 +593,7 @@ function Results({ s, seconds }: { s: TankView; seconds: number }) {
         <small>
           {final ? "Final standings" : "Round " + s.round + " results"}
         </small>
-        <h2>{title}</h2>
+        <h2 key={s.phase}>{title}</h2>
         {sorted.map((p) => (
           <div key={p.id}>
             <b>#{1 + sorted.findIndex((q) => q[k] === p[k])}</b>

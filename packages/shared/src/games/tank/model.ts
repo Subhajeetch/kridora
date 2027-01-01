@@ -56,7 +56,7 @@ export const skills: Record<
   },
   ball: {
     name: "Basketball",
-    tip: "Bounce into rivals for 24 damage per hit.",
+    tip: "Tackle for 24 damage. Quick repeats lose bounce and deal no damage.",
     cool: 2,
   },
   pulse: {
@@ -175,6 +175,7 @@ export type TankView = {
   warning: boolean;
   eliminated: string[];
 };
+export const planDurationMs = 30000;
 export const WIDTH = 1440,
   HEIGHT = 660,
   FLOOR = 590,
