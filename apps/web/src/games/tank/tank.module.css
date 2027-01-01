@@ -26,7 +26,6 @@
     .chat strong,
     .chat form,
     .results div,
-    .warning,
     .detail,
     .confirm span,
     .stats span
@@ -715,7 +714,31 @@
   width: 3.4em;
   margin-bottom: 0.6em;
 }
+@keyframes titlePop {
+  0% {
+    transform: translateY(0.45em) rotate(-7deg) scale(0.58, 0.28);
+    opacity: 0;
+  }
+  36% {
+    transform: translateY(-0.05em) rotate(-2deg) scale(0.83, 1.22);
+    opacity: 1;
+  }
+  60% {
+    transform: scale(1.03, 0.9);
+  }
+  80% {
+    transform: scale(0.98, 1.04);
+  }
+  100% {
+    transform: none;
+  }
+}
 .results h2 {
+  animation: titlePop 0.58s 0.08s ease-out both;
+  color: #fff4c1;
+  text-shadow:
+    0 0.08em #d97d27,
+    0 0.16em #0a1526;
   font-size: 2.2em;
   letter-spacing: -0.045em;
   margin: 0.25em 0 0.65em;
@@ -822,9 +845,7 @@
   color: #d4e7f5;
   font-size: 0.88em;
 }
-.game .error,
-.notice,
-.warning {
+.game .error {
   position: absolute;
   left: 50%;
   translate: -50%;
@@ -838,40 +859,6 @@
   box-shadow: 0 5px 15px #08142b33;
   color: white;
   font-weight: 850;
-}
-.notice {
-  bottom: var(--bottom);
-  pointer-events: none;
-  overflow-wrap: anywhere;
-  text-align: center;
-}
-.warning {
-  pointer-events: none;
-  animation: fade 4s forwards;
-  bottom: calc(var(--bottom) + 0.25em);
-  left: calc(var(--left) + clamp(40px, 6.4cqh, 58px) + 0.8em);
-  translate: 0;
-  padding: 0.3em 1.45em 0.3em 0.65em;
-  background: linear-gradient(110deg, #ad2f20, #762039);
-  border: 2px solid #ffbd48;
-  border-radius: 0.8em;
-  font-size: clamp(12px, 2.1cqh, 20px);
-  overflow: hidden;
-}
-.warning::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 0 auto;
-  width: 0.9em;
-  background: repeating-linear-gradient(
-    -58deg,
-    #ffbe49 0 4px,
-    transparent 4px 8px
-  );
-}
-.game .warning svg {
-  width: 2.45em;
-  height: 1.75em;
 }
 .presenceToasts {
   position: absolute;
@@ -976,26 +963,10 @@
     opacity: 1;
   }
 }
-@container (max-width: 550px) {
-  .warning {
-    bottom: calc(var(--bottom) + 5em);
-    left: var(--left);
-  }
-}
 @container (max-width: 800px) {
   .presenceToasts {
     top: calc(var(--top) + clamp(40px, 6.4cqh, 58px) + 0.5em);
     right: var(--right);
-  }
-}
-@keyframes fade {
-  0%,
-  100% {
-    opacity: 0;
-  }
-  9%,
-  84% {
-    opacity: 1;
   }
 }
 @container (max-height:450px) {
@@ -1033,9 +1004,6 @@
     transition: none;
     animation-duration: 0.01s;
   }
-  .game .warning {
-    animation-duration: 4s;
-  }
   .game .presenceToast {
     animation-name: presenceFade;
     animation-duration: 2s;
@@ -1043,6 +1011,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .game .results h2,
   .game .model,
   .game .timer b,
   .game .confirm span,

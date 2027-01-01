@@ -18,24 +18,21 @@ import { muzzle, dot, type Brush } from "./art";
 export const guideLength = WIDTH * 0.5;
 // Give short shots a readable minimum, except when Jump points straight up.
 export const minGuideTravel = 148;
-const dotRadius = 6.3 * 1.08;
-const dotStroke = 2.55 * 1.08;
+const dotCount = 14;
+const dotRadius = 7.7;
+const dotStroke = 2.8;
 
 export function guideDotScale(zoom: number) {
   return Math.min(1 + (zoom - 1) * 2, 1.45);
 }
 
 type Aimed = Exclude<Skill, "pulse" | "quake" | "mirror">;
-type GuideDot = Point & { radius: number; stroke: number; opacity: number };
+type GuideDot = Point & { radius: number; stroke: number };
 export type Guide = {
   dots: GuideDot[];
   skill: Aimed;
   end: Point;
   direction: number;
-  markerOpacity: number;
-  power: number;
-  spacing: number;
-  wrap: boolean;
 };
 
 // Reserve the top controls with a short sloping shoulder at each end so the
@@ -50,12 +47,7 @@ export function hudInset(x: number, width: number, height: number) {
   return menu * unit * clamp(1 - gap / (menu * 1.15), 0, 1);
 }
 
-export function aimGuide(
-  arena: Arena,
-  p: Pilot,
-  aim: Move,
-  zoom = 1,
-): Guide | null {
+export function aimGuide(arena: Arena, p: Pilot, aim: Move): Guide | null {
   const skill = skillAt(p, aim);
   if (stationary(skill)) return null;
   const body = skill === "jump" || skill === "ball";
@@ -74,92 +66,74 @@ export function aimGuide(
     const peak = jumpHeight(p.kind, power);
     targetLength = peak + (targetLength - peak) * tilt ** 3 * (4 - 3 * tilt);
   }
-  const span = Math.max(1, targetLength - start);
-  // Compress gaps at low power, keeping the full outline clear even on phones.
-  const diameter = (2 * dotRadius + dotStroke) * guideDotScale(zoom);
-  const minSpacing = diameter + 2;
-  const spacing = minSpacing + (33 - minSpacing) * power;
-  const clearance = Math.max(diameter + 1, 0.84 * spacing);
-  const dots: GuideDot[] = [];
-  const angle = (aim.angle * Math.PI) / 180;
-  let next = start;
+  // Measure the visible arc in world units, but space dots in flight time.
+  // Work in unwrapped coordinates until painting so a seam crossing cannot
+  // change either the length of a step or the heading at the marker.
+  const path: Point[] = [];
   let length = 0,
-    direction = -angle;
-  let end: Point = { x: p.x, y: p.y };
-  const tail = targetLength - 34;
-  let headingFrom = tail <= 0 ? end : undefined;
-  // Sample every Jump tick to include the exact apex on vertical launches.
-  for (const point of ballisticPath(arena, p, aim, skill === "jump" ? 1 : 2)) {
-    let dx = point.x - end.x;
-    // Measure a portal crossing locally, never across the middle of the map.
+    first = 0,
+    last = 0;
+  let direction = (-aim.angle * Math.PI) / 180;
+  for (const point of ballisticPath(arena, p, aim, 1)) {
+    const prev = path.at(-1);
+    if (!prev) {
+      path.push(point);
+      length = Math.hypot(point.x - p.x, point.y - p.y);
+      continue;
+    }
+    let dx = point.x - prev.x;
     if (wrap && Math.abs(dx) > WIDTH / 2) dx -= Math.sign(dx) * WIDTH;
-    const dy = point.y - end.y;
+    const dy = point.y - prev.y;
     const step = Math.hypot(dx, dy);
-    if (!step) continue;
-    direction = Math.atan2(dy, dx);
-    // The hull cannot continue below the water or lava. Interpolate the
-    // last step so that the preview slides along the surface as aim changes.
+    if (!body && length < reach && step)
+      first = path.length - 1 + Math.min(1, (reach - length) / step);
     const bottom =
       skill === "jump" && dy > 0
-        ? Math.max(0, (LIQUID - end.y) / dy)
+        ? Math.max(0, (LIQUID - prev.y) / dy)
         : Infinity;
-    const fraction = Math.min(1, (targetLength - length) / step, bottom);
-    const at = (f: number) => ({
-      x: wrap ? (end.x + dx * f + WIDTH) % WIDTH : end.x + dx * f,
-      y: end.y + dy * f,
-    });
-    const until = length + step * fraction;
-    if (skill === "jump" && length <= tail && tail < until)
-      headingFrom = at((tail - length) / step);
-    while (next <= until) {
-      const pointAt = at((next - length) / step);
-      // Blend the first few attack dots from the illustrated barrel onto
-      // the ballistic path without teleporting across non-wrap edges.
-      if (!body) {
-        const lead = clamp((145 - next) / 85, 0, 1);
-        const d = next - reach;
-        const bx = tip.x + d * Math.cos(angle);
-        const x = wrap ? (bx + WIDTH) % WIDTH : bx;
-        if (!wrap || Math.abs(x - pointAt.x) < WIDTH / 2)
-          pointAt.x += (x - pointAt.x) * lead;
-        pointAt.y += (tip.y - d * Math.sin(angle) - pointAt.y) * lead;
-      }
-      // Curves, the barrel blend and returning shots can crowd earlier
-      // dots. Advance just far enough to clear them, keeping the row even.
-      let gap = clearance;
-      for (const d of dots) {
-        const dx = Math.abs(d.x - pointAt.x);
-        const across = wrap ? Math.min(dx, WIDTH - dx) : dx;
-        if (across < gap)
-          gap = Math.min(gap, Math.hypot(across, d.y - pointAt.y));
-      }
-      if (gap < clearance) {
-        next += Math.max(0.5, clearance - gap);
-        continue;
-      }
-      const f = clamp((next - start) / span, 0, 1);
-      next += spacing;
-      dots.push({
-        ...pointAt,
-        radius: dotRadius,
-        stroke: dotStroke,
-        opacity: 1 - 0.16 * f * f,
-      });
-    }
-    end = fraction === 1 ? point : at(fraction);
-    length = until;
+    const fraction = Math.min(
+      1,
+      step ? (targetLength - length) / step : 1,
+      bottom,
+    );
+    last = path.length - 1 + fraction;
+    point.x = prev.x + dx;
+    path.push(point);
+    if (step) direction = Math.atan2(dy, dx);
+    length += step * fraction;
     if (bottom <= 1 || length >= targetLength - 1e-6) break;
   }
-  // A single tick's direction is unstable at the peak where speed approaches
-  // zero. Face along the last icon-length of the arc, including at portals.
-  if (skill === "jump" && headingFrom) {
-    let dx = end.x - headingFrom.x;
-    if (wrap && Math.abs(dx) > WIDTH / 2) dx -= Math.sign(dx) * WIDTH;
-    direction = Math.atan2(end.y - headingFrom.y, dx);
+  function at(tick: number) {
+    const i = Math.floor(tick);
+    const a = path[i]!,
+      b = path[i + 1] ?? a;
+    return {
+      x: a.x + (b.x - a.x) * (tick - i),
+      y: a.y + (b.y - a.y) * (tick - i),
+    };
   }
-  // Very short hops put the marker directly over the tank.
-  const markerOpacity = clamp(targetLength / (start + 14), 0.45, 1);
-  return { dots, end, direction, markerOpacity, power, spacing, wrap, skill };
+  const worldX = (x: number) => (wrap ? (x + WIDTH) % WIDTH : x);
+  const startPoint = at(first);
+  const dots = Array.from({ length: dotCount }, (_, i) => {
+    const point = at(first + ((last - first) * i) / dotCount);
+    // Ease the first few attack dots from the drawn muzzle onto the flight.
+    const lead = body ? 0 : Math.max(0, 1 - i / 3);
+    return {
+      x: worldX(point.x + (tip.x - startPoint.x) * lead),
+      y: point.y + (tip.y - startPoint.y) * lead,
+      radius: dotRadius,
+      stroke: dotStroke,
+    };
+  });
+  const end = at(last);
+  // Near a perfectly vertical hop, the last rising tick can have almost
+  // zero speed. Fade into the upward heading within one world unit.
+  if (skill === "jump" && aim.angle > 0)
+    direction =
+      -Math.PI / 2 +
+      (direction + Math.PI / 2) * Math.min(1, Math.abs(end.x - p.x)) ** 2;
+  end.x = worldX(end.x);
+  return { dots, end, direction, skill };
 }
 
 // Keep the ability symbol at the logical end of the visual guide. Do not push
@@ -171,9 +145,9 @@ export function markerPosition(guide: Guide): Point {
 // Negative space keeps the loadout silhouettes legible in one ink.
 // Parse each path only when that skill is first previewed.
 const silhouettes: Record<Aimed, string> = {
-  jump: "M-21 3L-18 -5H-12L-9 -13H6L10 -8H26V-3H10V2H16L21 5V11L17 15H-17L-22 10Z M-16 7V10H14V7Z",
+  jump: "M-21 3L-18 -5H-12L-9 -13H6L10 -8H28V-10H32V-1H28V-3H10V2H16L21 5V11L17 15H-17L-22 10Z M-16 7V10H14V7Z",
   missile:
-    "M-11 -7L-16 -16L-2 -10Q13 -10 23 0Q13 10 -2 10L-16 16L-11 7Z M0 -4.5A4.5 4.5 0 1 0 0 4.5A4.5 4.5 0 1 0 0 -4.5 M-15 -4L-23 0L-15 4Z",
+    "M-28 -8L-15 -4Q9 -12 29 0Q9 12 -15 4L-28 8L-25 0Z M-18 -3V3H-15V-3Z",
   drill:
     "M-21 -10H-14V10H-21Z M-10 -15L-5 -13L3 10L-10 15Z M0 -11L9 -7L13 5L7 8Z M14 -5L25 0L17 3Z",
   salvo:
@@ -200,16 +174,23 @@ function icon(c: Brush, { skill, direction }: Guide, color: string) {
     path = new Path2D(silhouettes[skill]);
     shapes.set(skill, path);
   }
-  if (skill === "drill" || skill === "missile") c.rotate(direction);
-  if (skill === "jump") {
-    c.rotate(direction);
-    if (Math.cos(direction) < 0) c.scale(1, -1);
-  }
+  c.rotate(direction);
+  if (skill === "salvo") c.rotate(Math.PI / 2);
+  if (skill === "jump" && Math.cos(direction) < 0) c.scale(1, -1);
   const px = c.canvas.width / WIDTH;
   c.shadowColor = "#0b1327cc";
   c.shadowBlur = 4 * px;
   c.shadowOffsetY = 2 * px;
   drawSilhouette(c, path, color);
+  if (skill === "ball" || skill === "bomb" || skill === "mine") {
+    c.beginPath();
+    c.moveTo(23, -7);
+    c.lineTo(33, 0);
+    c.lineTo(23, 7);
+    c.closePath();
+    c.stroke();
+    c.fill();
+  }
 }
 
 export function paintGuide(
@@ -223,22 +204,13 @@ export function paintGuide(
 ) {
   const color = locked ? "#baff63" : "#fff";
   const dotScale = guideDotScale(zoom);
-  const innerClear = 21 * zoom;
-  const outerClear = 34 * zoom;
   c.save();
   for (const [i, p] of guide.dots.entries()) {
-    let dx = p.x - marker.x;
-    if (guide.wrap && Math.abs(dx) > WIDTH / 2) dx -= Math.sign(dx) * WIDTH;
-    const dist = Math.hypot(dx, p.y - marker.y);
-    if (dist <= innerClear) continue;
-    // Fade the trailing dot smoothly into the icon clearance instead of popping.
-    const fade =
-      dist < outerClear ? (dist - innerClear) / (outerClear - innerClear) : 1;
     const f = i / guide.dots.length;
     const wave = clock
       ? Math.max(0, 1 - Math.abs(((clock * 0.86) % 1) - f) * 9)
       : 0;
-    c.globalAlpha = p.opacity * fade * clamp(equip * 2 - f, 0, 1);
+    c.globalAlpha = clamp(equip * 2 - f, 0, 1);
     if (wave)
       dot(
         c,
@@ -250,8 +222,17 @@ export function paintGuide(
       );
     dot(c, p.x, p.y, p.radius * dotScale, color, p.stroke * dotScale);
   }
-  c.globalAlpha = guide.markerOpacity;
-  c.translate(marker.x, marker.y);
+  c.globalAlpha = 1;
+  // Let the back of the symbol meet the final dot on very short arcs.
+  // Keep all samples visible, including a nearly stationary vertical hop.
+  const tail = guide.dots.at(-1)!;
+  const dx = Math.abs(marker.x - tail.x);
+  const gap = Math.hypot(Math.min(dx, WIDTH - dx), marker.y - tail.y);
+  const lead = Math.max(0, 25 * zoom - gap);
+  c.translate(
+    marker.x + Math.cos(guide.direction) * lead,
+    marker.y + Math.sin(guide.direction) * lead,
+  );
   const factor = zoom * (0.8 + equip * 0.2 + 0.18 * Math.sin(equip * Math.PI));
   c.scale(factor, factor);
   icon(c, guide, color);

@@ -5,8 +5,7 @@ type Sound = Pick<Effect, "amount" | "hazard" | "time"> & {
   type: Effect["type"] | "fuse";
 };
 
-// Work backwards from actual detonation ticks. A salvo shares a single fuse
-// track and one bass hit even if all six shells explode on the same step.
+// Only Forge carries a timed fuse. Airstrike bombs have independent impacts.
 export function replayCues(effects: Effect[]) {
   const events: Sound[] = [];
   let lastBomb = -1,
@@ -24,7 +23,7 @@ export function replayCues(effects: Effect[]) {
       if (lastExit === e.time) continue;
       lastExit = e.time;
     }
-    if (e.type === "blast" && e.hazard === "bomb") {
+    if (e.type === "blast" && e.skill === "bomb") {
       if (lastBomb === e.time) continue;
       lastBomb = e.time;
       for (const left of [1.5, 1, 0.75, 0.5, 0.25])

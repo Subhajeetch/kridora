@@ -200,10 +200,16 @@ export function Viewport({
             </p>
             <p>
               Drag up to raise a shot or down to lower it, even when facing
-              left. The dots draw closer together for shorter shots. Walls,
-              decks and tanks can still block or deflect a shot. Drag toward the
-              side you want Mirror to guard. Only the covered side blocks hits
-              during this turn.
+              left. The dots bunch up as the shot slows. The icon points in its
+              direction of travel. Walls, decks and tanks can still block or
+              deflect a shot. Drag toward the side you want Mirror to guard.
+              Only the covered side blocks hits during this turn.
+            </p>
+            <p>
+              A hit on any part of a tank counts, including the barrel.
+              Basketball deals 24 damage. Repeat hits on the same tank within
+              0.4 seconds lose 30% of their bounce each time and deal no extra
+              damage.
             </p>
             <p>
               Blast beside a grounded mine to knock it toward a rival. It stays

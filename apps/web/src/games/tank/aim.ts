@@ -72,10 +72,11 @@ export type Gesture = ReturnType<typeof beginDrag>;
 
 // Reject only the initial tremor. A dead zone applied to every sample
 // would swallow small reversals as the finger crosses either starting axis.
-function displacement(px: number, g: Gesture) {
+function sensitivity(px: number, g: Gesture) {
+  if (!px) return 0;
   const soft = px - g.slop * Math.tanh(px / (g.slop * 1.75));
   const d = soft / g.radius;
-  return d * (1 - 0.52 * Math.exp(-Math.abs(d) * 8));
+  return (d / px) * (1 - 0.52 * Math.exp(-d * 8));
 }
 
 // A short swipe sets a compass bearing. Unwrap against the previous
@@ -100,8 +101,11 @@ export function drag(g: Gesture, x: number, y: number): Move {
     return g.start;
   g.changed = true;
   if (g.mirror) return face(g, px, py);
-  const dx = displacement(px, g),
-    dy = displacement(py, g);
+  // Apply one gain to the whole swipe. Pulling back along a diagonal
+  // shortens the shot without steering it, even near minimum power.
+  const gain = sensitivity(Math.hypot(px, py), g);
+  const dx = px * gain,
+    dy = py * gain;
   const sx = dx - g.dx,
     sy = dy - g.dy;
   g.dx = dx;

@@ -52,7 +52,7 @@ export const GAME_DEFINITIONS = {
         step: 4,
         title: "Survive the strike",
         description:
-          "Watch for a warning one turn before an air strike. Mines stay until touched. Timed bombs explode together. Outlast your rivals for the most points.",
+          "Watch for a warning one turn before an air strike. Mines stay until touched. Each bouncing bomb explodes when it comes to rest. Outlast your rivals for the most points.",
       },
     ],
     rulesSummary: [

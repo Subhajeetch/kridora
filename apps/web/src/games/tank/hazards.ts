@@ -12,12 +12,12 @@ const tau = Math.PI * 2;
 
 function bomb(
   c: Brush,
-  remaining: number,
+  remaining: number | null,
   fraction: number,
   pulse: number,
   spin: number,
 ) {
-  const urgent = remaining <= 1;
+  const urgent = remaining !== null && remaining <= 1;
   const tint = urgent ? "#ff4a24" : "#ffb624";
   if (urgent) {
     glow(c, 0, 0, 38 + pulse * 6, "#ff5221dd");
@@ -25,10 +25,12 @@ function bomb(
   }
   c.save();
   c.rotate(spin);
-  const end = 4 + fraction * 10;
-  line(c, [0, -18, 3, -24, end, -27], "#ffbf43", 2.5);
-  glow(c, end, -27, 9 + pulse * 5, "#ff5712");
-  dot(c, end, -27, 3, "#fff5aa");
+  if (remaining !== null) {
+    const end = 4 + fraction * 10;
+    line(c, [0, -18, 3, -24, end, -27], "#ffbf43", 2.5);
+    glow(c, end, -27, 9 + pulse * 5, "#ff5712");
+    dot(c, end, -27, 3, "#fff5aa");
+  }
   rect(c, -7, -22, 14, 6, grad(c, -22, 6, "#ffedbc", "#603e1e"), 1, 1.5);
   const shell = c.createRadialGradient(-9, -13, 2, -4, -7, 28);
   shell.addColorStop(0, "#d4f0ff");
@@ -51,6 +53,11 @@ function bomb(
       1.8,
     );
     c.restore();
+  }
+  if (remaining === null) {
+    for (const y of [-5, 3]) line(c, [-8, y, 0, y + 5, 8, y], "#ffcb45", 3.5);
+    c.restore();
+    return;
   }
   c.restore();
   dot(c, 0, 1, 14, urgent ? "#931935" : ink, 1.6);
@@ -176,15 +183,17 @@ export function paintDrop(
       );
     c.restore();
   }
-  const left = Math.max(0, b.fuse - b.age) / HZ;
+  const left = b.fuse ? Math.max(0, b.fuse - b.age) / HZ : null;
   const shift = 10 - 21 * zoom;
   c.translate(0, shift);
   c.scale(zoom, zoom);
   bomb(
     c,
     left,
-    clamp(1 - b.age / b.fuse, 0, 1),
-    reduced ? 0.5 : 0.5 + 0.5 * Math.cos(left * tau * (left <= 1 ? 4 : 2)),
+    b.fuse ? clamp(1 - b.age / b.fuse, 0, 1) : 0,
+    reduced || left === null
+      ? 0.5
+      : 0.5 + 0.5 * Math.cos(left * tau * (left <= 1 ? 4 : 2)),
     reduced ? 0 : b.rotation,
   );
   c.restore();
@@ -199,7 +208,7 @@ export function incoming(
   reduced: boolean,
 ) {
   const offset = b.y - sky;
-  if (offset > 130 || b.vy <= 0 || b.owner || !b.fuse) return;
+  if (offset > 130 || b.vy <= 0 || b.owner || !b.airstrike) return;
   const tint = b.kind === "mine" ? "#ff7061" : "#ffcf47";
   c.save();
   c.translate(b.x, sky);
