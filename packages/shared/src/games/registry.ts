@@ -335,76 +335,60 @@ export const GAME_DEFINITIONS = {
   fatebyai: {
     slug: "fatebyai",
     name: "Fate by AI",
-    tagline: "An AI narrator decides how your story ends.",
+    tagline: "One disaster. One pocket item. What's your plan?",
     description:
-      "Everyone makes a choice, the AI weaves them into one story, and fate decides who comes out on top.",
-    accent: "#8b5cf6",
-    playTime: "20-40 min",
+      "Pitch your escape to Pip, a lucky cat with the last word on who makes it out.",
+    accent: "#ef5945",
+    playTime: "4–9 min",
     minPlayers: 2,
     maxPlayers: 8,
     isBeta: true,
     requirements: { allPlayersReady: false, allPlayersConnected: true },
-    genre: [
-      "AI Narrative",
-      "Interactive Story",
-      "Role-Playing",
-      "Social Party",
-      "Sci-Fi / Fantasy",
-    ],
-    difficulty: "Imaginative & Accessible",
+    genre: ["Party", "Creative writing", "Survival"],
+    difficulty: "Easy",
     overview: [
-      "Fate by AI is an experimental multiplayer narrative game where an artificial intelligence dungeon master scripts an unpredictable cinematic journey tailored specifically to your room's decisions.",
-      "Every turn presents an emergent dilemma: moral quandaries, sci-fi expeditions, or high-fantasy combat. Each player secretly votes or submits their action, and the neural storyteller synthesizes your chaotic choices into an illustrated branching saga.",
-      "Will your party work in unison to overcome impossible cosmic odds, or will betrayal and rogue choices splinter your crew? No two games are ever identical.",
+      "You're in a runaway shopping cart with a pillow in your pocket. How do you get out? Everyone faces the same mess, writes a plan in secret and hears Pip's take on each escape.",
+      "Pip uses AI to judge the round. Keep personal details out of scenarios and plans. Everyone in the match can see them during the reveal.",
     ],
     howToPlay: [
       {
         step: 1,
-        title: "Hear the Scenario",
+        title: "Pick a disaster",
         description:
-          "The AI Narrator presents a new chapter predicament to the entire party.",
+          "Take turns choosing a card or writing a scenario. With random scenarios, Pip deals one for you.",
       },
       {
         step: 2,
-        title: "Lock In Your Choice",
+        title: "Make a plan",
         description:
-          "Select your tactical or moral path before the round timer expires.",
+          "Tell Pip how you get out. You can use the pocket item, leave it behind or get creative with your surroundings.",
       },
       {
         step: 3,
-        title: "Witness the Verdict",
+        title: "Hear the verdict",
         description:
-          "The AI resolves the group's actions, determining survival, loot, or unforeseen disasters.",
-      },
-      {
-        step: 4,
-        title: "Reach the Finale",
-        description:
-          "Survive multiple narrative arcs to receive your personalized group legacy epilogue.",
+          "Pip reads the plans one at a time. Survive for one star, plus a bonus star if the item helps you escape.",
       },
     ],
     rulesSummary: [
-      "Player votes are revealed simultaneously once all decisions are locked in.",
-      "Ties or contradictory decisions force high-risk chaotic fate rolls.",
-      "Player character stats and inventory persist across chapters until match completion.",
-      "Rogue individual actions can either save the team or drag everyone into peril.",
+      "If time runs out, Pip picks the first card. A missing plan scores zero.",
+      "Everyone plays every round. The most stars wins, and tied players share their place.",
     ],
     controls: [
-      {
-        key: "Click / Tap",
-        action: "Select story choices or submit custom player actions",
-      },
-      {
-        key: "Number Keys 1-4",
-        action: "Quickly vote on available choices from your keyboard",
-      },
+      { key: "Click / Tap", action: "Choose a scenario or lock in a plan" },
+      { key: "Enter", action: "Send your text" },
     ],
+    banner: "/games/banners/fatebyai.webp",
     screenshots: [
       {
         url: "/games/ss/fatebyai/gameplay.webp",
-        title: "Encounter & Voting Deck",
-        caption:
-          "Live scenario exposition, real-time player votes, and interactive decision branches.",
+        title: "Make your escape",
+        caption: "One shared disaster and a pocket item to work with.",
+      },
+      {
+        url: "/games/ss/fatebyai/verdict.webp",
+        title: "Pip's verdict",
+        caption: "Find out how each escape plays out.",
       },
     ],
   },

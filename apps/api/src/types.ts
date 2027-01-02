@@ -19,6 +19,8 @@ export interface Env {
   NODE_ENV?: "development" | "production";
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  GEMINI_API_KEY?: string;
+  GROQ_API_KEY?: string;
 }
 
 export interface AuthSessionUser {

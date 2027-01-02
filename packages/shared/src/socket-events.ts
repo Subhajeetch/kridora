@@ -1,3 +1,4 @@
+import type { FateAction, FateView } from "./games/fatebyai";
 import type { TankAction, TankView } from "./games/tank/model";
 import type {
   CluemojiAction,
@@ -205,6 +206,8 @@ export type ChangeGamePayload = z.input<typeof changeGameSchema>;
 export type EmptyPayload = z.input<typeof emptySchema>;
 
 export interface ClientToServerEvents {
+  "fatebyai:get-state": (payload: EmptyPayload, ack: AckFn<FateView>) => void;
+  "fatebyai:action": (payload: FateAction, ack: AckFn<null>) => void;
   "tank:get-state": (payload: EmptyPayload, ack: AckFn<TankView>) => void;
   "tank:action": (payload: TankAction, ack: AckFn<null>) => void;
   "cluemoji:get-state": (
@@ -359,6 +362,7 @@ export interface ClientToServerEvents {
 export type ClientToServerEventName = keyof ClientToServerEvents;
 
 export interface ServerToClientEvents {
+  "fatebyai:state": (state: FateView) => void;
   "tank:state": (state: TankView) => void;
   "cluemoji:state": (state: CluemojiView) => void;
   "draw-n-guess:update": (data: DrawUpdate) => void;
