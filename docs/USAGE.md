@@ -90,6 +90,8 @@ Kridora requires configuration for both the root workspace and the Cloudflare Wo
 > [!NOTE]
 > Google OAuth sign-in is optional. For local testing, guest login and email/password authentication work out-of-the-box without configuring OAuth credentials. If you wish to enable Google OAuth, provide `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and register `http://localhost:5173/api/auth/callback/google, http://localhost:2020/api/auth/callback/google` in Google Cloud Console.
 
+> For [Fate by AI](games/fatebyai/README.md), add `GEMINI_API_KEY` and/or `GROQ_API_KEY` to `apps/api/.dev.vars`. Use free-tier projects and restart the API. With both keys empty, development rooms use a scoreless rehearsal.
+
 ### 4. Apply Local Database Migrations
 
 Kridora uses Cloudflare D1 (SQLite) managed via Drizzle ORM. Apply pending migrations to your local Cloudflare D1 environment:

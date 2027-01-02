@@ -29,7 +29,13 @@ export const gameSettingsSchemas = {
   "pocket-war": pocketWarRulesSchema.default(DEFAULT_POCKET_WAR_RULES),
   bowling: fixed,
   ludo: fixed,
-  fatebyai: fixed,
+  fatebyai: z
+    .strictObject({
+      rounds: z.number().int().min(1).max(8),
+      seconds: z.literal([30, 45, 60, 90]),
+      scenarios: z.enum(["choose", "random"]),
+    })
+    .default({ rounds: 3, seconds: 60, scenarios: "choose" }),
 } satisfies Record<GameSlug, z.ZodType>;
 
 export type GameSettings<S extends GameSlug = GameSlug> = z.output<

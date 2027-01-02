@@ -21,6 +21,7 @@ import {
   DrawerTitle,
   DrawerDescription,
 } from "@/components/ui/drawer";
+import fatebyai from "@/games/fatebyai/settings";
 import tank from "@/games/tank/settings";
 import business from "@/games/business/settings";
 import cluemoji from "@/games/cluemoji/settings";
@@ -38,7 +39,7 @@ const editors = {
   "pocket-war": pocket,
   ludo: null,
   bowling: null,
-  fatebyai: null,
+  fatebyai,
 } satisfies { [S in GameSlug]: { slug: S } | null };
 
 export interface SearchOptions {

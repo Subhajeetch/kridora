@@ -9,3 +9,7 @@ ASSETS_PUBLIC_URL=http://localhost:2020/assets
 # Optional Google OAuth:
 # GOOGLE_CLIENT_ID=
 # GOOGLE_CLIENT_SECRET=
+
+# Fate by AI — Gemini first, then Groq. Never expose these as VITE_ variables.
+GEMINI_API_KEY=
+GROQ_API_KEY=
